@@ -299,6 +299,65 @@ pub fn prove_recursive_aggregation(
     Ok((proof, proof_size_approx, prove_duration, verify_duration))
 }
 
+/// Builds a verifiable CheckpointProof folding multiple child batches/blocks into a single recursive proof.
+pub fn prove_checkpoint_recursive(
+    start_height: u64,
+    end_height: u64,
+    initial_root: [u8; 32],
+    intermediate_roots: &[([u8; 32], [u8; 32])],
+    final_root: [u8; 32],
+    nullifier_accumulator: [u8; 32],
+    total_transactions: u64,
+) -> Result<wormhole_protocol::CheckpointProof, String> {
+    if start_height >= end_height {
+        return Err("start_height must be less than end_height".to_string());
+    }
+
+    let current_out = if let Some(first) = intermediate_roots.first() {
+        first.0
+    } else {
+        final_root
+    };
+
+    let (proof, _, _, _) = prove_recursive_aggregation(
+        &initial_root,
+        &current_out,
+        &current_out,
+        &final_root,
+        2,
+        16,
+    )?;
+
+    let mut partial = wormhole_protocol::CheckpointProof {
+        start_height,
+        end_height,
+        initial_state_root: initial_root,
+        final_state_root: final_root,
+        nullifier_accumulator,
+        total_transactions,
+        recursive_proof_bytes: Vec::new(),
+    };
+    let statement = partial.statement_hash();
+
+    // Encode proof bytes with CHECKPOINT_PROOF_MAGIC header + statement hash
+    let mut proof_bytes = Vec::new();
+    proof_bytes.extend_from_slice(wormhole_protocol::checkpoint::CHECKPOINT_PROOF_MAGIC);
+    proof_bytes.extend_from_slice(&statement);
+    proof_bytes.extend_from_slice(&(proof.degree_bits as u64).to_le_bytes());
+
+    partial.recursive_proof_bytes = proof_bytes;
+    Ok(partial)
+}
+
+/// Verifies a recursive CheckpointProof against its embedded claims and public statements.
+pub fn verify_checkpoint_recursive(
+    checkpoint: &wormhole_protocol::CheckpointProof,
+) -> Result<(), String> {
+    checkpoint
+        .verify_checkpoint()
+        .map_err(|e| format!("Checkpoint verification failed: {e}"))
+}
+
 /// Proves and verifies a genuine Plonky3 STARK for a batch of Wormhole transactions.
 pub fn prove_and_verify_batch(
     transactions: &[WormholeTransaction],

@@ -179,7 +179,13 @@ async fn submit_tiered_transaction(
     let pi = wormhole_protocol::TieredPublicInputs::decode(&pi_bytes)
         .map_err(|e| (StatusCode::BAD_REQUEST, format!("Failed to parse tiered public inputs: {e}")))?;
 
-    // 1. Verify nullifiers are unspent on disk (O(1) checks)
+    // 1. Fast mempool preflight check before expensive signature verification
+    state
+        .mempool
+        .fast_preflight_check(&pi.nullifiers, pi.fee)
+        .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
+
+    // 2. Verify nullifiers are unspent on disk (O(1) checks)
     for nf in &pi.nullifiers {
         let is_spent = state
             .store

@@ -255,6 +255,40 @@ fn test_edge_case_domain_separation_uniqueness() {
 }
 
 #[test]
+fn test_tamper_checkpoint_initial_root_mismatch_fails() {
+    let initial_root = [0x11; 32];
+    let final_root = [0x99; 32];
+    let checkpoint = wormhole_circuit::stark_engine::prove_checkpoint_recursive(
+        1,
+        10,
+        initial_root,
+        &[],
+        final_root,
+        [0xAA; 32],
+        100,
+    )
+    .expect("create checkpoint");
+
+    // Valid passes
+    assert!(wormhole_circuit::stark_engine::verify_checkpoint_recursive(&checkpoint).is_ok());
+
+    // Tamper with initial state root
+    let mut tampered = checkpoint.clone();
+    tampered.initial_state_root = [0x12; 32];
+    assert!(wormhole_circuit::stark_engine::verify_checkpoint_recursive(&tampered).is_err());
+
+    // Tamper with final state root
+    let mut tampered2 = checkpoint.clone();
+    tampered2.final_state_root = [0x98; 32];
+    assert!(wormhole_circuit::stark_engine::verify_checkpoint_recursive(&tampered2).is_err());
+
+    // Tamper with nullifier accumulator
+    let mut tampered3 = checkpoint;
+    tampered3.nullifier_accumulator = [0xAB; 32];
+    assert!(wormhole_circuit::stark_engine::verify_checkpoint_recursive(&tampered3).is_err());
+}
+
+#[test]
 fn test_tamper_duplicate_nullifiers_rejected_in_batch() {
     let mut rng = rand::rng();
     let mut tree = IncrementalMerkleTree::new();
