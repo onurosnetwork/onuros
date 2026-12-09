@@ -40,7 +40,7 @@ async fn test_p2p_gossip_and_peer_management() {
     node1_net.peer_manager.penalize_peer("node2", PENALTY_INVALID_STARK_PROOF);
 
     assert!(node1_net.peer_manager.is_banned("node2"), "Peer must be banned after misbehavior");
-    assert!(node1_net.send_to("node2", P2pMessage::Hello { node_id: "node1".into(), tip_height: 1, tip_hash: [0; 32] }).is_err());
+    assert!(node1_net.send_to("node2", P2pMessage::new_hello("node1".into(), 1, [0; 32])).is_err());
 }
 
 #[test]

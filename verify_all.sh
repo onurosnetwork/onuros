@@ -29,6 +29,9 @@ echo "6. Executing WAN high-concurrency stress harness & 4MB DoS caps..."
 echo "7. Executing tiered multi-in / multi-out end-to-end integration suite..."
 (cd "${SCRIPT_DIR}" && cargo test --release -p wormhole-daemon --test tiered_m_in_n_out_test -- --nocapture)
 
+echo "8. Executing live P2P TCP handshake, initial block sync, and gossip suite..."
+(cd "${SCRIPT_DIR}" && cargo test --release -p wormhole-daemon --test p2p_sync_gossip_test -- --nocapture)
+
 echo "================================================================================"
 echo "           ALL VERIFICATION SUITES PASSED CLEANLY (ZERO WARNINGS)"
 echo "================================================================================"

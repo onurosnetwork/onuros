@@ -1,4 +1,4 @@
-//! Wormhole Daemon Binary: Post-Quantum Node RPC & Background Block Assembler
+//! Wormhole Daemon Binary: Post-Quantum Node RPC, P2P Gossip & Mining
 
 use std::env;
 use std::net::SocketAddr;
@@ -8,22 +8,115 @@ use std::time::Duration;
 use tokio::sync::broadcast;
 use tracing::{error, info};
 use wormhole_daemon::{create_router, AppState, BlockAssemblerService, WsNotification};
-use wormhole_node::Mempool;
-use wormhole_storage::WormholeStore;
+use wormhole_node::{
+    spawn_outbound_peer_worker, start_p2p_listener, Mempool, NetworkService,
+};
+use wormhole_storage::{decode_block, encode_block, WormholeStore};
+
+struct DaemonConfig {
+    rpc_port: u16,
+    p2p_port: u16,
+    bind_ip: String,
+    db_path: String,
+    peers: Vec<String>,
+    mine: bool,
+    assemble_interval: u64,
+}
+
+fn parse_cli_args(args: &[String]) -> DaemonConfig {
+    let mut rpc_port = 8545;
+    let mut p2p_port = 9000;
+    let mut bind_ip = "0.0.0.0".to_string();
+    let mut db_path = "wormhole_node.redb".to_string();
+    let mut peers = Vec::new();
+    let mut mine = false;
+    let mut assemble_interval = 5u64;
+
+    let mut i = 1;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--rpc-port" => {
+                if i + 1 < args.len() {
+                    rpc_port = args[i + 1].parse().unwrap_or(rpc_port);
+                    i += 1;
+                }
+            }
+            "--p2p-port" => {
+                if i + 1 < args.len() {
+                    p2p_port = args[i + 1].parse().unwrap_or(p2p_port);
+                    i += 1;
+                }
+            }
+            "--bind" => {
+                if i + 1 < args.len() {
+                    bind_ip = args[i + 1].clone();
+                    i += 1;
+                }
+            }
+            "--db" => {
+                if i + 1 < args.len() {
+                    db_path = args[i + 1].clone();
+                    i += 1;
+                }
+            }
+            "--peer" => {
+                if i + 1 < args.len() {
+                    for p in args[i + 1].split(',') {
+                        let trimmed = p.trim();
+                        if !trimmed.is_empty() {
+                            peers.push(trimmed.to_string());
+                        }
+                    }
+                    i += 1;
+                }
+            }
+            "--mine" => {
+                mine = true;
+            }
+            "--assemble-interval" => {
+                if i + 1 < args.len() {
+                    assemble_interval = args[i + 1].parse().unwrap_or(assemble_interval);
+                    i += 1;
+                }
+            }
+            arg if !arg.starts_with("--") => {
+                // Backward-compatible positional arguments: <RPC_PORT> <DB_PATH> <INTERVAL>
+                if i == 1 {
+                    rpc_port = arg.parse().unwrap_or(rpc_port);
+                } else if i == 2 {
+                    db_path = arg.to_string();
+                } else if i == 3 {
+                    assemble_interval = arg.parse().unwrap_or(assemble_interval);
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+
+    DaemonConfig {
+        rpc_port,
+        p2p_port,
+        bind_ip,
+        db_path,
+        peers,
+        mine,
+        assemble_interval,
+    }
+}
 
 #[tokio::main]
 async fn main() {
     tracing_subscriber::fmt::init();
 
     let args: Vec<String> = env::args().collect();
-    let port: u16 = args.get(1).and_then(|p| p.parse().ok()).unwrap_or(8545);
-    let db_path = args.get(2).map(|s| s.as_str()).unwrap_or("wormhole_node.redb");
-    let assemble_interval = args.get(3).and_then(|s| s.parse().ok()).unwrap_or(5u64);
+    let cfg = parse_cli_args(&args);
 
-    info!("Starting Wormhole Post-Quantum Node Daemon on port {}", port);
-    info!("Opening persistent redb storage at '{}'", db_path);
+    info!("Starting Wormhole Post-Quantum Node Daemon");
+    info!("RPC: http://{}:{}, P2P: {}:{}", cfg.bind_ip, cfg.rpc_port, cfg.bind_ip, cfg.p2p_port);
+    info!("Opening persistent redb storage at '{}'", cfg.db_path);
 
-    let store = WormholeStore::open(Path::new(db_path)).expect("Failed to open persistent storage");
+    let store = WormholeStore::open(Path::new(&cfg.db_path)).expect("Failed to open persistent storage");
     let mempool = Arc::new(Mempool::new());
     let (ws_sender, _) = broadcast::channel::<WsNotification>(1024);
 
@@ -33,36 +126,119 @@ async fn main() {
         ws_sender: ws_sender.clone(),
     };
 
-    let assembler = Arc::new(BlockAssemblerService::new(store, mempool, ws_sender));
+    let network = Arc::new(NetworkService::new(100));
 
-    // Spawn background block assembly loop
-    let assembler_clone = assembler.clone();
-    tokio::spawn(async move {
-        info!("Background Block Assembler running with {}s interval", assemble_interval);
-        let mut interval = tokio::time::interval(Duration::from_secs(assemble_interval));
-        loop {
-            interval.tick().await;
-            match assembler_clone.produce_block(1000) {
-                Ok(Some(block)) => {
-                    info!(
-                        "Produced Block #{} with {} transactions ({} bytes)",
-                        block.header.height,
-                        block.header.transactions_count,
-                        block.size_bytes()
-                    );
-                }
-                Ok(None) => {}
-                Err(e) => {
-                    error!("Error producing block: {}", e);
+    // Tip getter
+    let store_for_tip = store.clone();
+    let tip_getter = Arc::new(move || -> (u64, [u8; 32]) {
+        store_for_tip
+            .get_chain_tip()
+            .ok()
+            .flatten()
+            .unwrap_or((0, [0u8; 32]))
+    });
+
+    // Block received callback
+    let store_for_rx = store.clone();
+    let ws_for_rx = ws_sender.clone();
+    let on_block_received = Arc::new(move |block_bytes: Vec<u8>| -> bool {
+        if let Ok(block) = decode_block(&block_bytes) {
+            let tip = store_for_rx.get_chain_tip().ok().flatten().map(|(h, _)| h).unwrap_or(0);
+            if block.header.height > tip {
+                if let Ok(()) = store_for_rx.commit_block(&block) {
+                    info!("Committed Block #{} via P2P sync ({} txs)", block.header.height, block.header.transactions_count);
+                    let _ = ws_for_rx.send(WsNotification::NewBlock(wormhole_daemon::BlockResponse::from(&block)));
+                    return true;
                 }
             }
         }
+        false
     });
 
+    // Get blocks callback (for syncing connecting peers)
+    let store_for_get = store.clone();
+    let on_get_blocks = Arc::new(move |start_h: u64, max_cnt: u32| -> Vec<Vec<u8>> {
+        let mut list = Vec::new();
+        for h in start_h..(start_h + max_cnt as u64) {
+            if let Ok(Some(b)) = store_for_get.get_block_by_height(h) {
+                list.push(encode_block(&b));
+            } else {
+                break;
+            }
+        }
+        list
+    });
+
+    // Tx received callback
+    let on_tx_received = Arc::new(move |_tx_bytes: Vec<u8>| -> bool {
+        true
+    });
+
+    // Start P2P TCP Listener
+    let p2p_bind = format!("{}:{}", cfg.bind_ip, cfg.p2p_port);
+    let local_id = format!("wormhole-node-{}", cfg.p2p_port);
+    start_p2p_listener(
+        &p2p_bind,
+        local_id.clone(),
+        tip_getter.clone(),
+        network.clone(),
+        on_block_received.clone(),
+        on_get_blocks.clone(),
+        on_tx_received.clone(),
+    )
+    .await
+    .expect("Failed to bind P2P port");
+    info!("Wormhole P2P listening on {}", p2p_bind);
+
+    // Connect configured outbound peers
+    for peer in &cfg.peers {
+        spawn_outbound_peer_worker(
+            peer.clone(),
+            local_id.clone(),
+            tip_getter.clone(),
+            network.clone(),
+            on_block_received.clone(),
+            on_get_blocks.clone(),
+            on_tx_received.clone(),
+        );
+        info!("Spawned outbound P2P worker for peer {}", peer);
+    }
+
+    // Optional mining loop
+    if cfg.mine {
+        let assembler = Arc::new(BlockAssemblerService::new(store.clone(), mempool.clone(), ws_sender.clone()));
+        let network_for_mine = network.clone();
+        tokio::spawn(async move {
+            info!("Mining node active: assembling blocks every {}s", cfg.assemble_interval);
+            let mut interval = tokio::time::interval(Duration::from_secs(cfg.assemble_interval));
+            loop {
+                interval.tick().await;
+                match assembler.produce_block(1000) {
+                    Ok(Some(block)) => {
+                        info!(
+                            "Mined Block #{} with {} transactions ({} bytes)",
+                            block.header.height,
+                            block.header.transactions_count,
+                            block.size_bytes()
+                        );
+                        let bytes = encode_block(&block);
+                        network_for_mine.broadcast_block(bytes);
+                    }
+                    Ok(None) => {}
+                    Err(e) => {
+                        error!("Mining assembler error: {}", e);
+                    }
+                }
+            }
+        });
+    }
+
     let app = create_router(state);
-    let addr = SocketAddr::from(([0, 0, 0, 0], port));
-    let listener = tokio::net::TcpListener::bind(addr).await.expect("Failed to bind TCP port");
-    info!("Wormhole RPC server listening on http://{}", addr);
+    let rpc_bind_addr: SocketAddr = format!("{}:{}", cfg.bind_ip, cfg.rpc_port)
+        .parse()
+        .expect("Invalid RPC bind address");
+    let listener = tokio::net::TcpListener::bind(rpc_bind_addr).await.expect("Failed to bind RPC TCP port");
+    info!("Wormhole RPC server listening on http://{}", rpc_bind_addr);
 
     axum::serve(listener, app)
         .with_graceful_shutdown(async {
