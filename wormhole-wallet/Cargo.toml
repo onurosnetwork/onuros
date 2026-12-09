@@ -11,7 +11,7 @@ name = "wormhole-cli"
 path = "src/bin/wormhole_cli.rs"
 
 [dependencies]
-mayo-core = { path = "../../../onuros-mayo/crates/mayo-core" }
+mayo-core = { path = "../../onuros-mayo/crates/mayo-core" }
 wormhole-protocol = { path = "../wormhole-protocol" }
 wormhole-storage = { path = "../wormhole-storage" }
 wormhole-node = { path = "../wormhole-node" }

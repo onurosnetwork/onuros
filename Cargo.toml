@@ -1,18 +1,26 @@
 [workspace]
 resolver = "2"
 members = [
-    "crates/wormhole-protocol",
-    "crates/wormhole-circuit",
-    "crates/wormhole-node",
-    "crates/wormhole-storage",
-    "crates/wormhole-wallet",
-    "crates/wormhole-daemon",
+    "wormhole-protocol",
+    "wormhole-circuit",
+    "wormhole-storage",
+    "wormhole-node",
+    "wormhole-wallet",
+    "wormhole-daemon",
 ]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
-authors = ["Onuros Network <dev@onuros.com>"]
+authors = ["Onuros Cryptographic Engineering Team"]
 license = "MIT OR Apache-2.0"
-repository = "https://github.com/onuros-network/wormhole-chain"
-description = "High-Throughput Quantum-Resistant Blockchain utilizing MAYO-3 and Plonky3 STARKs"
+repository = "https://github.com/onurosnetwork/wormhole-chain"
+homepage = "https://onuros.com"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+overflow-checks = true
+strip = true

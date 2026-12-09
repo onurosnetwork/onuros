@@ -9,7 +9,7 @@ description = "Consensus node, mempool, block templates, and aggregation engine 
 [dependencies]
 wormhole-protocol = { path = "../wormhole-protocol" }
 wormhole-circuit = { path = "../wormhole-circuit" }
-mayo-core = { path = "../../../onuros-mayo/crates/mayo-core" }
+mayo-core = { path = "../../onuros-mayo/crates/mayo-core" }
 p3-koala-bear = "=0.8.0"
 p3-field = "=0.8.0"
 blake3 = { version = "1.5", default-features = false }

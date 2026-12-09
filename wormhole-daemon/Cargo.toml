@@ -11,7 +11,7 @@ name = "wormhole-daemon"
 path = "src/main.rs"
 
 [dependencies]
-mayo-core = { path = "../../../onuros-mayo/crates/mayo-core" }
+mayo-core = { path = "../../onuros-mayo/crates/mayo-core" }
 wormhole-protocol = { path = "../wormhole-protocol" }
 wormhole-circuit = { path = "../wormhole-circuit" }
 wormhole-storage = { path = "../wormhole-storage" }

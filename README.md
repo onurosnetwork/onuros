@@ -22,14 +22,15 @@ A high-throughput, post-quantum shielded blockchain combining **MAYO-3** digital
 
 ```text
 wormhole-chain/
-├── crates/
-│   ├── wormhole-protocol/   # 112-byte wire format, Notes, Nullifiers, Merkle trees, Checkpoints
-│   ├── wormhole-circuit/    # Plonky3 AIR over KoalaBear (Transition AIR, MAYO AIR, Recursive AIR)
-│   ├── wormhole-storage/    # ACID redb engine + atomic rollback & reorg journal
-│   ├── wormhole-node/       # P2P gossip, Dandelion++ router, peer manager, DAA, PoW mining solver
-│   ├── wormhole-wallet/     # Argon2id/ChaCha20 vault, key separation (SK/IVK/OVK), CLI binary
-│   └── wormhole-daemon/     # Axum REST & WebSocket RPC server + circuit block assembler
-├── AUDIT.md                 # Detailed cryptographic & engineering soundness audit
+├── wormhole-circuit/    # Plonky3 AIR over KoalaBear (Transition AIR, MultiSlot AIR, Recursive AIR)
+├── wormhole-daemon/     # Axum REST & WebSocket RPC server + circuit block assembler
+├── wormhole-node/       # P2P gossip, Dandelion++ router, peer manager, DAA, PoW mining solver
+├── wormhole-protocol/   # 112-byte wire format, Notes, Nullifiers, Merkle trees, Checkpoints
+├── wormhole-storage/    # ACID redb engine + atomic rollback & reorg journal
+├── wormhole-wallet/     # Argon2id/ChaCha20 vault, key separation (SK/IVK/OVK), CLI binary
+├── AUDIT.md             # Detailed cryptographic & engineering soundness audit
+├── AUDIT_PREP.md        # Pre-audit security brief, threat model & domain separation registry
+├── verify_all.sh        # Complete test and benchmark verification script
 └── Cargo.toml
 ```
 
