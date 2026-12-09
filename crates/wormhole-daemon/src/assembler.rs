@@ -1,0 +1,106 @@
+//! Background Mempool & Block Assembler Engine
+
+use crate::circuit_prover::CircuitProver;
+use crate::types::{BlockResponse, WsNotification};
+use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
+use tokio::sync::broadcast;
+use wormhole_node::{Block, BlockHeader, Mempool};
+use wormhole_storage::WormholeStore;
+
+/// Service that coordinates transaction pooling, circuit assembly, and block commitment.
+pub struct BlockAssemblerService {
+    pub store: WormholeStore,
+    pub mempool: Arc<Mempool>,
+    pub ws_sender: broadcast::Sender<WsNotification>,
+}
+
+impl BlockAssemblerService {
+    pub fn new(
+        store: WormholeStore,
+        mempool: Arc<Mempool>,
+        ws_sender: broadcast::Sender<WsNotification>,
+    ) -> Self {
+        Self {
+            store,
+            mempool,
+            ws_sender,
+        }
+    }
+
+    /// Assembles a pending batch of transactions into a new canonical block and commits to disk.
+    pub fn produce_block(&self, max_batch_size: usize) -> Result<Option<Block>, String> {
+        let candidate_txs = self.mempool.drain_batch(max_batch_size);
+        if candidate_txs.is_empty() {
+            return Ok(None);
+        }
+
+        // 1. Filter out any transactions whose nullifiers were already spent on disk
+        let mut valid_txs = Vec::with_capacity(candidate_txs.len());
+        for tx in candidate_txs {
+            match self.store.is_nullifier_spent(&tx.public_inputs.nullifier) {
+                Ok(true) => {
+                    // Nullifier already spent, discard
+                    continue;
+                }
+                Ok(false) => {
+                    valid_txs.push(tx);
+                }
+                Err(e) => return Err(format!("Storage query failed: {e}")),
+            }
+        }
+
+        if valid_txs.is_empty() {
+            return Ok(None);
+        }
+
+        let tip = self.store.get_chain_tip().map_err(|e| e.to_string())?;
+        let (current_height, previous_hash) = tip.unwrap_or((0, [0u8; 32]));
+        let next_height = current_height + 1;
+
+        let timestamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
+
+        // 2. Invoke Plonky3 STARK circuit proof assembly
+        let aggregate_proof = CircuitProver::assemble_aggregate_stark_proof(next_height, &valid_txs)
+            .map_err(|e| format!("Circuit proof generation error: {e}"))?;
+
+        let mut proof_hasher = blake3::Hasher::new();
+        proof_hasher.update(&aggregate_proof);
+        let aggregate_proof_hash = *proof_hasher.finalize().as_bytes();
+
+        let public_inputs: Vec<_> = valid_txs.iter().map(|tx| tx.public_inputs).collect();
+
+        // 3. Assemble block header
+        let current_state_root = self.store.get_state_root().map_err(|e| e.to_string())?;
+        let header = BlockHeader {
+            previous_hash,
+            height: next_height,
+            timestamp,
+            state_root: current_state_root,
+            transactions_count: public_inputs.len() as u32,
+            aggregate_proof_hash,
+            target_bits: wormhole_node::INITIAL_TARGET_BITS,
+            nonce: 0,
+        };
+
+        let block = Block {
+            header,
+            public_inputs,
+            aggregate_proof,
+        };
+
+        // 4. Commit to disk storage (atomic ACID write)
+        self.store
+            .commit_block(&block)
+            .map_err(|e| format!("Failed to commit block to storage: {e}"))?;
+
+        // 5. Broadcast to WebSocket subscribers
+        let block_dto = BlockResponse::from(&block);
+        let _ = self.ws_sender.send(WsNotification::NewBlock(block_dto));
+
+        Ok(Some(block))
+    }
+}

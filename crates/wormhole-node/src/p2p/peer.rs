@@ -1,0 +1,97 @@
+//! Peer Management & Misbehavior Scoring
+
+use parking_lot::RwLock;
+use std::collections::HashMap;
+
+pub const DEFAULT_STARTING_SCORE: i32 = 100;
+pub const BAN_THRESHOLD_SCORE: i32 = 0;
+
+pub const PENALTY_INVALID_POW: i32 = 50;
+pub const PENALTY_INVALID_STARK_PROOF: i32 = 100;
+pub const PENALTY_SPAM_TX: i32 = 25;
+pub const REWARD_VALID_BLOCK: i32 = 5;
+
+#[derive(Clone, Debug)]
+pub struct PeerState {
+    pub peer_id: String,
+    pub tip_height: u64,
+    pub tip_hash: [u8; 32],
+    pub score: i32,
+    pub is_banned: bool,
+}
+
+pub struct PeerManager {
+    peers: RwLock<HashMap<String, PeerState>>,
+    max_peers: usize,
+}
+
+impl PeerManager {
+    pub fn new(max_peers: usize) -> Self {
+        Self {
+            peers: RwLock::new(HashMap::new()),
+            max_peers,
+        }
+    }
+
+    /// Adds or updates peer tip state.
+    pub fn update_peer(&self, peer_id: &str, height: u64, hash: [u8; 32]) -> Result<(), &'static str> {
+        let mut peers = self.peers.write();
+        if let Some(peer) = peers.get_mut(peer_id) {
+            if peer.is_banned {
+                return Err("Peer is banned");
+            }
+            peer.tip_height = height;
+            peer.tip_hash = hash;
+            return Ok(());
+        }
+
+        if peers.len() >= self.max_peers {
+            return Err("Max peers reached");
+        }
+
+        peers.insert(
+            peer_id.to_string(),
+            PeerState {
+                peer_id: peer_id.to_string(),
+                tip_height: height,
+                tip_hash: hash,
+                score: DEFAULT_STARTING_SCORE,
+                is_banned: false,
+            },
+        );
+        Ok(())
+    }
+
+    /// Penalizes a peer for malicious or invalid protocol messages.
+    /// If score falls to or below BAN_THRESHOLD_SCORE, peer is permanently banned.
+    pub fn penalize_peer(&self, peer_id: &str, penalty: i32) {
+        let mut peers = self.peers.write();
+        if let Some(peer) = peers.get_mut(peer_id) {
+            peer.score = peer.score.saturating_sub(penalty);
+            if peer.score <= BAN_THRESHOLD_SCORE {
+                peer.is_banned = true;
+            }
+        }
+    }
+
+    pub fn reward_peer(&self, peer_id: &str, reward: i32) {
+        let mut peers = self.peers.write();
+        if let Some(peer) = peers.get_mut(peer_id) {
+            if !peer.is_banned {
+                peer.score = (peer.score + reward).min(200);
+            }
+        }
+    }
+
+    pub fn is_banned(&self, peer_id: &str) -> bool {
+        self.peers
+            .read()
+            .get(peer_id)
+            .map(|p| p.is_banned)
+            .unwrap_or(false)
+    }
+
+    pub fn active_peers_count(&self) -> usize {
+        self.peers.read().values().filter(|p| !p.is_banned).count()
+    }
+}
