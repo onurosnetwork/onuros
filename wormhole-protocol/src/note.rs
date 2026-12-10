@@ -9,6 +9,7 @@ pub struct Note {
     pub owner: MayoAddress,
     pub value: u64,
     pub blinding: [u8; 32],
+    pub unlock_timestamp: u64,
 }
 
 impl core::fmt::Debug for Note {
@@ -16,6 +17,7 @@ impl core::fmt::Debug for Note {
         f.debug_struct("Note")
             .field("owner", &self.owner)
             .field("value", &self.value)
+            .field("unlock_timestamp", &self.unlock_timestamp)
             .finish()
     }
 }
@@ -26,17 +28,28 @@ impl Note {
             owner,
             value,
             blinding,
+            unlock_timestamp: 0,
+        }
+    }
+
+    pub fn with_timelock(owner: MayoAddress, value: u64, blinding: [u8; 32], unlock_timestamp: u64) -> Self {
+        Self {
+            owner,
+            value,
+            blinding,
+            unlock_timestamp,
         }
     }
 
     /// Computes the 32-byte cryptographic note commitment:
-    /// BLAKE3("ONRS_NOTE_COMMITMENT_V1" || owner || value_le || blinding)
+    /// BLAKE3("ONRS_NOTE_COMMITMENT_V1" || owner || value_le || blinding || unlock_timestamp_le)
     pub fn commitment(&self) -> [u8; 32] {
         let mut hasher = blake3::Hasher::new();
         hasher.update(b"ONRS_NOTE_COMMITMENT_V1");
         hasher.update(self.owner.as_bytes());
         hasher.update(&self.value.to_le_bytes());
         hasher.update(&self.blinding);
+        hasher.update(&self.unlock_timestamp.to_le_bytes());
         *hasher.finalize().as_bytes()
     }
 

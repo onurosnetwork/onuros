@@ -131,6 +131,14 @@ impl WormholeTransaction {
 
         Ok(())
     }
+
+    /// Verifies that the input note's consensus timelock has elapsed against the current Median-Time-Past (MTP).
+    pub fn check_timelock(&self, median_time_past: u64) -> Result<(), &'static str> {
+        if self.input_note.unlock_timestamp > 0 && median_time_past < self.input_note.unlock_timestamp {
+            return Err("Consensus timelock violation: Input note cannot be spent before unlock_timestamp (MTP < unlock_timestamp)");
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]

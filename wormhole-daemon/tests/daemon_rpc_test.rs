@@ -38,6 +38,27 @@ async fn test_daemon_rpc_endpoints_and_block_production() {
 
     assert_eq!(response.status(), StatusCode::OK);
 
+    // 1b. GET /v1/chain/genesis audits team pre-mine and timelock
+    let gen_response = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/v1/chain/genesis")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(gen_response.status(), StatusCode::OK);
+    let gen_body = axum::body::to_bytes(gen_response.into_body(), 100_000).await.unwrap();
+    let gen_json: serde_json::Value = serde_json::from_slice(&gen_body).unwrap();
+    assert_eq!(gen_json["total_main_supply_onrs"], 64_000_000);
+    assert_eq!(gen_json["team_premine_total_onrs"], 6_400_000);
+    assert_eq!(gen_json["allocations"].as_array().unwrap().len(), 10);
+    assert_eq!(gen_json["allocations"][0]["is_locked"], true);
+    assert_eq!(gen_json["allocations"][0]["amount_onrs"], 640_000);
+
     // 2. Setup initial note in storage
     let mut tree = IncrementalMerkleTree::new();
     let sender = MayoKeyPair::generate(&mut rng).expect("sender");

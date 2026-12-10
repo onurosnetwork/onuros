@@ -18,6 +18,14 @@ impl CircuitProver {
     pub fn validate_batch_air_constraints(
         transactions: &[WormholeTransaction],
     ) -> Result<(), &'static str> {
+        Self::validate_batch_air_constraints_with_mtp(transactions, u64::MAX)
+    }
+
+    /// Validates a batch of transactions against Plonky3 AIR constraints enforcing consensus timelock MTP.
+    pub fn validate_batch_air_constraints_with_mtp(
+        transactions: &[WormholeTransaction],
+        median_time_past: u64,
+    ) -> Result<(), &'static str> {
         let _mayo_air = MayoEvaluationAir;
         let _wormhole_air = WormholeTransitionAir;
 
@@ -26,7 +34,11 @@ impl CircuitProver {
             tx.verify_integrity()
                 .map_err(|_| "Transaction failed semantic integrity or MAYO-3 signature check")?;
 
-            // 2. Explicit AIR Constraint Validation: Balance conservation in KoalaBear
+            // 2. Consensus Timelock: Prove note unlock_timestamp <= MTP
+            tx.check_timelock(median_time_past)
+                .map_err(|_| "Plonky3 AIR constraint violation: Note spent before unlock_timestamp")?;
+
+            // 3. Explicit AIR Constraint Validation: Balance conservation in KoalaBear
             let in_val = KoalaBear::new((tx.input_note.value % KOALABEAR_MODULUS) as u32);
             let out_val = KoalaBear::new((tx.output_note.value % KOALABEAR_MODULUS) as u32);
             let fee_val = KoalaBear::new((tx.public_inputs.fee % KOALABEAR_MODULUS) as u32);
@@ -35,7 +47,7 @@ impl CircuitProver {
                 return Err("AIR balance conservation violation in KoalaBear field");
             }
 
-            // 3. Explicit AIR Constraint Validation: First 8 nibbles of signature in GF16
+            // 4. Explicit AIR Constraint Validation: First 8 nibbles of signature in GF16
             let sig_bytes = tx.signature.as_bytes();
             for &byte in &sig_bytes[0..8] {
                 let low = mayo_core::GF16::new(byte & 0x0F);

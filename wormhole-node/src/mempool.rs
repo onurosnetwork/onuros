@@ -62,6 +62,20 @@ impl Mempool {
         Ok(())
     }
 
+    /// Cheap O(1) preflight check with consensus timelock validation.
+    pub fn fast_preflight_check_with_timelock(
+        &self,
+        nullifiers: &[[u8; 32]],
+        fee: u64,
+        unlock_timestamp: u64,
+        median_time_past: u64,
+    ) -> Result<(), &'static str> {
+        if unlock_timestamp > 0 && median_time_past < unlock_timestamp {
+            return Err("Consensus timelock violation: Note cannot be spent before unlock_timestamp (MTP < unlock_timestamp)");
+        }
+        self.fast_preflight_check(nullifiers, fee)
+    }
+
     /// Submits a verified Wormhole transaction into the mempool.
     pub fn submit(&self, tx: WormholeTransaction) -> Result<(), &'static str> {
         let nullifier = tx.public_inputs.nullifier;
@@ -79,25 +93,27 @@ impl Mempool {
 
         // 3. Evict lowest fee if capacity reached
         if pending.len() >= self.max_capacity {
-            if let Some((&lowest_fee, hashes)) = by_fee.iter_mut().next() {
+            if let Some((&_lowest_fee, hashes)) = by_fee.iter_mut().next() {
                 if let Some(evict_hash) = hashes.pop() {
                     if let Some(evicted_tx) = pending.remove(&evict_hash) {
                         nullifiers.remove(&evicted_tx.public_inputs.nullifier);
                     }
                 }
-                if hashes.is_empty() {
-                    by_fee.remove(&lowest_fee);
-                }
             }
         }
 
-        // 4. Insert and reserve
-        let tx_hash = tx.public_inputs.signing_digest();
+        let tx_hash = tx.public_inputs.nullifier;
         nullifiers.insert(nullifier);
-        pending.insert(tx_hash, tx);
         by_fee.entry(fee).or_default().push(tx_hash);
+        pending.insert(tx_hash, tx);
 
         Ok(())
+    }
+
+    /// Submits a verified Wormhole transaction into the mempool with consensus timelock validation.
+    pub fn submit_with_mtp(&self, tx: WormholeTransaction, median_time_past: u64) -> Result<(), &'static str> {
+        tx.check_timelock(median_time_past)?;
+        self.submit(tx)
     }
 
     /// Removes transactions committed in a block and frees their nullifier reservations.
