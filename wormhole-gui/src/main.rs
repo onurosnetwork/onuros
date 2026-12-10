@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use std::borrow::Cow;
 use tao::{
     event::{Event, WindowEvent},
     event_loop::{ControlFlow, EventLoop},
@@ -7,7 +8,7 @@ use tao::{
 };
 use wry::WebViewBuilder;
 
-// Onuros Wormhole Native Shielded Wallet v1.5.0 (Pure JS Crypto Suite - Zero Subtle Dependency)
+// Onuros Wormhole Native Shielded Wallet v1.6.0 (Custom Protocol + SafeStorage)
 const WALLET_HTML: &str = include_str!("../public/index.html");
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -19,7 +20,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .build(&event_loop)?;
 
     let _webview = WebViewBuilder::new()
-        .with_html(WALLET_HTML)
+        .with_custom_protocol("wormhole".into(), |_webview, _req| {
+            wry::http::Response::builder()
+                .header("Content-Type", "text/html; charset=utf-8")
+                .header("Access-Control-Allow-Origin", "*")
+                .body(Cow::Borrowed(WALLET_HTML.as_bytes()))
+                .unwrap()
+        })
+        .with_url("wormhole://localhost")
         .with_devtools(true)
         .build(&window)?;
 
