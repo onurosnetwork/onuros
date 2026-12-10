@@ -65,6 +65,7 @@ async fn test_wan_high_concurrency_stress_and_soundness() {
         store: store.clone(),
         mempool,
         ws_sender,
+        address_notes: Arc::new(parking_lot::RwLock::new(std::collections::HashMap::new())),
     };
 
     let app = create_router(state);

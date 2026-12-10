@@ -26,6 +26,7 @@ pub struct AppState {
     pub store: WormholeStore,
     pub mempool: Arc<Mempool>,
     pub ws_sender: broadcast::Sender<WsNotification>,
+    pub address_notes: Arc<parking_lot::RwLock<std::collections::HashMap<String, Vec<ScannedNoteDto>>>>,
 }
 
 pub fn create_router(state: AppState) -> Router {
@@ -256,6 +257,24 @@ async fn claim_faucet(
 
     let tx_hash = hex::encode(blake3::hash(&commitment).as_bytes());
 
+    let timestamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+
+    {
+        let mut map = state.address_notes.write();
+        let list = map.entry(payload.address.clone()).or_default();
+        let id = (list.len() + 1) as u64;
+        list.push(ScannedNoteDto {
+            id,
+            value: amount,
+            commitment_hex: cm_hex.clone(),
+            tx_hash: tx_hash.clone(),
+            timestamp,
+        });
+    }
+
     let _ = state.ws_sender.send(WsNotification::TxAccepted {
         tx_hash: tx_hash.clone(),
         fee: 0,
@@ -338,8 +357,11 @@ async fn scan_notes_for_address(
         .get_state_root()
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
+    let notes = state.address_notes.read().get(&payload.address).cloned().unwrap_or_default();
+
     Ok(Json(NoteScanResponse {
         address: payload.address,
+        notes,
         total_notes_in_state: total_notes,
         current_state_root: hex::encode(state_root),
     }))

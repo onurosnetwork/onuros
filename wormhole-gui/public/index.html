@@ -732,6 +732,7 @@
         <div style="display: flex; gap: 0.75rem;">
           <button class="btn" onclick="switchView('send')">Send Shielded</button>
           <button class="btn btn-secondary" onclick="switchView('receive')">Receive</button>
+          <button class="btn btn-secondary" onclick="syncOnChainNotes()" title="Scan for on-chain faucet notes">↻ Sync</button>
         </div>
       </div>
 
@@ -8050,6 +8051,50 @@
   }
 
   // 4. TELEMETRY & NETWORK FUNCTIONS
+  
+  async function syncOnChainNotes() {
+    if (!currentVault || !currentVault.address || !nodeOnline) return;
+    try {
+      const res = await fetch(`${activeRpcUrl}/v1/wallet/notes/scan`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ address: currentVault.address })
+      });
+      if (res.ok) {
+        const data = await res.json();
+        let changed = false;
+        for (const n of (data.notes || [])) {
+          const exists = (currentVault.notes || []).some(existing => existing.commitment === n.commitment_hex);
+          if (!exists) {
+            currentVault.notes = currentVault.notes || [];
+            currentVault.notes.push({
+              id: currentVault.notes.length + 1,
+              value: n.value,
+              commitment: n.commitment_hex,
+              is_spent: false,
+              timestamp: n.timestamp * 1000
+            });
+            currentVault.balance = (currentVault.balance || 0) + n.value;
+            currentVault.history = currentVault.history || [];
+            currentVault.history.unshift({
+              type: 'ON_CHAIN_RECEIVE',
+              amount: n.value,
+              tx_hash: n.tx_hash,
+              timestamp: new Date(n.timestamp * 1000).toISOString()
+            });
+            changed = true;
+          }
+        }
+        if (changed) {
+          SafeStorage.setItem(VAULT_STORAGE_KEY, JSON.stringify(currentVault));
+          renderDashboard();
+        }
+      }
+    } catch (e) {
+      console.error('Note sync error:', e);
+    }
+  }
+
   async function pollTelemetry() {
     const startTime = performance.now();
     const pill = document.getElementById('node-pill');
@@ -8070,6 +8115,7 @@
         document.getElementById('tel-state-root').value = tip.state_root;
 
         recordTelemetryLog(tip, rtt);
+        syncOnChainNotes();
       } else {
         throw new Error('Node returned non-200');
       }

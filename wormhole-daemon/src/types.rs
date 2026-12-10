@@ -117,8 +117,18 @@ pub struct NoteScanRequest {
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct ScannedNoteDto {
+    pub id: u64,
+    pub value: u64,
+    pub commitment_hex: String,
+    pub tx_hash: String,
+    pub timestamp: u64,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct NoteScanResponse {
     pub address: String,
+    pub notes: Vec<ScannedNoteDto>,
     pub total_notes_in_state: u64,
     pub current_state_root: String,
 }

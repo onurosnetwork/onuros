@@ -20,6 +20,7 @@ async fn test_daemon_rpc_endpoints_and_block_production() {
         store: store.clone(),
         mempool: mempool.clone(),
         ws_sender: ws_sender.clone(),
+        address_notes: Arc::new(parking_lot::RwLock::new(std::collections::HashMap::new())),
     };
     let app = create_router(state);
 

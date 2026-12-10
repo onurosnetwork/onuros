@@ -124,6 +124,7 @@ async fn main() {
         store: store.clone(),
         mempool: mempool.clone(),
         ws_sender: ws_sender.clone(),
+        address_notes: Arc::new(parking_lot::RwLock::new(std::collections::HashMap::new())),
     };
 
     let network = Arc::new(NetworkService::new(100));

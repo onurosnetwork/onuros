@@ -33,6 +33,7 @@ async fn spawn_test_node(port: u16) -> TestNodeInstance {
         store: store.clone(),
         mempool: mempool.clone(),
         ws_sender,
+        address_notes: Arc::new(parking_lot::RwLock::new(std::collections::HashMap::new())),
     };
 
     let app = create_router(state);

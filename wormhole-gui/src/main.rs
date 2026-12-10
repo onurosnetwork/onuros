@@ -8,7 +8,7 @@ use tao::{
 };
 use wry::WebViewBuilder;
 
-// Onuros Wormhole Native Shielded Wallet v1.7.0 (Live Mining & Faucet Connected)
+// Onuros Wormhole Native Shielded Wallet v1.8.0 (Live On-Chain Note Sync)
 const WALLET_HTML: &str = include_str!("../public/index.html");
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
