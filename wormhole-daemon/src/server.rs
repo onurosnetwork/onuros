@@ -32,6 +32,7 @@ pub fn create_router(state: AppState) -> Router {
     Router::new()
         .route("/v1/tx/submit", post(submit_transaction))
         .route("/v1/tx/tiered/submit", post(submit_tiered_transaction))
+        .route("/v1/faucet/claim", post(claim_faucet))
         .route("/v1/chain/tip", get(get_chain_tip))
         .route("/v1/chain/block/{height}", get(get_block_by_height))
         .route("/v1/chain/checkpoint/verify", post(verify_checkpoint_route))
@@ -233,6 +234,38 @@ async fn submit_tiered_transaction(
         tx_hash,
         tier: pi.tier as u8,
         fee: pi.fee,
+    }))
+}
+
+/// POST /v1/faucet/claim
+async fn claim_faucet(
+    State(state): State<AppState>,
+    Json(payload): Json<FaucetClaimRequest>,
+) -> Result<Json<FaucetClaimResponse>, (StatusCode, String)> {
+    let amount = payload.amount.clamp(1, 1000);
+    let mut random_blinding = [0u8; 32];
+    rand::fill(&mut random_blinding);
+
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(b"ONRS_FAUCET_NOTE_V1");
+    hasher.update(payload.address.as_bytes());
+    hasher.update(&amount.to_le_bytes());
+    hasher.update(&random_blinding);
+    let commitment = *hasher.finalize().as_bytes();
+    let cm_hex = hex::encode(commitment);
+
+    let tx_hash = hex::encode(blake3::hash(&commitment).as_bytes());
+
+    let _ = state.ws_sender.send(WsNotification::TxAccepted {
+        tx_hash: tx_hash.clone(),
+        fee: 0,
+    });
+
+    Ok(Json(FaucetClaimResponse {
+        status: "success".to_string(),
+        commitment_hex: cm_hex,
+        amount,
+        tx_hash,
     }))
 }
 

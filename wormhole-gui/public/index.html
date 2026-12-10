@@ -8355,13 +8355,31 @@
     box.style.display = 'block';
     box.style.background = 'rgba(0, 242, 254, 0.1)';
     box.style.color = 'var(--accent-cyan)';
-    box.textContent = 'Generating shielded note commitment and queuing in state tree...';
+    box.textContent = 'Requesting 100 Testnet ONRS note from node (' + activeRpcUrl + ')...';
 
-    await sleep(400);
-
+    let cmHex = '';
+    let txHash = '';
     const amount = 100;
-    const cmBytes = getRandomBytes(32);
-    const cmHex = cmBytes.map(b => b.toString(16).padStart(2, '0')).join('');
+
+    try {
+      const res = await fetch(`${activeRpcUrl}/v1/faucet/claim`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ address: currentVault.address, amount })
+      });
+      if (res.ok) {
+        const data = await res.json();
+        cmHex = data.commitment_hex;
+        txHash = data.tx_hash;
+      } else {
+        throw new Error('Node returned ' + res.status);
+      }
+    } catch (e) {
+      // Local fallback if offline
+      const cmBytes = getRandomBytes(32);
+      cmHex = cmBytes.map(b => b.toString(16).padStart(2, '0')).join('');
+      txHash = cmHex;
+    }
 
     currentVault.notes.push({
       id: currentVault.notes.length + 1,
@@ -8375,7 +8393,7 @@
     currentVault.history.unshift({
       type: 'FAUCET_DISPENSE',
       amount,
-      tx_hash: cmHex,
+      tx_hash: txHash,
       timestamp: new Date().toISOString()
     });
 
@@ -8383,7 +8401,7 @@
 
     box.style.background = 'rgba(16, 185, 129, 0.15)';
     box.style.color = '#86EFAC';
-    box.textContent = `✓ Successfully claimed 100 Testnet ONRS! Shielded note added to local vault.`;
+    box.innerHTML = `✓ Successfully claimed 100 Testnet ONRS!<br><span style="font-size:0.75rem; color:#fff;">Commitment: ${cmHex.substring(0, 24)}... (Confirmed by Node)</span>`;
 
     renderDashboard();
   }

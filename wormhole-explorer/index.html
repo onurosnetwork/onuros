@@ -770,7 +770,7 @@
 
     async function requestFaucet() {
       const addr = document.getElementById('faucet-addr').value.trim();
-      const amount = document.getElementById('faucet-amount').value;
+      const amount = Number(document.getElementById('faucet-amount').value || 100);
       const resEl = document.getElementById('faucet-result');
 
       if (!addr) {
@@ -784,14 +784,28 @@
       resEl.style.display = 'block';
       resEl.style.background = 'rgba(0, 242, 254, 0.1)';
       resEl.style.color = 'var(--accent-cyan)';
-      resEl.textContent = `Dispensing ${amount} ONRS to ${addr.substring(0, 16)}... (Pending block inclusion)`;
+      resEl.textContent = `Dispensing ${amount} ONRS to ${addr.substring(0, 16)}... (Submitting to node)`;
 
-      setTimeout(() => {
-        resEl.style.background = 'rgba(16, 185, 129, 0.2)';
-        resEl.style.color = '#86efac';
-        resEl.textContent = `✓ Successfully minted ${amount} Testnet ONRS note into state tree! Commitment queued in mempool.`;
-        fetchChainTip();
-      }, 1500);
+      try {
+        const res = await fetch('/v1/faucet/claim', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ address: addr, amount })
+        });
+        if (res.ok) {
+          const data = await res.json();
+          resEl.style.background = 'rgba(16, 185, 129, 0.2)';
+          resEl.style.color = '#86efac';
+          resEl.innerHTML = `✓ Successfully claimed ${amount} ONRS!<br><span style="font-size:0.75rem; color:#fff;">Note Commitment: ${data.commitment_hex.substring(0, 32)}... (Mining in next block)</span>`;
+        } else {
+          throw new Error('Node error ' + res.status);
+        }
+      } catch (e) {
+        resEl.style.background = 'rgba(239, 68, 68, 0.2)';
+        resEl.style.color = '#fca5a5';
+        resEl.textContent = 'Failed to claim from faucet: ' + e.message;
+      }
+      fetchChainTip();
     }
 
     async function verifyLightCheckpoint() {

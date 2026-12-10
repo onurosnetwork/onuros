@@ -42,6 +42,20 @@ pub struct TieredTxSubmitResponse {
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct FaucetClaimRequest {
+    pub address: String,
+    pub amount: u64,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct FaucetClaimResponse {
+    pub status: String,
+    pub commitment_hex: String,
+    pub amount: u64,
+    pub tx_hash: String,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct ChainTipResponse {
     pub height: u64,
     pub tip_hash: String,

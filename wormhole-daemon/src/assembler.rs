@@ -28,12 +28,9 @@ impl BlockAssemblerService {
         }
     }
 
-    /// Assembles a pending batch of transactions into a new canonical block and commits to disk.
+    /// Assembles a pending batch of transactions (or a heartbeat block) into a new canonical block and commits to disk.
     pub fn produce_block(&self, max_batch_size: usize) -> Result<Option<Block>, String> {
         let candidate_txs = self.mempool.drain_batch(max_batch_size);
-        if candidate_txs.is_empty() {
-            return Ok(None);
-        }
 
         // 1. Filter out any transactions whose nullifiers were already spent on disk
         let mut valid_txs = Vec::with_capacity(candidate_txs.len());
@@ -48,10 +45,6 @@ impl BlockAssemblerService {
                 }
                 Err(e) => return Err(format!("Storage query failed: {e}")),
             }
-        }
-
-        if valid_txs.is_empty() {
-            return Ok(None);
         }
 
         let tip = self.store.get_chain_tip().map_err(|e| e.to_string())?;
