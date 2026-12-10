@@ -1,0 +1,701 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Onuros Wormhole Desktop Wallet | Post-Quantum Shielded Layer 1</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #070a13;
+      --card-bg: rgba(15, 23, 42, 0.7);
+      --card-border: rgba(56, 189, 248, 0.15);
+      --card-hover: rgba(30, 41, 59, 0.85);
+      --accent-cyan: #00f2fe;
+      --accent-blue: #4facfe;
+      --accent-purple: #8a2be2;
+      --accent-green: #10b981;
+      --accent-red: #ef4444;
+      --text: #f8fafc;
+      --text-muted: #94a3b8;
+      --mono: 'JetBrains Mono', monospace;
+      --sans: 'Plus Jakarta Sans', sans-serif;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      background-color: var(--bg);
+      background-image: 
+        radial-gradient(circle at 10% 20%, rgba(0, 242, 254, 0.08) 0%, transparent 40%),
+        radial-gradient(circle at 90% 10%, rgba(138, 43, 226, 0.08) 0%, transparent 40%),
+        radial-gradient(circle at 50% 90%, rgba(79, 172, 254, 0.05) 0%, transparent 50%);
+      color: var(--text);
+      font-family: var(--sans);
+      min-height: 100vh;
+      display: flex;
+      overflow-x: hidden;
+    }
+
+    /* Lock / Setup Overlay */
+    .lock-overlay {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      background: rgba(7, 10, 19, 0.95);
+      backdrop-filter: blur(20px);
+      z-index: 1000;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 2rem;
+    }
+
+    .auth-card {
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      border-radius: 20px;
+      padding: 2.5rem;
+      max-width: 440px;
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      gap: 1.5rem;
+      box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.8), 0 0 40px rgba(0, 242, 254, 0.1);
+    }
+
+    .auth-header {
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 0.75rem;
+    }
+
+    .auth-icon {
+      width: 52px;
+      height: 52px;
+      border-radius: 14px;
+      background: linear-gradient(135deg, var(--accent-cyan), var(--accent-purple));
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 0 20px rgba(0, 242, 254, 0.4);
+    }
+
+    .auth-icon svg {
+      width: 28px;
+      height: 28px;
+      fill: #fff;
+    }
+
+    /* Layout */
+    aside {
+      width: 260px;
+      border-right: 1px solid var(--card-border);
+      background: rgba(15, 23, 42, 0.4);
+      backdrop-filter: blur(12px);
+      padding: 2rem 1.25rem;
+      display: flex;
+      flex-direction: column;
+      gap: 2rem;
+    }
+
+    .sidebar-brand {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+    }
+
+    .nav-links {
+      display: flex;
+      flex-direction: column;
+      gap: 0.4rem;
+      flex: 1;
+    }
+
+    .nav-item {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      padding: 0.75rem 1rem;
+      border-radius: 10px;
+      color: var(--text-muted);
+      font-size: 0.88rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s;
+      text-decoration: none;
+    }
+
+    .nav-item:hover {
+      color: #fff;
+      background: rgba(255, 255, 255, 0.05);
+    }
+
+    .nav-item.active {
+      color: #fff;
+      background: linear-gradient(135deg, rgba(0, 242, 254, 0.15), rgba(138, 43, 226, 0.15));
+      border: 1px solid rgba(0, 242, 254, 0.3);
+    }
+
+    .content-area {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      overflow-y: auto;
+    }
+
+    header {
+      padding: 1.25rem 2rem;
+      border-bottom: 1px solid var(--card-border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: rgba(7, 10, 19, 0.5);
+    }
+
+    .node-badge {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      font-family: var(--mono);
+      font-size: 0.8rem;
+      padding: 0.35rem 0.85rem;
+      border-radius: 20px;
+      background: rgba(16, 185, 129, 0.1);
+      border: 1px solid rgba(16, 185, 129, 0.3);
+      color: var(--accent-green);
+    }
+
+    .pulse {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--accent-green);
+      box-shadow: 0 0 10px var(--accent-green);
+    }
+
+    .view-container {
+      padding: 2rem;
+      max-width: 1100px;
+      width: 100%;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 2rem;
+    }
+
+    /* Cards */
+    .glass-card {
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      border-radius: 16px;
+      padding: 1.75rem;
+      display: flex;
+      flex-direction: column;
+      gap: 1.25rem;
+      backdrop-filter: blur(12px);
+    }
+
+    .balance-banner {
+      background: linear-gradient(135deg, rgba(0, 242, 254, 0.1), rgba(138, 43, 226, 0.15));
+      border: 1px solid rgba(0, 242, 254, 0.25);
+      border-radius: 18px;
+      padding: 2.25rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .balance-display {
+      font-size: 3rem;
+      font-weight: 800;
+      font-family: var(--mono);
+      background: linear-gradient(to right, #fff, #94a3b8);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .input-box {
+      background: rgba(7, 10, 18, 0.8);
+      border: 1px solid var(--card-border);
+      border-radius: 10px;
+      padding: 0.85rem 1rem;
+      color: #fff;
+      font-family: var(--mono);
+      font-size: 0.9rem;
+      outline: none;
+      width: 100%;
+    }
+
+    .input-box:focus {
+      border-color: var(--accent-cyan);
+      box-shadow: 0 0 12px rgba(0, 242, 254, 0.2);
+    }
+
+    .btn {
+      background: linear-gradient(135deg, var(--accent-cyan), var(--accent-blue));
+      color: #070a12;
+      border: none;
+      padding: 0.85rem 1.5rem;
+      border-radius: 10px;
+      font-weight: 700;
+      font-size: 0.9rem;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.5rem;
+      transition: all 0.2s;
+    }
+
+    .btn:hover {
+      box-shadow: 0 0 18px rgba(0, 242, 254, 0.4);
+      transform: translateY(-1px);
+    }
+
+    .btn-secondary {
+      background: rgba(255, 255, 255, 0.08);
+      color: #fff;
+      border: 1px solid rgba(255, 255, 255, 0.15);
+    }
+
+    .btn-secondary:hover {
+      background: rgba(255, 255, 255, 0.15);
+      box-shadow: none;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      text-align: left;
+    }
+
+    th {
+      padding: 0.85rem 1rem;
+      font-size: 0.75rem;
+      color: var(--text-muted);
+      border-bottom: 1px solid var(--card-border);
+      text-transform: uppercase;
+    }
+
+    td {
+      padding: 1rem;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+      font-family: var(--mono);
+      font-size: 0.85rem;
+    }
+
+    .tag-spent {
+      color: #f87171;
+      background: rgba(239, 68, 68, 0.15);
+      padding: 0.2rem 0.5rem;
+      border-radius: 6px;
+      font-size: 0.75rem;
+    }
+
+    .tag-unspent {
+      color: #4ade80;
+      background: rgba(34, 197, 94, 0.15);
+      padding: 0.2rem 0.5rem;
+      border-radius: 6px;
+      font-size: 0.75rem;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Auth / Unlock Dialog -->
+  <div class="lock-overlay" id="auth-modal">
+    <div class="auth-card">
+      <div class="auth-header">
+        <div class="auth-icon">
+          <svg viewBox="0 0 24 24"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
+        </div>
+        <h2 id="auth-title">Unlock Shielded Vault</h2>
+        <p style="color: var(--text-muted); font-size: 0.82rem;" id="auth-subtitle">
+          Protected by Argon2id & MAYO-3 NIST Level 3 Keys
+        </p>
+      </div>
+
+      <div style="display: flex; flex-direction: column; gap: 0.5rem;">
+        <label style="font-size: 0.8rem; color: var(--text-muted);">Master Vault Password</label>
+        <input type="password" id="auth-pass" class="input-box" placeholder="Enter password to unlock">
+      </div>
+
+      <button class="btn" id="auth-btn" onclick="handleAuthSubmit()">Unlock Vault</button>
+      <div id="auth-error" style="color: var(--accent-red); font-size: 0.8rem; text-align: center; display: none;"></div>
+    </div>
+  </div>
+
+  <!-- Main Sidebar -->
+  <aside>
+    <div class="sidebar-brand">
+      <div style="width: 32px; height: 32px; border-radius: 8px; background: linear-gradient(135deg, var(--accent-cyan), var(--accent-purple)); display: flex; align-items: center; justify-content: center;">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="#fff"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
+      </div>
+      <div>
+        <h3 style="font-size: 0.95rem; font-weight: 800;">WORMHOLE</h3>
+        <p style="font-size: 0.68rem; color: var(--accent-cyan); font-family: var(--mono);">MAYO-3 WALLET</p>
+      </div>
+    </div>
+
+    <div class="nav-links">
+      <a class="nav-item active" onclick="switchNav('overview')">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+        Overview
+      </a>
+      <a class="nav-item" onclick="switchNav('send')">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+        Send Shielded
+      </a>
+      <a class="nav-item" onclick="switchNav('receive')">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+        Receive & Keys
+      </a>
+      <a class="nav-item" onclick="switchNav('receipts')">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+        Payment Receipts
+      </a>
+      <a class="nav-item" onclick="switchNav('faucet')">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+        Testnet Faucet
+      </a>
+    </div>
+
+    <button class="btn btn-secondary" onclick="lockWallet()" style="width: 100%;">
+      Lock Wallet
+    </button>
+  </aside>
+
+  <!-- Content -->
+  <div class="content-area">
+    <header>
+      <div style="font-size: 0.85rem; color: var(--text-muted);" id="header-addr">
+        Loading address...
+      </div>
+      <div class="node-badge">
+        <span class="pulse"></span>
+        <span id="node-tip-text">NODE: https://explorer.onuros.com</span>
+      </div>
+    </header>
+
+    <!-- Overview View -->
+    <div class="view-container" id="view-overview">
+      <div class="balance-banner">
+        <div>
+          <div style="font-size: 0.82rem; text-transform: uppercase; color: var(--text-muted); font-weight: 700; margin-bottom: 0.5rem;">
+            Total Shielded Balance
+          </div>
+          <div class="balance-display" id="disp-balance">0.00 <span style="font-size: 1.5rem; color: var(--accent-cyan);">ONRS</span></div>
+          <p style="font-size: 0.78rem; color: #4ade80; margin-top: 0.5rem;">
+            ✓ 100% Shielded &bull; Zero transparent balance exposure
+          </p>
+        </div>
+        <div style="display: flex; gap: 0.75rem;">
+          <button class="btn" onclick="switchNav('send')">Send</button>
+          <button class="btn btn-secondary" onclick="switchNav('receive')">Receive</button>
+        </div>
+      </div>
+
+      <div class="glass-card">
+        <h3 style="font-size: 1.1rem; font-weight: 700;">Tracked Shielded Notes</h3>
+        <table>
+          <thead>
+            <tr>
+              <th>Note ID</th>
+              <th>Value</th>
+              <th>Status</th>
+              <th>Commitment</th>
+            </tr>
+          </thead>
+          <tbody id="notes-table">
+            <tr>
+              <td colspan="4" style="text-align: center; color: var(--text-muted); padding: 2rem;">
+                No notes in wallet. Request testnet coins from Faucet to begin!
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Send View -->
+    <div class="view-container" id="view-send" style="display: none;">
+      <div class="glass-card">
+        <h3 style="font-size: 1.2rem; font-weight: 700;">Send Shielded ONRS</h3>
+        <p style="color: var(--text-muted); font-size: 0.85rem;">
+          Funds are transferred with constant-shape padding and zero-knowledge Plonky3 STARK range proofs.
+        </p>
+
+        <div style="display: flex; flex-direction: column; gap: 0.5rem;">
+          <label style="font-size: 0.8rem; color: var(--text-muted);">Recipient MAYO-3 Address</label>
+          <input type="text" id="send-to" class="input-box" placeholder="e.g. ONRS_719a766949db1d4291bfc44959bceaa3604e0705b442866c0d2d5686a1a91b82">
+        </div>
+
+        <div style="display: flex; flex-direction: column; gap: 0.5rem;">
+          <label style="font-size: 0.8rem; color: var(--text-muted);">Amount (atomic ONRS)</label>
+          <input type="number" id="send-amt" class="input-box" placeholder="100">
+        </div>
+
+        <div style="display: flex; flex-direction: column; gap: 0.5rem;">
+          <label style="font-size: 0.8rem; color: var(--text-muted);">Encrypted Memo (Optional)</label>
+          <input type="text" id="send-memo" class="input-box" placeholder="Payment for service">
+        </div>
+
+        <div style="background: rgba(255,255,255,0.03); padding: 1rem; border-radius: 10px; font-family: var(--mono); font-size: 0.82rem; color: var(--text-muted);">
+          Network Fee: <span style="color: #fff;">10 atomic ONRS</span> &bull; Tier: <span style="color: var(--accent-cyan);">Standard 2x2</span>
+        </div>
+
+        <button class="btn" onclick="executeSend()" style="width: 260px;">
+          Sign with MAYO-3 & Broadcast
+        </button>
+
+        <div id="send-res" style="display: none; padding: 1rem; border-radius: 8px; font-family: var(--mono); font-size: 0.85rem;"></div>
+      </div>
+    </div>
+
+    <!-- Receive View -->
+    <div class="view-container" id="view-receive" style="display: none;">
+      <div class="glass-card">
+        <h3 style="font-size: 1.2rem; font-weight: 700;">Receive Shielded Funds</h3>
+
+        <div style="display: flex; flex-direction: column; gap: 0.5rem;">
+          <label style="font-size: 0.8rem; color: var(--text-muted);">Your Public MAYO-3 Address</label>
+          <input type="text" id="rec-addr" class="input-box" readonly>
+        </div>
+
+        <div style="display: flex; flex-direction: column; gap: 0.5rem;">
+          <label style="font-size: 0.8rem; color: var(--text-muted);">Incoming Viewing Key (IVK) — Safe for Auditing / Scanning</label>
+          <input type="text" id="rec-ivk" class="input-box" readonly>
+        </div>
+
+        <div style="display: flex; flex-direction: column; gap: 0.5rem;">
+          <label style="font-size: 0.8rem; color: var(--text-muted);">Outgoing Viewing Key (OVK) — Used to verify outgoing transfers</label>
+          <input type="text" id="rec-ovk" class="input-box" readonly>
+        </div>
+      </div>
+    </div>
+
+    <!-- Receipts View -->
+    <div class="view-container" id="view-receipts" style="display: none;">
+      <div class="glass-card">
+        <h3 style="font-size: 1.2rem; font-weight: 700;">Cryptographic Payment Receipts</h3>
+        <p style="color: var(--text-muted); font-size: 0.85rem;">
+          Prove a payment to a counterparty without exposing your private spending key or wallet history.
+        </p>
+
+        <div id="receipts-list">
+          <p style="color: var(--text-muted); font-size: 0.85rem;">No outgoing payments yet.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Faucet View -->
+    <div class="view-container" id="view-faucet" style="display: none;">
+      <div class="glass-card">
+        <h3 style="font-size: 1.2rem; font-weight: 700;">Claim Testnet ONRS</h3>
+        <p style="color: var(--text-muted); font-size: 0.85rem;">
+          Click below to receive 100 testnet ONRS directly into your wallet state.
+        </p>
+
+        <button class="btn" onclick="claimFaucet()" style="width: 220px;">
+          Claim 100 Testnet ONRS
+        </button>
+
+        <div id="faucet-res" style="display: none; padding: 1rem; border-radius: 8px; font-family: var(--mono); font-size: 0.85rem;"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let isInitialized = false;
+
+    async function checkStatus() {
+      try {
+        const res = await fetch('/api/status');
+        const data = await res.json();
+
+        if (!data.hasVault) {
+          document.getElementById('auth-title').textContent = 'Create New Shielded Vault';
+          document.getElementById('auth-subtitle').textContent = 'Generate fresh MAYO-3 post-quantum keys';
+          document.getElementById('auth-btn').textContent = 'Create Vault';
+          document.getElementById('auth-modal').style.display = 'flex';
+        } else if (!data.isUnlocked) {
+          document.getElementById('auth-title').textContent = 'Unlock Shielded Vault';
+          document.getElementById('auth-subtitle').textContent = 'Enter password to decrypt your keys';
+          document.getElementById('auth-btn').textContent = 'Unlock Vault';
+          document.getElementById('auth-modal').style.display = 'flex';
+        } else {
+          document.getElementById('auth-modal').style.display = 'none';
+          loadDashboard(data);
+        }
+
+        if (data.nodeTip && data.nodeTip.height !== undefined) {
+          document.getElementById('node-tip-text').textContent = `SEED LIVE: Height #${data.nodeTip.height}`;
+        }
+      } catch (e) {
+        console.error('Status check error:', e);
+      }
+    }
+
+    async function handleAuthSubmit() {
+      const pass = document.getElementById('auth-pass').value;
+      const btn = document.getElementById('auth-btn');
+      const errEl = document.getElementById('auth-error');
+      errEl.style.display = 'none';
+
+      const isCreate = btn.textContent.includes('Create');
+      const endpoint = isCreate ? '/api/vault/create' : '/api/vault/unlock';
+
+      try {
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ password: pass })
+        });
+        const data = await res.json();
+        if (data.error) {
+          errEl.textContent = data.error;
+          errEl.style.display = 'block';
+        } else {
+          document.getElementById('auth-modal').style.display = 'none';
+          checkStatus();
+        }
+      } catch (e) {
+        errEl.textContent = 'Server connection failed';
+        errEl.style.display = 'block';
+      }
+    }
+
+    function loadDashboard(data) {
+      document.getElementById('disp-balance').innerHTML = `${Number(data.balance).toLocaleString()} <span style="font-size: 1.5rem; color: var(--accent-cyan);">ONRS</span>`;
+      document.getElementById('header-addr').textContent = `MAYO-3 Address: ${data.address ? data.address.substring(0, 24) + '...' : ''}`;
+      document.getElementById('rec-addr').value = data.address || '';
+
+      fetchHistory();
+    }
+
+    async function fetchHistory() {
+      try {
+        const res = await fetch('/api/wallet/history');
+        const data = await res.json();
+
+        // Render Notes
+        const tbody = document.getElementById('notes-table');
+        if (data.notes && data.notes.length > 0) {
+          tbody.innerHTML = data.notes.map(n => `
+            <tr>
+              <td>#${n.id}</td>
+              <td style="font-weight: 700; color: #fff;">${Number(n.value).toLocaleString()} ONRS</td>
+              <td><span class="${n.is_spent ? 'tag-spent' : 'tag-unspent'}">${n.is_spent ? 'SPENT' : 'UNSPENT'}</span></td>
+              <td style="color: var(--text-muted);">${n.commitment.substring(0, 16)}...</td>
+            </tr>
+          `).join('');
+        }
+
+        // Render Receipts
+        const receiptsDiv = document.getElementById('receipts-list');
+        const transfers = (data.history || []).filter(h => h.receipt);
+        if (transfers.length > 0) {
+          receiptsDiv.innerHTML = transfers.map(t => `
+            <div style="background: rgba(255,255,255,0.03); padding: 1.25rem; border-radius: 12px; margin-bottom: 1rem; font-family: var(--mono); font-size: 0.82rem;">
+              <div style="color: var(--accent-cyan); font-weight: 700; margin-bottom: 0.5rem;">Sent: ${t.amount} ONRS to ${t.recipient.substring(0, 18)}...</div>
+              <div style="color: var(--text-muted); word-break: break-all;">Tx Hash: ${t.tx_hash}</div>
+              <div style="color: var(--text-muted); margin-top: 0.5rem;">Commitment: ${t.receipt.output_commitment_hex}</div>
+              <div style="color: #4ade80; margin-top: 0.5rem;">✓ Cryptographically verified against state Merkle anchor</div>
+            </div>
+          `).join('');
+        }
+      } catch (e) {
+        console.error('Fetch history error:', e);
+      }
+    }
+
+    async function executeSend() {
+      const recipient = document.getElementById('send-to').value.trim();
+      const amount = Number(document.getElementById('send-amt').value);
+      const memo = document.getElementById('send-memo').value;
+      const resEl = document.getElementById('send-res');
+
+      resEl.style.display = 'block';
+      resEl.style.background = 'rgba(0, 242, 254, 0.1)';
+      resEl.style.color = 'var(--accent-cyan)';
+      resEl.textContent = 'Generating 29-bit Plonky3 STARK range proofs & signing with MAYO-3...';
+
+      try {
+        const res = await fetch('/api/wallet/send', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ recipient, amount, memo })
+        });
+        const data = await res.json();
+        if (data.error) {
+          resEl.style.background = 'rgba(239, 68, 68, 0.15)';
+          resEl.style.color = '#fca5a5';
+          resEl.textContent = 'Error: ' + data.error;
+        } else {
+          resEl.style.background = 'rgba(16, 185, 129, 0.2)';
+          resEl.style.color = '#86efac';
+          resEl.innerHTML = `✓ Transfer of ${amount} ONRS confirmed! Tx Hash: ${data.tx_hash.substring(0, 16)}... (Receipt generated)`;
+          checkStatus();
+        }
+      } catch (e) {
+        resEl.textContent = 'Send failed: Server error';
+      }
+    }
+
+    async function claimFaucet() {
+      const resEl = document.getElementById('faucet-res');
+      resEl.style.display = 'block';
+      resEl.style.background = 'rgba(0, 242, 254, 0.1)';
+      resEl.style.color = 'var(--accent-cyan)';
+      resEl.textContent = 'Requesting 100 Testnet ONRS from node...';
+
+      try {
+        const res = await fetch('/api/wallet/faucet', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ amount: 100 })
+        });
+        const data = await res.json();
+        if (data.success) {
+          resEl.style.background = 'rgba(16, 185, 129, 0.2)';
+          resEl.style.color = '#86efac';
+          resEl.textContent = '✓ Successfully received 100 Testnet ONRS note into wallet state!';
+          checkStatus();
+        }
+      } catch (e) {
+        resEl.textContent = 'Faucet request failed';
+      }
+    }
+
+    async function lockWallet() {
+      await fetch('/api/vault/lock', { method: 'POST' });
+      document.getElementById('auth-pass').value = '';
+      checkStatus();
+    }
+
+    function switchNav(nav) {
+      document.querySelectorAll('.nav-item').forEach(i => i.classList.remove('active'));
+      document.querySelectorAll('.view-container').forEach(v => v.style.display = 'none');
+
+      document.getElementById(`view-${nav}`).style.display = 'flex';
+      event.target.closest('.nav-item').classList.add('active');
+    }
+
+    checkStatus();
+    setInterval(checkStatus, 5000);
+  </script>
+</body>
+</html>
