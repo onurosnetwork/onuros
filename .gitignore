@@ -1,7 +1,9 @@
-/target/
+target/
+**/target/
 *.redb
 *.redb.tmp
 *.log
 *.wallet
 .DS_Store
 Thumbs.db
+dist/
