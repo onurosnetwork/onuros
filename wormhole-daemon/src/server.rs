@@ -4,9 +4,13 @@ use crate::types::*;
 use axum::{
     extract::{
         ws::{Message, WebSocket, WebSocketUpgrade},
-        Path, State,
+        Path, Request, State,
     },
-    http::StatusCode,
+    http::{
+        header::{HeaderValue, ACCESS_CONTROL_ALLOW_HEADERS, ACCESS_CONTROL_ALLOW_METHODS, ACCESS_CONTROL_ALLOW_ORIGIN},
+        StatusCode,
+    },
+    middleware::{self, Next},
     response::Response,
     routing::{get, post},
     Json, Router,
@@ -29,6 +33,14 @@ pub struct AppState {
     pub address_notes: Arc<parking_lot::RwLock<std::collections::HashMap<String, Vec<ScannedNoteDto>>>>,
 }
 
+async fn cors_middleware(req: Request, next: Next) -> Response {
+    let mut response = next.run(req).await;
+    response.headers_mut().insert(ACCESS_CONTROL_ALLOW_ORIGIN, HeaderValue::from_static("*"));
+    response.headers_mut().insert(ACCESS_CONTROL_ALLOW_METHODS, HeaderValue::from_static("GET, POST, OPTIONS"));
+    response.headers_mut().insert(ACCESS_CONTROL_ALLOW_HEADERS, HeaderValue::from_static("*"));
+    response
+}
+
 pub fn create_router(state: AppState) -> Router {
     Router::new()
         .route("/v1/tx/submit", post(submit_transaction))
@@ -40,6 +52,7 @@ pub fn create_router(state: AppState) -> Router {
         .route("/v1/wallet/notes/scan", post(scan_notes_for_address))
         .route("/v1/wallet/notes/fuzzy-scan", post(fuzzy_scan_route))
         .route("/v1/ws", get(websocket_handler))
+        .layer(middleware::from_fn(cors_middleware))
         .layer(axum::extract::DefaultBodyLimit::max(4 * 1024 * 1024))
         .with_state(state)
 }
