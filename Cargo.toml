@@ -14,8 +14,6 @@ version = "0.1.0"
 edition = "2021"
 authors = ["Onuros Cryptographic Engineering Team"]
 license = "MIT OR Apache-2.0"
-repository = "https://github.com/onurosnetwork/wormhole-chain"
-homepage = "https://onuros.com"
 
 [profile.release]
 opt-level = 3

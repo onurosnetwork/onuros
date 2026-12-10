@@ -1,0 +1,15 @@
+[package]
+name = "wormhole-gui"
+version = "0.1.0"
+edition = "2021"
+authors = ["Onuros Cryptographic Engineering Team"]
+license = "MIT OR Apache-2.0"
+description = "Native Desktop GUI Shielded Wallet for Onuros Wormhole Chain"
+
+[[bin]]
+name = "wormhole-wallet"
+path = "src/main.rs"
+
+[dependencies]
+tao = "0.38"
+wry = "0.58"
