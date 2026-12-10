@@ -1,0 +1,19 @@
+{
+  "name": "wormhole-desktop-wallet",
+  "version": "1.0.0",
+  "description": "Onuros Wormhole Post-Quantum Shielded Desktop Wallet (MAYO-3 + KoalaBear STARKs)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {},
+  "keywords": [
+    "onuros",
+    "wormhole",
+    "post-quantum",
+    "mayo3",
+    "shielded-wallet"
+  ],
+  "author": "Onuros Cryptographic Engineering Team",
+  "license": "MIT"
+}
