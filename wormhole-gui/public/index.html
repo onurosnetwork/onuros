@@ -642,10 +642,13 @@
     <header>
       <div class="header-left">
         <select class="rpc-selector" id="rpc-select" onchange="changeRpcTarget(this.value)">
-          <option value="https://explorer.onuros.com" selected>OVH Main Seed (explorer.onuros.com:8545)</option>
+          <option value="https://explorer.onuros.com" selected>OVH Main Seed (explorer.onuros.com)</option>
+          <option value="http://15.235.81.241:8545">OVH Direct IP (15.235.81.241:8545)</option>
           <option value="http://127.0.0.1:8546">Local Devnet (127.0.0.1:8546)</option>
           <option value="http://127.0.0.1:8545">Local Miner (127.0.0.1:8545)</option>
+          <option value="custom">⚙️ Add Custom RPC Node...</option>
         </select>
+        <button onclick="openRpcModal()" title="Add Custom RPC Node" style="background: rgba(255,255,255,0.06); border: 1px solid var(--card-border); color: #fff; border-radius: 8px; padding: 0.35rem 0.6rem; cursor: pointer; font-size: 0.8rem;">⚙️</button>
 
         <div class="node-pill" id="node-pill">
           <span class="dot"></span>
@@ -1083,6 +1086,27 @@
 
     // 2. CHECK STORAGE FIRST ON LAUNCH (100% SYNCHRONOUS & OFFLINE)
     function initVaultLifecycle() {
+      const savedRpc = localStorage.getItem('onuros_active_rpc');
+      if (savedRpc) {
+        activeRpcUrl = savedRpc;
+        const select = document.getElementById('rpc-select');
+        let exists = false;
+        for (let i = 0; i < select.options.length; i++) {
+          if (select.options[i].value === savedRpc) {
+            exists = true;
+            select.selectedIndex = i;
+            break;
+          }
+        }
+        if (!exists) {
+          const opt = document.createElement('option');
+          opt.value = savedRpc;
+          opt.textContent = `Custom (${savedRpc.replace(/^https?:\/\//, '')})`;
+          select.insertBefore(opt, select.options[select.options.length - 1]);
+          select.value = savedRpc;
+        }
+      }
+
       const raw = localStorage.getItem(VAULT_STORAGE_KEY);
 
       if (!raw) {
@@ -1223,7 +1247,78 @@
     }
 
     function changeRpcTarget(url) {
+      if (url === 'custom') {
+        openRpcModal();
+        return;
+      }
       activeRpcUrl = url;
+      localStorage.setItem('onuros_active_rpc', url);
+      pollTelemetry();
+    }
+
+    function openRpcModal() {
+      document.getElementById('rpc-modal').style.display = 'flex';
+      document.getElementById('custom-rpc-input').value = activeRpcUrl;
+      document.getElementById('rpc-test-status').style.display = 'none';
+    }
+
+    function closeRpcModal() {
+      document.getElementById('rpc-modal').style.display = 'none';
+      document.getElementById('rpc-select').value = activeRpcUrl;
+    }
+
+    async function testCustomRpc() {
+      const url = document.getElementById('custom-rpc-input').value.trim();
+      const statusEl = document.getElementById('rpc-test-status');
+      statusEl.style.display = 'block';
+      statusEl.style.background = 'rgba(0, 242, 254, 0.1)';
+      statusEl.style.color = 'var(--accent-cyan)';
+      statusEl.textContent = 'Pinging /v1/chain/tip...';
+
+      const t0 = performance.now();
+      try {
+        const res = await fetch(`${url}/v1/chain/tip`, { cache: 'no-store' });
+        const rtt = Math.round(performance.now() - t0);
+        if (res.ok) {
+          const tip = await res.json();
+          statusEl.style.background = 'rgba(16, 185, 129, 0.15)';
+          statusEl.style.color = '#86EFAC';
+          statusEl.innerHTML = `✓ Connected! Height: #${tip.height} | Latency: ${rtt} ms`;
+        } else {
+          throw new Error(`HTTP ${res.status}`);
+        }
+      } catch (e) {
+        statusEl.style.background = 'rgba(239, 68, 68, 0.15)';
+        statusEl.style.color = '#FCA5A5';
+        statusEl.textContent = '✗ Connection failed: ' + e.message;
+      }
+    }
+
+    function saveCustomRpc() {
+      const url = document.getElementById('custom-rpc-input').value.trim();
+      if (!url) return;
+      activeRpcUrl = url;
+
+      const select = document.getElementById('rpc-select');
+      let exists = false;
+      for (let i = 0; i < select.options.length; i++) {
+        if (select.options[i].value === url) {
+          exists = true;
+          select.selectedIndex = i;
+          break;
+        }
+      }
+
+      if (!exists) {
+        const opt = document.createElement('option');
+        opt.value = url;
+        opt.textContent = `Custom (${url.replace(/^https?:\/\//, '')})`;
+        select.insertBefore(opt, select.options[select.options.length - 1]);
+        select.value = url;
+      }
+
+      localStorage.setItem('onuros_active_rpc', url);
+      closeRpcModal();
       pollTelemetry();
     }
 
@@ -1532,5 +1627,33 @@
       setInterval(pollTelemetry, 4000);
     });
   </script>
+  <!-- Custom RPC Node Modal -->
+  <div class="auth-overlay" id="rpc-modal" style="display: none;">
+    <div class="auth-card" style="max-width: 440px;">
+      <div class="auth-header">
+        <h3 style="font-size: 1.15rem; font-weight: 800;">Add Custom RPC Node</h3>
+        <p style="color: var(--text-muted); font-size: 0.8rem;">
+          Connect to any local or remote Wormhole daemon endpoint.
+        </p>
+      </div>
+
+      <div style="display: flex; flex-direction: column; gap: 0.4rem;">
+        <label style="font-size: 0.78rem; color: var(--text-muted);">RPC Endpoint URL</label>
+        <input type="text" id="custom-rpc-input" class="input-box" placeholder="e.g. http://15.235.81.241:8545">
+      </div>
+
+      <div id="rpc-test-status" style="display: none; padding: 0.75rem; border-radius: 8px; font-family: var(--mono); font-size: 0.8rem;"></div>
+
+      <div style="display: flex; gap: 0.75rem;">
+        <button class="btn btn-secondary" onclick="testCustomRpc()" style="flex: 1;">Test Connection</button>
+        <button class="btn" onclick="saveCustomRpc()" style="flex: 1;">Save &amp; Connect</button>
+      </div>
+
+      <div style="text-align: center;">
+        <button onclick="closeRpcModal()" style="background: none; border: none; color: var(--text-dim); font-size: 0.75rem; text-decoration: underline; cursor: pointer;">Cancel</button>
+      </div>
+    </div>
+  </div>
+
 </body>
 </html>

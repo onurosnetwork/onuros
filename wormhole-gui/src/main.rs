@@ -7,7 +7,7 @@ use tao::{
 };
 use wry::WebViewBuilder;
 
-// Onuros Wormhole Native Shielded Wallet v1.1.0 (Dual-Mode: Create vs Unlock)
+// Onuros Wormhole Native Shielded Wallet v1.2.0 (Custom RPC & Dual Mode)
 const WALLET_HTML: &str = include_str!("../public/index.html");
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
