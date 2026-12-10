@@ -7,7 +7,7 @@ use tao::{
 };
 use wry::WebViewBuilder;
 
-// Onuros Wormhole Native Shielded Wallet v1.4.0 (Instant 24-Word Recovery Grid)
+// Onuros Wormhole Native Shielded Wallet v1.5.0 (Pure JS Crypto Suite - Zero Subtle Dependency)
 const WALLET_HTML: &str = include_str!("../public/index.html");
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {

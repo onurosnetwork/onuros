@@ -6,7 +6,9 @@
   "scripts": {
     "start": "node server.js"
   },
-  "dependencies": {},
+  "dependencies": {
+    "crypto-js": "^4.2.0"
+  },
   "keywords": [
     "onuros",
     "wormhole",
