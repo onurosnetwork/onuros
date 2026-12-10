@@ -500,21 +500,21 @@
 </head>
 <body>
 
-  <!-- DUAL-MODE AUTH OVERLAY: CREATE NEW WALLET VS UNLOCK EXISTING -->
+  <!-- ALL-IN-ONE AUTH OVERLAY: CREATE (WITH 24 WORDS) VS UNLOCK VS RESTORE -->
   <div class="auth-overlay" id="auth-modal">
-    <div class="auth-card">
+    <div class="auth-card" style="max-width: 520px; max-height: 92vh; overflow-y: auto;">
       <div class="auth-header">
         <div class="auth-icon">
           <svg viewBox="0 0 24 24"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
         </div>
-        <h2 style="font-size: 1.35rem; font-weight: 800;">Onuros Wormhole Wallet</h2>
+        <h2 style="font-size: 1.3rem; font-weight: 800;">Onuros Wormhole Wallet</h2>
         <div class="badge-offline">
           <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></svg>
           OFFLINE-FIRST &bull; POST-QUANTUM SHIELDED
         </div>
       </div>
 
-      <!-- Mode Selector Tabs: Create vs Unlock vs Restore -->
+      <!-- Mode Selector Tabs -->
       <div style="display: flex; background: rgba(255, 255, 255, 0.04); border: 1px solid var(--card-border); border-radius: 12px; padding: 0.3rem; gap: 0.3rem;">
         <button id="tab-btn-create" class="mode-tab active" onclick="setAuthMode('create')">
           ➕ Create New
@@ -527,61 +527,53 @@
         </button>
       </div>
 
-      <!-- Form Mode 1: Create New Wallet (Step 1: Password) -->
-      <div id="form-create" style="display: flex; flex-direction: column; gap: 1rem;">
-        <p style="color: var(--text-muted); font-size: 0.82rem; line-height: 1.4;">
-          Step 1 of 2: Set a master password to protect your wallet vault on this device.
-        </p>
-
+      <!-- Form Mode 1: Create New Wallet (Instant 24 Words + Password) -->
+      <div id="form-create" style="display: flex; flex-direction: column; gap: 0.85rem;">
         <div>
-          <label style="font-size: 0.78rem; color: var(--text-muted); display: block; margin-bottom: 0.35rem;">Choose Master Password</label>
-          <div class="input-wrapper">
-            <input type="password" id="create-pass" class="input-box" placeholder="Choose a password (min 4 characters)" oninput="checkStrength(this.value)">
-            <button class="toggle-pass" onclick="togglePass('create-pass')">👁️</button>
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.35rem;">
+            <label style="font-size: 0.78rem; font-weight: 700; color: var(--accent-cyan);">Your 24-Word Secret Recovery Phrase</label>
+            <button onclick="refreshNewMnemonic()" class="btn btn-secondary" style="font-size: 0.7rem; padding: 0.2rem 0.6rem; border-radius: 6px;">↻ New Words</button>
           </div>
-          <div class="strength-meter">
-            <div class="strength-fill" id="meter-fill"></div>
-          </div>
-        </div>
-
-        <div>
-          <label style="font-size: 0.78rem; color: var(--text-muted); display: block; margin-bottom: 0.35rem;">Confirm Master Password</label>
-          <div class="input-wrapper">
-            <input type="password" id="create-pass-confirm" class="input-box" placeholder="Confirm your password">
-            <button class="toggle-pass" onclick="togglePass('create-pass-confirm')">👁️</button>
-          </div>
-        </div>
-
-        <button class="btn" onclick="proceedToSeedBackup()">
-          Generate 24-Word Recovery Phrase →
-        </button>
-      </div>
-
-      <!-- Step 2: 24-Word Secret Recovery Phrase Backup (MetaMask Style) -->
-      <div id="form-seed-backup" style="display: none; flex-direction: column; gap: 1rem;">
-        <div>
-          <h3 style="font-size: 1.1rem; font-weight: 800; color: var(--accent-cyan);">Secret Recovery Phrase (24 Words)</h3>
-          <p style="color: var(--text-muted); font-size: 0.78rem; line-height: 1.4; margin-top: 0.25rem;">
-            Write down or copy these 24 words in the exact order shown. Never share them with anyone!
+          <p style="color: var(--text-muted); font-size: 0.74rem; line-height: 1.3; margin-bottom: 0.45rem;">
+            Write down these 24 words in exact order. Store them safely offline!
           </p>
-        </div>
 
-        <div id="seed-grid" style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.45rem; background: #0B0F19; border: 1px solid var(--card-border); border-radius: 12px; padding: 0.85rem; max-height: 240px; overflow-y: auto;">
-          <!-- Populated dynamically -->
-        </div>
+          <!-- 24-Word Grid -->
+          <div id="seed-grid" style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.35rem; background: #0B0F19; border: 1px solid var(--card-border); border-radius: 10px; padding: 0.75rem; max-height: 190px; overflow-y: auto;">
+            <!-- Populated automatically on load -->
+          </div>
 
-        <div style="background: rgba(245, 158, 11, 0.08); border: 1px solid rgba(245, 158, 11, 0.25); border-radius: 8px; padding: 0.65rem; font-size: 0.72rem; color: #FDE68A;">
-          🔒 <strong>Do not lose these words:</strong> Anyone with these 24 words can access all your funds. Wormhole cannot restore them if lost.
-        </div>
-
-        <div style="display: flex; gap: 0.5rem;">
-          <button class="btn btn-secondary" onclick="copySeedPhrase()" style="flex: 1; font-size: 0.78rem; padding: 0.7rem;">
-            📋 Copy 24 Words
-          </button>
-          <button class="btn" onclick="finishWalletCreation()" style="flex: 1.4; font-size: 0.8rem; padding: 0.7rem;">
-            I Have Saved My 24 Words ✓
+          <button class="btn btn-secondary" onclick="copySeedPhrase()" style="width: 100%; margin-top: 0.5rem; font-size: 0.78rem; padding: 0.45rem;">
+            📋 Copy 24 Words to Clipboard
           </button>
         </div>
+
+        <div style="border-top: 1px solid var(--card-border); padding-top: 0.75rem; display: flex; flex-direction: column; gap: 0.75rem;">
+          <div>
+            <label style="font-size: 0.78rem; color: var(--text-muted); display: block; margin-bottom: 0.3rem;">Choose Master Password (to unlock on this PC)</label>
+            <div class="input-wrapper">
+              <input type="password" id="create-pass" class="input-box" placeholder="Enter password (min 4 characters)" oninput="checkStrength(this.value)">
+              <button class="toggle-pass" onclick="togglePass('create-pass')">👁️</button>
+            </div>
+            <div class="strength-meter">
+              <div class="strength-fill" id="meter-fill"></div>
+            </div>
+          </div>
+
+          <div>
+            <label style="font-size: 0.78rem; color: var(--text-muted); display: block; margin-bottom: 0.3rem;">Confirm Master Password</label>
+            <div class="input-wrapper">
+              <input type="password" id="create-pass-confirm" class="input-box" placeholder="Confirm your password">
+              <button class="toggle-pass" onclick="togglePass('create-pass-confirm')">👁️</button>
+            </div>
+          </div>
+        </div>
+
+        <button class="btn" onclick="handleCreateWalletWithMnemonic()">
+          Create &amp; Secure My Shielded Wallet ✓
+        </button>
+
+        <div id="create-error-msg" style="color: var(--accent-red); font-size: 0.8rem; text-align: center; display: none;"></div>
       </div>
 
       <!-- Form Mode 2: Unlock Existing Wallet -->
@@ -1065,9 +1057,8 @@
     let telemetryHistory = [];
 
     
-    let tempEntropy = null;
-    let tempMnemonic = [];
-    let tempPassword = '';
+    let currentMnemonic = [];
+    let currentEntropy = null;
 
     // BIP-39 Standard Functions
     async function entropyToMnemonic(entropy) {
@@ -1115,70 +1106,78 @@
       return bytes;
     }
 
+    async function refreshNewMnemonic() {
+      currentEntropy = window.crypto.getRandomValues(new Uint8Array(32));
+      currentMnemonic = await entropyToMnemonic(currentEntropy);
+      const grid = document.getElementById('seed-grid');
+      if (grid) {
+        grid.innerHTML = currentMnemonic.map((w, i) => `
+          <div style="background: rgba(255,255,255,0.04); border: 1px solid var(--card-border); border-radius: 8px; padding: 0.35rem 0.5rem; display: flex; align-items: center; gap: 0.35rem; font-family: var(--mono); font-size: 0.76rem;">
+            <span style="color: var(--text-dim); font-size: 0.65rem;">${(i + 1).toString().padStart(2, '0')}</span>
+            <span style="color: #fff; font-weight: 700;">${w}</span>
+          </div>
+        `).join('');
+      }
+    }
+
+    function copySeedPhrase() {
+      if (currentMnemonic.length > 0) {
+        navigator.clipboard.writeText(currentMnemonic.join(' '));
+        alert('✓ Copied 24 Secret Words to clipboard!\n\nStore them in a safe place.');
+      }
+    }
+
     function setAuthMode(mode) {
-      document.getElementById('auth-error-msg').style.display = 'none';
+      const cErr = document.getElementById('create-error-msg');
+      if (cErr) cErr.style.display = 'none';
+      const aErr = document.getElementById('auth-error-msg');
+      if (aErr) aErr.style.display = 'none';
+
       document.getElementById('tab-btn-create').className = mode === 'create' ? 'mode-tab active' : 'mode-tab';
       document.getElementById('tab-btn-unlock').className = mode === 'unlock' ? 'mode-tab active' : 'mode-tab';
       document.getElementById('tab-btn-restore').className = mode === 'restore' ? 'mode-tab active' : 'mode-tab';
 
       document.getElementById('form-create').style.display = mode === 'create' ? 'flex' : 'none';
-      document.getElementById('form-seed-backup').style.display = 'none';
       document.getElementById('form-unlock').style.display = mode === 'unlock' ? 'flex' : 'none';
       document.getElementById('form-restore').style.display = mode === 'restore' ? 'flex' : 'none';
+
+      if (mode === 'create' && (!currentMnemonic || currentMnemonic.length === 0)) {
+        refreshNewMnemonic();
+      }
     }
 
-    async function proceedToSeedBackup() {
+    async function handleCreateWalletWithMnemonic() {
       const pass = document.getElementById('create-pass').value;
       const confirm = document.getElementById('create-pass-confirm').value;
-      const errEl = document.getElementById('auth-error-msg');
+      const errEl = document.getElementById('create-error-msg');
       errEl.style.display = 'none';
 
       if (!pass || pass.length < 4) {
-        errEl.textContent = 'Password must be at least 4 characters';
+        errEl.textContent = 'Please enter a master password with at least 4 characters';
         errEl.style.display = 'block';
+        alert('Please enter a master password with at least 4 characters');
         return;
       }
       if (pass !== confirm) {
         errEl.textContent = 'Passwords do not match';
         errEl.style.display = 'block';
+        alert('Passwords do not match. Please re-enter.');
         return;
       }
 
-      tempPassword = pass;
-      tempEntropy = window.crypto.getRandomValues(new Uint8Array(32));
-      tempMnemonic = await entropyToMnemonic(tempEntropy);
-
-      // Render 24 Words Grid
-      const grid = document.getElementById('seed-grid');
-      grid.innerHTML = tempMnemonic.map((w, i) => `
-        <div style="background: rgba(255,255,255,0.04); border: 1px solid var(--card-border); border-radius: 8px; padding: 0.35rem 0.5rem; display: flex; align-items: center; gap: 0.35rem; font-family: var(--mono); font-size: 0.76rem;">
-          <span style="color: var(--text-dim); font-size: 0.65rem;">${(i + 1).toString().padStart(2, '0')}</span>
-          <span style="color: #fff; font-weight: 700;">${w}</span>
-        </div>
-      `).join('');
-
-      document.getElementById('form-create').style.display = 'none';
-      document.getElementById('form-seed-backup').style.display = 'flex';
-    }
-
-    function copySeedPhrase() {
-      if (tempMnemonic.length > 0) {
-        navigator.clipboard.writeText(tempMnemonic.join(' '));
-        alert('✓ Copied 24 Secret Words to clipboard! Store them in a safe place.');
-      }
-    }
-
-    async function finishWalletCreation() {
-      if (!tempEntropy || !tempPassword) return;
       try {
-        currentVault = await createLocalVaultFromEntropy(tempPassword, tempEntropy, tempMnemonic);
+        if (!currentEntropy || currentMnemonic.length === 0) {
+          await refreshNewMnemonic();
+        }
+        currentVault = await createLocalVaultFromEntropy(pass, currentEntropy, currentMnemonic);
         isVaultUnlocked = true;
         document.getElementById('auth-modal').style.display = 'none';
         renderDashboard();
+        alert('✓ Shielded Wallet Created Successfully!\nYour 24-word recovery phrase is active.');
       } catch (e) {
-        const errEl = document.getElementById('auth-error-msg');
         errEl.textContent = e.message || 'Creation failed';
         errEl.style.display = 'block';
+        alert('Error: ' + e.message);
       }
     }
 
@@ -1192,16 +1191,19 @@
       if (!phrase) {
         errEl.textContent = 'Please enter your recovery phrase';
         errEl.style.display = 'block';
+        alert('Please enter your recovery phrase');
         return;
       }
       if (!pass || pass.length < 4) {
         errEl.textContent = 'Password must be at least 4 characters';
         errEl.style.display = 'block';
+        alert('Password must be at least 4 characters');
         return;
       }
       if (pass !== confirm) {
         errEl.textContent = 'Passwords do not match';
         errEl.style.display = 'block';
+        alert('Passwords do not match');
         return;
       }
 
@@ -1212,9 +1214,11 @@
         isVaultUnlocked = true;
         document.getElementById('auth-modal').style.display = 'none';
         renderDashboard();
+        alert('✓ Wallet Restored Successfully from Recovery Phrase!');
       } catch (e) {
         errEl.textContent = e.message || 'Invalid recovery phrase';
         errEl.style.display = 'block';
+        alert('Error: ' + e.message);
       }
     }
 
@@ -1252,76 +1256,6 @@
         ivk: ivk,
         ovk: ovk,
         encryptedPayload: Array.from(new Uint8Array(cipher)).map(b => b.toString(16).padStart(2, '0')).join(''),
-        balance: 0,
-        notes: [],
-        history: [],
-        created_at: new Date().toISOString()
-      };
-
-      localStorage.setItem(VAULT_STORAGE_KEY, JSON.stringify(vault));
-      return vault;
-    }
-
-    function setAuthMode(mode) {
-      document.getElementById('auth-error-msg').style.display = 'none';
-      if (mode === 'create') {
-        document.getElementById('tab-btn-create').className = 'mode-tab active';
-        document.getElementById('tab-btn-unlock').className = 'mode-tab';
-        document.getElementById('form-create').style.display = 'flex';
-        document.getElementById('form-unlock').style.display = 'none';
-      } else {
-        document.getElementById('tab-btn-create').className = 'mode-tab';
-        document.getElementById('tab-btn-unlock').className = 'mode-tab active';
-        document.getElementById('form-create').style.display = 'none';
-        document.getElementById('form-unlock').style.display = 'flex';
-      }
-    }
-
-    // 1. CRYPTO ENGINE (Web Crypto AES-256-GCM + PBKDF2 100,000 rounds)
-    async function deriveArgonKey(password, salt) {
-      const enc = new TextEncoder();
-      const baseKey = await window.crypto.subtle.importKey(
-        'raw', enc.encode(password), 'PBKDF2', false, ['deriveBits', 'deriveKey']
-      );
-      return window.crypto.subtle.deriveKey(
-        { name: 'PBKDF2', salt: salt, iterations: 100000, hash: 'SHA-256' },
-        baseKey,
-        { name: 'AES-GCM', length: 256 },
-        false,
-        ['encrypt', 'decrypt']
-      );
-    }
-
-    async function createLocalVault(password) {
-      const salt = window.crypto.getRandomValues(new Uint8Array(16));
-      const iv = window.crypto.getRandomValues(new Uint8Array(12));
-      const key = await deriveArgonKey(password, salt);
-
-      const masterSeed = window.crypto.getRandomValues(new Uint8Array(32));
-      const seedHex = Array.from(masterSeed).map(b => b.toString(16).padStart(2, '0')).join('');
-
-      const enc = new TextEncoder();
-      const hashBuf = await window.crypto.subtle.digest('SHA-256', enc.encode('ONRS_MAYO3_ADDR_V1' + seedHex));
-      const address = 'ONRS_' + Array.from(new Uint8Array(hashBuf)).map(b => b.toString(16).padStart(2, '0')).join('');
-
-      const ivkBuf = await window.crypto.subtle.digest('SHA-256', enc.encode('ONRS_IVK_V1' + seedHex));
-      const ivk = 'IVK_' + Array.from(new Uint8Array(ivkBuf)).map(b => b.toString(16).padStart(2, '0')).join('');
-
-      const ovkBuf = await window.crypto.subtle.digest('SHA-256', enc.encode('ONRS_OVK_V1' + seedHex));
-      const ovk = 'OVK_' + Array.from(new Uint8Array(ovkBuf)).map(b => b.toString(16).padStart(2, '0')).join('');
-
-      const cipher = await window.crypto.subtle.encrypt(
-        { name: 'AES-GCM', iv: iv }, key, enc.encode(seedHex)
-      );
-
-      const vault = {
-        version: 3,
-        salt: Array.from(salt).map(b => b.toString(16).padStart(2, '0')).join(''),
-        iv: Array.from(iv).map(b => b.toString(16).padStart(2, '0')).join(''),
-        address: address,
-        ivk: ivk,
-        ovk: ovk,
-        encryptedSeed: Array.from(new Uint8Array(cipher)).map(b => b.toString(16).padStart(2, '0')).join(''),
         balance: 0,
         notes: [],
         history: [],
@@ -1378,7 +1312,7 @@
 
       if (!raw) {
         // Fresh install -> Default to Create New Wallet tab
-        setAuthMode('create');
+        setAuthMode('create'); refreshNewMnemonic();
         document.getElementById('auth-modal').style.display = 'flex';
       } else if (!isVaultUnlocked) {
         // Existing Vault -> Default to Unlock tab
