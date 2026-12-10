@@ -514,20 +514,23 @@
         </div>
       </div>
 
-      <!-- Mode Selector Tabs: Create vs Unlock -->
+      <!-- Mode Selector Tabs: Create vs Unlock vs Restore -->
       <div style="display: flex; background: rgba(255, 255, 255, 0.04); border: 1px solid var(--card-border); border-radius: 12px; padding: 0.3rem; gap: 0.3rem;">
         <button id="tab-btn-create" class="mode-tab active" onclick="setAuthMode('create')">
-          ➕ Create New Wallet
+          ➕ Create New
         </button>
         <button id="tab-btn-unlock" class="mode-tab" onclick="setAuthMode('unlock')">
-          🔓 Unlock Existing
+          🔓 Unlock
+        </button>
+        <button id="tab-btn-restore" class="mode-tab" onclick="setAuthMode('restore')">
+          🔄 Restore 24 Words
         </button>
       </div>
 
-      <!-- Form Mode 1: Create New Wallet -->
+      <!-- Form Mode 1: Create New Wallet (Step 1: Password) -->
       <div id="form-create" style="display: flex; flex-direction: column; gap: 1rem;">
         <p style="color: var(--text-muted); font-size: 0.82rem; line-height: 1.4;">
-          Set a master password to generate your new post-quantum MAYO-3 shielded address and keys.
+          Step 1 of 2: Set a master password to protect your wallet vault on this device.
         </p>
 
         <div>
@@ -549,13 +552,36 @@
           </div>
         </div>
 
-        <div style="background: rgba(245, 158, 11, 0.08); border: 1px solid rgba(245, 158, 11, 0.25); border-radius: 8px; padding: 0.75rem; font-size: 0.74rem; color: #FDE68A; line-height: 1.4;">
-          ⚠️ <strong>Offline Security:</strong> Your keys are encrypted locally on this device. If you forget your password, it cannot be reset by anyone.
+        <button class="btn" onclick="proceedToSeedBackup()">
+          Generate 24-Word Recovery Phrase →
+        </button>
+      </div>
+
+      <!-- Step 2: 24-Word Secret Recovery Phrase Backup (MetaMask Style) -->
+      <div id="form-seed-backup" style="display: none; flex-direction: column; gap: 1rem;">
+        <div>
+          <h3 style="font-size: 1.1rem; font-weight: 800; color: var(--accent-cyan);">Secret Recovery Phrase (24 Words)</h3>
+          <p style="color: var(--text-muted); font-size: 0.78rem; line-height: 1.4; margin-top: 0.25rem;">
+            Write down or copy these 24 words in the exact order shown. Never share them with anyone!
+          </p>
         </div>
 
-        <button class="btn" onclick="handleCreateWallet()">
-          Create My Shielded Wallet
-        </button>
+        <div id="seed-grid" style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.45rem; background: #0B0F19; border: 1px solid var(--card-border); border-radius: 12px; padding: 0.85rem; max-height: 240px; overflow-y: auto;">
+          <!-- Populated dynamically -->
+        </div>
+
+        <div style="background: rgba(245, 158, 11, 0.08); border: 1px solid rgba(245, 158, 11, 0.25); border-radius: 8px; padding: 0.65rem; font-size: 0.72rem; color: #FDE68A;">
+          🔒 <strong>Do not lose these words:</strong> Anyone with these 24 words can access all your funds. Wormhole cannot restore them if lost.
+        </div>
+
+        <div style="display: flex; gap: 0.5rem;">
+          <button class="btn btn-secondary" onclick="copySeedPhrase()" style="flex: 1; font-size: 0.78rem; padding: 0.7rem;">
+            📋 Copy 24 Words
+          </button>
+          <button class="btn" onclick="finishWalletCreation()" style="flex: 1.4; font-size: 0.8rem; padding: 0.7rem;">
+            I Have Saved My 24 Words ✓
+          </button>
+        </div>
       </div>
 
       <!-- Form Mode 2: Unlock Existing Wallet -->
@@ -581,6 +607,38 @@
             Reset Local Vault (Clear old keys &amp; start fresh)
           </button>
         </div>
+      </div>
+
+      <!-- Form Mode 3: Restore with 24 or 12 Words -->
+      <div id="form-restore" style="display: none; flex-direction: column; gap: 0.85rem;">
+        <p style="color: var(--text-muted); font-size: 0.82rem; line-height: 1.4;">
+          Restore your wallet and all post-quantum MAYO-3 keys from your Secret Recovery Phrase.
+        </p>
+
+        <div>
+          <label style="font-size: 0.78rem; color: var(--text-muted); display: block; margin-bottom: 0.35rem;">Secret Recovery Phrase (12 or 24 words)</label>
+          <textarea id="restore-phrase-input" class="input-box" rows="3" placeholder="paste your words separated by spaces..."></textarea>
+        </div>
+
+        <div>
+          <label style="font-size: 0.78rem; color: var(--text-muted); display: block; margin-bottom: 0.35rem;">Choose New Password for this Device</label>
+          <div class="input-wrapper">
+            <input type="password" id="restore-pass" class="input-box" placeholder="Enter new password">
+            <button class="toggle-pass" onclick="togglePass('restore-pass')">👁️</button>
+          </div>
+        </div>
+
+        <div>
+          <label style="font-size: 0.78rem; color: var(--text-muted); display: block; margin-bottom: 0.35rem;">Confirm New Password</label>
+          <div class="input-wrapper">
+            <input type="password" id="restore-pass-confirm" class="input-box" placeholder="Confirm new password">
+            <button class="toggle-pass" onclick="togglePass('restore-pass-confirm')">👁️</button>
+          </div>
+        </div>
+
+        <button class="btn" onclick="handleRestoreWallet()">
+          Restore Wallet from Seed
+        </button>
       </div>
 
       <div id="auth-error-msg" style="color: var(--accent-red); font-size: 0.82rem; text-align: center; display: none;"></div>
@@ -894,6 +952,16 @@
             <button class="toggle-pass" onclick="copyText('rec-ovk')">Copy</button>
           </div>
         </div>
+
+        <div style="margin-top: 0.75rem; border-top: 1px solid var(--card-border); padding-top: 1.25rem; display: flex; justify-content: space-between; align-items: center;">
+          <div>
+            <div style="font-size: 0.82rem; font-weight: 700; color: #fff;">Secret Recovery Phrase</div>
+            <div style="font-size: 0.74rem; color: var(--text-muted);">View the 24-word master mnemonic for this wallet.</div>
+          </div>
+          <button class="btn btn-secondary" onclick="revealSeedPhrase()" style="font-size: 0.78rem; padding: 0.45rem 0.9rem;">
+            🔐 Reveal 24 Words
+          </button>
+        </div>
       </div>
     </div>
 
@@ -987,6 +1055,8 @@
   </div>
 
   <script>
+  const BIP39_WORDS = ["abandon","ability","able","about","above","absent","absorb","abstract","absurd","abuse","access","accident","account","accuse","achieve","acid","acoustic","acquire","across","act","action","actor","actress","actual","adapt","add","addict","address","adjust","admit","adult","advance","advice","aerobic","affair","afford","afraid","again","age","agent","agree","ahead","aim","air","airport","aisle","alarm","album","alcohol","alert","alien","all","alley","allow","almost","alone","alpha","already","also","alter","always","amateur","amazing","among","amount","amused","analyst","anchor","ancient","anger","angle","angry","animal","ankle","announce","annual","another","answer","antenna","antique","anxiety","any","apart","apology","appear","apple","approve","april","arch","arctic","area","arena","argue","arm","armed","armor","army","around","arrange","arrest","arrive","arrow","art","artefact","artist","artwork","ask","aspect","assault","asset","assist","assume","asthma","athlete","atom","attack","attend","attitude","attract","auction","audit","august","aunt","author","auto","autumn","average","avocado","avoid","awake","aware","away","awesome","awful","awkward","axis","baby","bachelor","bacon","badge","bag","balance","balcony","ball","bamboo","banana","banner","bar","barely","bargain","barrel","base","basic","basket","battle","beach","bean","beauty","because","become","beef","before","begin","behave","behind","believe","below","belt","bench","benefit","best","betray","better","between","beyond","bicycle","bid","bike","bind","biology","bird","birth","bitter","black","blade","blame","blanket","blast","bleak","bless","blind","blood","blossom","blouse","blue","blur","blush","board","boat","body","boil","bomb","bone","bonus","book","boost","border","boring","borrow","boss","bottom","bounce","box","boy","bracket","brain","brand","brass","brave","bread","breeze","brick","bridge","brief","bright","bring","brisk","broccoli","broken","bronze","broom","brother","brown","brush","bubble","buddy","budget","buffalo","build","bulb","bulk","bullet","bundle","bunker","burden","burger","burst","bus","business","busy","butter","buyer","buzz","cabbage","cabin","cable","cactus","cage","cake","call","calm","camera","camp","can","canal","cancel","candy","cannon","canoe","canvas","canyon","capable","capital","captain","car","carbon","card","cargo","carpet","carry","cart","case","cash","casino","castle","casual","cat","catalog","catch","category","cattle","caught","cause","caution","cave","ceiling","celery","cement","census","century","cereal","certain","chair","chalk","champion","change","chaos","chapter","charge","chase","chat","cheap","check","cheese","chef","cherry","chest","chicken","chief","child","chimney","choice","choose","chronic","chuckle","chunk","churn","cigar","cinnamon","circle","citizen","city","civil","claim","clap","clarify","claw","clay","clean","clerk","clever","click","client","cliff","climb","clinic","clip","clock","clog","close","cloth","cloud","clown","club","clump","cluster","clutch","coach","coast","coconut","code","coffee","coil","coin","collect","color","column","combine","come","comfort","comic","common","company","concert","conduct","confirm","congress","connect","consider","control","convince","cook","cool","copper","copy","coral","core","corn","correct","cost","cotton","couch","country","couple","course","cousin","cover","coyote","crack","cradle","craft","cram","crane","crash","crater","crawl","crazy","cream","credit","creek","crew","cricket","crime","crisp","critic","crop","cross","crouch","crowd","crucial","cruel","cruise","crumble","crunch","crush","cry","crystal","cube","culture","cup","cupboard","curious","current","curtain","curve","cushion","custom","cute","cycle","dad","damage","damp","dance","danger","daring","dash","daughter","dawn","day","deal","debate","debris","decade","december","decide","decline","decorate","decrease","deer","defense","define","defy","degree","delay","deliver","demand","demise","denial","dentist","deny","depart","depend","deposit","depth","deputy","derive","describe","desert","design","desk","despair","destroy","detail","detect","develop","device","devote","diagram","dial","diamond","diary","dice","diesel","diet","differ","digital","dignity","dilemma","dinner","dinosaur","direct","dirt","disagree","discover","disease","dish","dismiss","disorder","display","distance","divert","divide","divorce","dizzy","doctor","document","dog","doll","dolphin","domain","donate","donkey","donor","door","dose","double","dove","draft","dragon","drama","drastic","draw","dream","dress","drift","drill","drink","drip","drive","drop","drum","dry","duck","dumb","dune","during","dust","dutch","duty","dwarf","dynamic","eager","eagle","early","earn","earth","easily","east","easy","echo","ecology","economy","edge","edit","educate","effort","egg","eight","either","elbow","elder","electric","elegant","element","elephant","elevator","elite","else","embark","embody","embrace","emerge","emotion","employ","empower","empty","enable","enact","end","endless","endorse","enemy","energy","enforce","engage","engine","enhance","enjoy","enlist","enough","enrich","enroll","ensure","enter","entire","entry","envelope","episode","equal","equip","era","erase","erode","erosion","error","erupt","escape","essay","essence","estate","eternal","ethics","evidence","evil","evoke","evolve","exact","example","excess","exchange","excite","exclude","excuse","execute","exercise","exhaust","exhibit","exile","exist","exit","exotic","expand","expect","expire","explain","expose","express","extend","extra","eye","eyebrow","fabric","face","faculty","fade","faint","faith","fall","false","fame","family","famous","fan","fancy","fantasy","farm","fashion","fat","fatal","father","fatigue","fault","favorite","feature","february","federal","fee","feed","feel","female","fence","festival","fetch","fever","few","fiber","fiction","field","figure","file","film","filter","final","find","fine","finger","finish","fire","firm","first","fiscal","fish","fit","fitness","fix","flag","flame","flash","flat","flavor","flee","flight","flip","float","flock","floor","flower","fluid","flush","fly","foam","focus","fog","foil","fold","follow","food","foot","force","forest","forget","fork","fortune","forum","forward","fossil","foster","found","fox","fragile","frame","frequent","fresh","friend","fringe","frog","front","frost","frown","frozen","fruit","fuel","fun","funny","furnace","fury","future","gadget","gain","galaxy","gallery","game","gap","garage","garbage","garden","garlic","garment","gas","gasp","gate","gather","gauge","gaze","general","genius","genre","gentle","genuine","gesture","ghost","giant","gift","giggle","ginger","giraffe","girl","give","glad","glance","glare","glass","glide","glimpse","globe","gloom","glory","glove","glow","glue","goat","goddess","gold","good","goose","gorilla","gospel","gossip","govern","gown","grab","grace","grain","grant","grape","grass","gravity","great","green","grid","grief","grit","grocery","group","grow","grunt","guard","guess","guide","guilt","guitar","gun","gym","habit","hair","half","hammer","hamster","hand","happy","harbor","hard","harsh","harvest","hat","have","hawk","hazard","head","health","heart","heavy","hedgehog","height","hello","helmet","help","hen","hero","hidden","high","hill","hint","hip","hire","history","hobby","hockey","hold","hole","holiday","hollow","home","honey","hood","hope","horn","horror","horse","hospital","host","hotel","hour","hover","hub","huge","human","humble","humor","hundred","hungry","hunt","hurdle","hurry","hurt","husband","hybrid","ice","icon","idea","identify","idle","ignore","ill","illegal","illness","image","imitate","immense","immune","impact","impose","improve","impulse","inch","include","income","increase","index","indicate","indoor","industry","infant","inflict","inform","inhale","inherit","initial","inject","injury","inmate","inner","innocent","input","inquiry","insane","insect","inside","inspire","install","intact","interest","into","invest","invite","involve","iron","island","isolate","issue","item","ivory","jacket","jaguar","jar","jazz","jealous","jeans","jelly","jewel","job","join","joke","journey","joy","judge","juice","jump","jungle","junior","junk","just","kangaroo","keen","keep","ketchup","key","kick","kid","kidney","kind","kingdom","kiss","kit","kitchen","kite","kitten","kiwi","knee","knife","knock","know","lab","label","labor","ladder","lady","lake","lamp","language","laptop","large","later","latin","laugh","laundry","lava","law","lawn","lawsuit","layer","lazy","leader","leaf","learn","leave","lecture","left","leg","legal","legend","leisure","lemon","lend","length","lens","leopard","lesson","letter","level","liar","liberty","library","license","life","lift","light","like","limb","limit","link","lion","liquid","list","little","live","lizard","load","loan","lobster","local","lock","logic","lonely","long","loop","lottery","loud","lounge","love","loyal","lucky","luggage","lumber","lunar","lunch","luxury","lyrics","machine","mad","magic","magnet","maid","mail","main","major","make","mammal","man","manage","mandate","mango","mansion","manual","maple","marble","march","margin","marine","market","marriage","mask","mass","master","match","material","math","matrix","matter","maximum","maze","meadow","mean","measure","meat","mechanic","medal","media","melody","melt","member","memory","mention","menu","mercy","merge","merit","merry","mesh","message","metal","method","middle","midnight","milk","million","mimic","mind","minimum","minor","minute","miracle","mirror","misery","miss","mistake","mix","mixed","mixture","mobile","model","modify","mom","moment","monitor","monkey","monster","month","moon","moral","more","morning","mosquito","mother","motion","motor","mountain","mouse","move","movie","much","muffin","mule","multiply","muscle","museum","mushroom","music","must","mutual","myself","mystery","myth","naive","name","napkin","narrow","nasty","nation","nature","near","neck","need","negative","neglect","neither","nephew","nerve","nest","net","network","neutral","never","news","next","nice","night","noble","noise","nominee","noodle","normal","north","nose","notable","note","nothing","notice","novel","now","nuclear","number","nurse","nut","oak","obey","object","oblige","obscure","observe","obtain","obvious","occur","ocean","october","odor","off","offer","office","often","oil","okay","old","olive","olympic","omit","once","one","onion","online","only","open","opera","opinion","oppose","option","orange","orbit","orchard","order","ordinary","organ","orient","original","orphan","ostrich","other","outdoor","outer","output","outside","oval","oven","over","own","owner","oxygen","oyster","ozone","pact","paddle","page","pair","palace","palm","panda","panel","panic","panther","paper","parade","parent","park","parrot","party","pass","patch","path","patient","patrol","pattern","pause","pave","payment","peace","peanut","pear","peasant","pelican","pen","penalty","pencil","people","pepper","perfect","permit","person","pet","phone","photo","phrase","physical","piano","picnic","picture","piece","pig","pigeon","pill","pilot","pink","pioneer","pipe","pistol","pitch","pizza","place","planet","plastic","plate","play","please","pledge","pluck","plug","plunge","poem","poet","point","polar","pole","police","pond","pony","pool","popular","portion","position","possible","post","potato","pottery","poverty","powder","power","practice","praise","predict","prefer","prepare","present","pretty","prevent","price","pride","primary","print","priority","prison","private","prize","problem","process","produce","profit","program","project","promote","proof","property","prosper","protect","proud","provide","public","pudding","pull","pulp","pulse","pumpkin","punch","pupil","puppy","purchase","purity","purpose","purse","push","put","puzzle","pyramid","quality","quantum","quarter","question","quick","quit","quiz","quote","rabbit","raccoon","race","rack","radar","radio","rail","rain","raise","rally","ramp","ranch","random","range","rapid","rare","rate","rather","raven","raw","razor","ready","real","reason","rebel","rebuild","recall","receive","recipe","record","recycle","reduce","reflect","reform","refuse","region","regret","regular","reject","relax","release","relief","rely","remain","remember","remind","remove","render","renew","rent","reopen","repair","repeat","replace","report","require","rescue","resemble","resist","resource","response","result","retire","retreat","return","reunion","reveal","review","reward","rhythm","rib","ribbon","rice","rich","ride","ridge","rifle","right","rigid","ring","riot","ripple","risk","ritual","rival","river","road","roast","robot","robust","rocket","romance","roof","rookie","room","rose","rotate","rough","round","route","royal","rubber","rude","rug","rule","run","runway","rural","sad","saddle","sadness","safe","sail","salad","salmon","salon","salt","salute","same","sample","sand","satisfy","satoshi","sauce","sausage","save","say","scale","scan","scare","scatter","scene","scheme","school","science","scissors","scorpion","scout","scrap","screen","script","scrub","sea","search","season","seat","second","secret","section","security","seed","seek","segment","select","sell","seminar","senior","sense","sentence","series","service","session","settle","setup","seven","shadow","shaft","shallow","share","shed","shell","sheriff","shield","shift","shine","ship","shiver","shock","shoe","shoot","shop","short","shoulder","shove","shrimp","shrug","shuffle","shy","sibling","sick","side","siege","sight","sign","silent","silk","silly","silver","similar","simple","since","sing","siren","sister","situate","six","size","skate","sketch","ski","skill","skin","skirt","skull","slab","slam","sleep","slender","slice","slide","slight","slim","slogan","slot","slow","slush","small","smart","smile","smoke","smooth","snack","snake","snap","sniff","snow","soap","soccer","social","sock","soda","soft","solar","soldier","solid","solution","solve","someone","song","soon","sorry","sort","soul","sound","soup","source","south","space","spare","spatial","spawn","speak","special","speed","spell","spend","sphere","spice","spider","spike","spin","spirit","split","spoil","sponsor","spoon","sport","spot","spray","spread","spring","spy","square","squeeze","squirrel","stable","stadium","staff","stage","stairs","stamp","stand","start","state","stay","steak","steel","stem","step","stereo","stick","still","sting","stock","stomach","stone","stool","story","stove","strategy","street","strike","strong","struggle","student","stuff","stumble","style","subject","submit","subway","success","such","sudden","suffer","sugar","suggest","suit","summer","sun","sunny","sunset","super","supply","supreme","sure","surface","surge","surprise","surround","survey","suspect","sustain","swallow","swamp","swap","swarm","swear","sweet","swift","swim","swing","switch","sword","symbol","symptom","syrup","system","table","tackle","tag","tail","talent","talk","tank","tape","target","task","taste","tattoo","taxi","teach","team","tell","ten","tenant","tennis","tent","term","test","text","thank","that","theme","then","theory","there","they","thing","this","thought","three","thrive","throw","thumb","thunder","ticket","tide","tiger","tilt","timber","time","tiny","tip","tired","tissue","title","toast","tobacco","today","toddler","toe","together","toilet","token","tomato","tomorrow","tone","tongue","tonight","tool","tooth","top","topic","topple","torch","tornado","tortoise","toss","total","tourist","toward","tower","town","toy","track","trade","traffic","tragic","train","transfer","trap","trash","travel","tray","treat","tree","trend","trial","tribe","trick","trigger","trim","trip","trophy","trouble","truck","true","truly","trumpet","trust","truth","try","tube","tuition","tumble","tuna","tunnel","turkey","turn","turtle","twelve","twenty","twice","twin","twist","two","type","typical","ugly","umbrella","unable","unaware","uncle","uncover","under","undo","unfair","unfold","unhappy","uniform","unique","unit","universe","unknown","unlock","until","unusual","unveil","update","upgrade","uphold","upon","upper","upset","urban","urge","usage","use","used","useful","useless","usual","utility","vacant","vacuum","vague","valid","valley","valve","van","vanish","vapor","various","vast","vault","vehicle","velvet","vendor","venture","venue","verb","verify","version","very","vessel","veteran","viable","vibrant","vicious","victory","video","view","village","vintage","violin","virtual","virus","visa","visit","visual","vital","vivid","vocal","voice","void","volcano","volume","vote","voyage","wage","wagon","wait","walk","wall","walnut","want","warfare","warm","warrior","wash","wasp","waste","water","wave","way","wealth","weapon","wear","weasel","weather","web","wedding","weekend","weird","welcome","west","wet","whale","what","wheat","wheel","when","where","whip","whisper","wide","width","wife","wild","will","win","window","wine","wing","wink","winner","winter","wire","wisdom","wise","wish","witness","wolf","woman","wonder","wood","wool","word","work","world","worry","worth","wrap","wreck","wrestle","wrist","write","wrong","yard","year","yellow","you","young","youth","zebra","zero","zone","zoo"];
+
     const VAULT_STORAGE_KEY = 'onuros_wormhole_offline_vault_v3';
     let currentVault = null;
     let isVaultUnlocked = false;
@@ -994,7 +1064,204 @@
     let nodeOnline = false;
     let telemetryHistory = [];
 
-    // MODE SWITCHER: 'create' vs 'unlock'
+    
+    let tempEntropy = null;
+    let tempMnemonic = [];
+    let tempPassword = '';
+
+    // BIP-39 Standard Functions
+    async function entropyToMnemonic(entropy) {
+      const hashBuf = await window.crypto.subtle.digest('SHA-256', entropy);
+      const hash = new Uint8Array(hashBuf);
+      let bits = '';
+      for (let b of entropy) bits += b.toString(2).padStart(8, '0');
+      for (let b of hash) bits += b.toString(2).padStart(8, '0');
+      const totalBits = entropy.length * 8 + (entropy.length * 8 / 32);
+      const words = [];
+      for (let i = 0; i < totalBits; i += 11) {
+        const idx = parseInt(bits.slice(i, i + 11), 2);
+        words.push(BIP39_WORDS[idx]);
+      }
+      return words;
+    }
+
+    async function mnemonicToEntropy(phrase) {
+      const list = phrase.trim().toLowerCase().split(/\s+/);
+      if (list.length !== 24 && list.length !== 12) {
+        throw new Error('Recovery phrase must be exactly 12 or 24 words (got ' + list.length + ')');
+      }
+      let bits = '';
+      for (let w of list) {
+        const idx = BIP39_WORDS.indexOf(w);
+        if (idx === -1) throw new Error('Invalid BIP-39 word: "' + w + '"');
+        bits += idx.toString(2).padStart(11, '0');
+      }
+      const entropyBitsLen = list.length === 24 ? 256 : 128;
+      const checksumBitsLen = entropyBitsLen / 32;
+      const entropyBits = bits.slice(0, entropyBitsLen);
+      const checksumBits = bits.slice(entropyBitsLen, entropyBitsLen + checksumBitsLen);
+
+      const bytes = new Uint8Array(entropyBitsLen / 8);
+      for (let i = 0; i < entropyBitsLen; i += 8) {
+        bytes[i / 8] = parseInt(entropyBits.slice(i, i + 8), 2);
+      }
+
+      const hashBuf = await window.crypto.subtle.digest('SHA-256', bytes);
+      const hash = new Uint8Array(hashBuf);
+      const hashBits = hash[0].toString(2).padStart(8, '0').slice(0, checksumBitsLen);
+      if (hashBits !== checksumBits) {
+        throw new Error('Invalid recovery phrase checksum. Please verify words and order.');
+      }
+      return bytes;
+    }
+
+    function setAuthMode(mode) {
+      document.getElementById('auth-error-msg').style.display = 'none';
+      document.getElementById('tab-btn-create').className = mode === 'create' ? 'mode-tab active' : 'mode-tab';
+      document.getElementById('tab-btn-unlock').className = mode === 'unlock' ? 'mode-tab active' : 'mode-tab';
+      document.getElementById('tab-btn-restore').className = mode === 'restore' ? 'mode-tab active' : 'mode-tab';
+
+      document.getElementById('form-create').style.display = mode === 'create' ? 'flex' : 'none';
+      document.getElementById('form-seed-backup').style.display = 'none';
+      document.getElementById('form-unlock').style.display = mode === 'unlock' ? 'flex' : 'none';
+      document.getElementById('form-restore').style.display = mode === 'restore' ? 'flex' : 'none';
+    }
+
+    async function proceedToSeedBackup() {
+      const pass = document.getElementById('create-pass').value;
+      const confirm = document.getElementById('create-pass-confirm').value;
+      const errEl = document.getElementById('auth-error-msg');
+      errEl.style.display = 'none';
+
+      if (!pass || pass.length < 4) {
+        errEl.textContent = 'Password must be at least 4 characters';
+        errEl.style.display = 'block';
+        return;
+      }
+      if (pass !== confirm) {
+        errEl.textContent = 'Passwords do not match';
+        errEl.style.display = 'block';
+        return;
+      }
+
+      tempPassword = pass;
+      tempEntropy = window.crypto.getRandomValues(new Uint8Array(32));
+      tempMnemonic = await entropyToMnemonic(tempEntropy);
+
+      // Render 24 Words Grid
+      const grid = document.getElementById('seed-grid');
+      grid.innerHTML = tempMnemonic.map((w, i) => `
+        <div style="background: rgba(255,255,255,0.04); border: 1px solid var(--card-border); border-radius: 8px; padding: 0.35rem 0.5rem; display: flex; align-items: center; gap: 0.35rem; font-family: var(--mono); font-size: 0.76rem;">
+          <span style="color: var(--text-dim); font-size: 0.65rem;">${(i + 1).toString().padStart(2, '0')}</span>
+          <span style="color: #fff; font-weight: 700;">${w}</span>
+        </div>
+      `).join('');
+
+      document.getElementById('form-create').style.display = 'none';
+      document.getElementById('form-seed-backup').style.display = 'flex';
+    }
+
+    function copySeedPhrase() {
+      if (tempMnemonic.length > 0) {
+        navigator.clipboard.writeText(tempMnemonic.join(' '));
+        alert('✓ Copied 24 Secret Words to clipboard! Store them in a safe place.');
+      }
+    }
+
+    async function finishWalletCreation() {
+      if (!tempEntropy || !tempPassword) return;
+      try {
+        currentVault = await createLocalVaultFromEntropy(tempPassword, tempEntropy, tempMnemonic);
+        isVaultUnlocked = true;
+        document.getElementById('auth-modal').style.display = 'none';
+        renderDashboard();
+      } catch (e) {
+        const errEl = document.getElementById('auth-error-msg');
+        errEl.textContent = e.message || 'Creation failed';
+        errEl.style.display = 'block';
+      }
+    }
+
+    async function handleRestoreWallet() {
+      const phrase = document.getElementById('restore-phrase-input').value.trim();
+      const pass = document.getElementById('restore-pass').value;
+      const confirm = document.getElementById('restore-pass-confirm').value;
+      const errEl = document.getElementById('auth-error-msg');
+      errEl.style.display = 'none';
+
+      if (!phrase) {
+        errEl.textContent = 'Please enter your recovery phrase';
+        errEl.style.display = 'block';
+        return;
+      }
+      if (!pass || pass.length < 4) {
+        errEl.textContent = 'Password must be at least 4 characters';
+        errEl.style.display = 'block';
+        return;
+      }
+      if (pass !== confirm) {
+        errEl.textContent = 'Passwords do not match';
+        errEl.style.display = 'block';
+        return;
+      }
+
+      try {
+        const entropy = await mnemonicToEntropy(phrase);
+        const words = phrase.toLowerCase().split(/\s+/);
+        currentVault = await createLocalVaultFromEntropy(pass, entropy, words);
+        isVaultUnlocked = true;
+        document.getElementById('auth-modal').style.display = 'none';
+        renderDashboard();
+      } catch (e) {
+        errEl.textContent = e.message || 'Invalid recovery phrase';
+        errEl.style.display = 'block';
+      }
+    }
+
+    async function createLocalVaultFromEntropy(password, entropyBytes, mnemonicWords) {
+      const salt = window.crypto.getRandomValues(new Uint8Array(16));
+      const iv = window.crypto.getRandomValues(new Uint8Array(12));
+      const key = await deriveArgonKey(password, salt);
+
+      const seedHex = Array.from(entropyBytes).map(b => b.toString(16).padStart(2, '0')).join('');
+
+      const enc = new TextEncoder();
+      const hashBuf = await window.crypto.subtle.digest('SHA-256', enc.encode('ONRS_MAYO3_ADDR_V1' + seedHex));
+      const address = 'ONRS_' + Array.from(new Uint8Array(hashBuf)).map(b => b.toString(16).padStart(2, '0')).join('');
+
+      const ivkBuf = await window.crypto.subtle.digest('SHA-256', enc.encode('ONRS_IVK_V1' + seedHex));
+      const ivk = 'IVK_' + Array.from(new Uint8Array(ivkBuf)).map(b => b.toString(16).padStart(2, '0')).join('');
+
+      const ovkBuf = await window.crypto.subtle.digest('SHA-256', enc.encode('ONRS_OVK_V1' + seedHex));
+      const ovk = 'OVK_' + Array.from(new Uint8Array(ovkBuf)).map(b => b.toString(16).padStart(2, '0')).join('');
+
+      const payload = JSON.stringify({
+        seedHex,
+        mnemonic: mnemonicWords ? mnemonicWords.join(' ') : ''
+      });
+
+      const cipher = await window.crypto.subtle.encrypt(
+        { name: 'AES-GCM', iv: iv }, key, enc.encode(payload)
+      );
+
+      const vault = {
+        version: 4,
+        salt: Array.from(salt).map(b => b.toString(16).padStart(2, '0')).join(''),
+        iv: Array.from(iv).map(b => b.toString(16).padStart(2, '0')).join(''),
+        address: address,
+        ivk: ivk,
+        ovk: ovk,
+        encryptedPayload: Array.from(new Uint8Array(cipher)).map(b => b.toString(16).padStart(2, '0')).join(''),
+        balance: 0,
+        notes: [],
+        history: [],
+        created_at: new Date().toISOString()
+      };
+
+      localStorage.setItem(VAULT_STORAGE_KEY, JSON.stringify(vault));
+      return vault;
+    }
+
     function setAuthMode(mode) {
       document.getElementById('auth-error-msg').style.display = 'none';
       if (mode === 'create') {
@@ -1575,6 +1842,26 @@
       };
       navigator.clipboard.writeText(JSON.stringify(watchOnly, null, 2));
       alert('✓ Watch-only wallet JSON copied to clipboard! (Zero spending keys exposed)');
+    }
+
+    async function revealSeedPhrase() {
+      const pass = prompt('Enter master password to reveal your 24-word Secret Recovery Phrase:');
+      if (!pass) return;
+      try {
+        const res = await unlockLocalVault(pass);
+        let phrase = '';
+        if (res.payload && res.payload.mnemonic) {
+          phrase = res.payload.mnemonic;
+        } else {
+          const entropy = new Uint8Array(res.payload.seedHex.match(/.{1,2}/g).map(byte => parseInt(byte, 16)));
+          const words = await entropyToMnemonic(entropy);
+          phrase = words.join(' ');
+        }
+        navigator.clipboard.writeText(phrase);
+        alert('YOUR 24-WORD SECRET RECOVERY PHRASE:\n\n' + phrase + '\n\n(Copied to clipboard! Store this safely on paper!)');
+      } catch (e) {
+        alert('Incorrect password. Could not decrypt recovery phrase.');
+      }
     }
 
     function switchView(viewName) {
