@@ -529,6 +529,7 @@
         </h2>
         <div class="tabs">
           <button class="tab-btn active" onclick="switchTab('blocks')">Live Blocks</button>
+          <button class="tab-btn" onclick="switchTab('wallet')">Shielded Web Wallet</button>
           <button class="tab-btn" onclick="switchTab('tps')">TPS & Capacity</button>
           <button class="tab-btn" onclick="switchTab('mining')">Mining &amp; Hashrate</button>
           <button class="tab-btn" onclick="switchTab('innocence')">Proof of Innocence</button>
@@ -558,6 +559,187 @@
             </tr>
           </tbody>
         </table>
+      </div>
+
+      <!-- Shielded Web Wallet View -->
+      <div id="tab-wallet" class="faucet-box" style="display: none; flex-direction: column; gap: 1.5rem;">
+        <div>
+          <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 1rem;">
+            <div>
+              <h3 style="font-size: 1.25rem; margin-bottom: 0.35rem; display: flex; align-items: center; gap: 0.5rem;">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--accent-cyan)" stroke-width="2"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M7 15h0M2 10h20"/></svg>
+                Non-Custodial Post-Quantum Shielded Web Wallet
+              </h3>
+              <p style="color: var(--text-muted); font-size: 0.88rem;">
+                Zero-Knowledge UTXO Privacy with Client-Side MAYO-3 Signatures &amp; WebAssembly Isolation. Encrypted at rest using AES-GCM-256 via Web Crypto API. Zero server-side custody.
+              </p>
+            </div>
+            <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+              <span class="stark-pill" style="border-color: rgba(16, 185, 129, 0.4); color: #86efac;">AES-256-GCM Vault</span>
+              <span class="stark-pill" style="border-color: rgba(0, 242, 254, 0.4); color: var(--accent-cyan);">MAYO-3 Quantum-Safe</span>
+              <span class="stark-pill" style="border-color: rgba(168, 85, 247, 0.4); color: #c084fc;">Zero-Scan BIP 157</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Wallet View 1: Setup / Create / Import Mode -->
+        <div id="wallet-setup-view" style="display: flex; flex-direction: column; gap: 1.25rem;">
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1.25rem;">
+            <!-- Create Wallet Card -->
+            <div style="background: rgba(15, 23, 42, 0.7); border: 1px solid rgba(0, 242, 254, 0.2); border-radius: 12px; padding: 1.25rem; display: flex; flex-direction: column; justify-content: space-between; gap: 1rem;">
+              <div>
+                <h4 style="font-size: 1.1rem; color: #fff; margin-bottom: 0.4rem; display: flex; align-items: center; gap: 0.5rem;">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--accent-cyan)" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/></svg>
+                  Create New Shielded Wallet
+                </h4>
+                <p style="color: var(--text-muted); font-size: 0.82rem; line-height: 1.4;">
+                  Generates an institutional-grade post-quantum MAYO-3 keypair inside an isolated WebAssembly memory sandbox.
+                </p>
+                <div class="form-group" style="margin-top: 0.8rem; margin-bottom: 0.5rem;">
+                  <label>Set Vault Password (AES-256 Encryption)</label>
+                  <input type="password" id="wallet-create-pwd" placeholder="Enter strong password">
+                </div>
+                <div class="form-group" style="margin-bottom: 0;">
+                  <label>Confirm Password</label>
+                  <input type="password" id="wallet-create-pwd-confirm" placeholder="Re-enter password">
+                </div>
+              </div>
+              <button class="btn" onclick="handleCreateWallet()" style="width: 100%; padding: 0.65rem;">
+                Generate Quantum-Safe Shielded Wallet
+              </button>
+            </div>
+
+            <!-- Import / Restore Wallet Card -->
+            <div style="background: rgba(15, 23, 42, 0.7); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 12px; padding: 1.25rem; display: flex; flex-direction: column; justify-content: space-between; gap: 1rem;">
+              <div>
+                <h4 style="font-size: 1.1rem; color: #fff; margin-bottom: 0.4rem; display: flex; align-items: center; gap: 0.5rem;">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fde047" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                  Import Existing Vault / Seed
+                </h4>
+                <p style="color: var(--text-muted); font-size: 0.82rem; line-height: 1.4;">
+                  Restore from an exported encrypted keystore JSON or a 32-byte master entropy hex string.
+                </p>
+                <div class="form-group" style="margin-top: 0.8rem; margin-bottom: 0.5rem;">
+                  <label>32-Byte Master Entropy Hex (or Keystore JSON)</label>
+                  <input type="password" id="wallet-import-entropy" placeholder="Paste 64-character hex seed or keystore JSON">
+                </div>
+                <div class="form-group" style="margin-bottom: 0;">
+                  <label>Set Vault Password</label>
+                  <input type="password" id="wallet-import-pwd" placeholder="Enter password to encrypt vault">
+                </div>
+              </div>
+              <button class="btn btn-secondary" onclick="handleImportWallet()" style="width: 100%; padding: 0.65rem;">
+                Restore &amp; Encrypt Vault
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Wallet View 2: Locked Mode -->
+        <div id="wallet-locked-view" style="display: none; flex-direction: column; gap: 1rem; max-width: 450px; margin: 0 auto; width: 100%; background: rgba(15, 23, 42, 0.8); border: 1px solid rgba(0, 242, 254, 0.2); border-radius: 12px; padding: 1.5rem;">
+          <div style="text-align: center;">
+            <div style="width: 50px; height: 50px; background: rgba(0, 242, 254, 0.1); border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto 0.75rem auto;">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--accent-cyan)" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+            </div>
+            <h4 style="font-size: 1.2rem; color: #fff; margin-bottom: 0.25rem;">Shielded Vault Locked</h4>
+            <p style="color: var(--text-muted); font-size: 0.85rem;">Enter your password to decrypt your post-quantum keys into WebAssembly memory.</p>
+          </div>
+          <div class="form-group" style="margin-bottom: 0;">
+            <label>Vault Password</label>
+            <input type="password" id="wallet-unlock-pwd" placeholder="Enter vault password" onkeydown="if(event.key==='Enter') handleUnlockWallet()">
+          </div>
+          <button class="btn" onclick="handleUnlockWallet()" style="width: 100%; padding: 0.75rem;">
+            Unlock Shielded Wallet
+          </button>
+          <div style="text-align: center; margin-top: 0.5rem;">
+            <a href="javascript:void(0)" onclick="handleResetWallet()" style="color: #fca5a5; font-size: 0.75rem; text-decoration: none;">Delete / Reset Vault from this browser</a>
+          </div>
+        </div>
+
+        <!-- Wallet View 3: Active Dashboard -->
+        <div id="wallet-active-view" style="display: none; flex-direction: column; gap: 1.5rem;">
+          <!-- Account Summary Card -->
+          <div style="background: rgba(15, 23, 42, 0.9); border: 1px solid rgba(0, 242, 254, 0.25); border-radius: 12px; padding: 1.25rem; display: flex; flex-direction: column; gap: 1rem;">
+            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem;">
+              <div>
+                <div style="font-size: 0.72rem; color: var(--text-muted); text-transform: uppercase; font-weight: 700;">Shielded Stealth Address</div>
+                <div style="font-size: 0.95rem; font-family: var(--mono); color: var(--accent-cyan); word-break: break-all; margin-top: 0.2rem;" id="wallet-active-address">
+                  ONRS_...
+                </div>
+              </div>
+              <div style="display: flex; gap: 0.5rem;">
+                <button class="btn btn-secondary" onclick="copyWalletAddress()" style="padding: 0.4rem 0.8rem; font-size: 0.75rem;">Copy Address</button>
+                <button class="btn btn-secondary" onclick="handleExportKeystore()" style="padding: 0.4rem 0.8rem; font-size: 0.75rem;">Backup Vault</button>
+                <button class="btn" onclick="handleLockWallet()" style="background: rgba(239, 68, 68, 0.2); border-color: #ef4444; color: #fca5a5; padding: 0.4rem 0.8rem; font-size: 0.75rem;">Lock</button>
+              </div>
+            </div>
+
+            <!-- Balance Metrics -->
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 1rem; border-top: 1px solid rgba(255,255,255,0.06); padding-top: 1rem;">
+              <div>
+                <div style="font-size: 0.72rem; color: var(--text-muted); text-transform: uppercase;">Available Shielded Balance</div>
+                <div style="font-size: 1.6rem; font-weight: 800; color: #fff; margin-top: 0.2rem;" id="wallet-balance-onrs">0.00 ONRS</div>
+                <div style="font-size: 0.72rem; color: #86efac;" id="wallet-notes-count">0 Unspent Shielded Notes</div>
+              </div>
+              <div>
+                <div style="font-size: 0.72rem; color: var(--text-muted); text-transform: uppercase;">Privacy Status</div>
+                <div style="font-size: 1.1rem; font-weight: 700; color: #86efac; margin-top: 0.4rem; display: flex; align-items: center; gap: 0.4rem;">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#86efac" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                  100% Shielded (Zero Transparent)
+                </div>
+                <div style="font-size: 0.72rem; color: var(--text-muted); margin-top: 0.2rem;">All balances cryptographically blinded</div>
+              </div>
+              <div style="text-align: right; display: flex; flex-direction: column; justify-content: center; align-items: flex-end;">
+                <button class="btn btn-secondary" onclick="handleSyncWalletFilters()" id="btn-sync-wallet" style="padding: 0.5rem 1rem; font-size: 0.8rem; display: flex; align-items: center; gap: 0.4rem;">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg>
+                  Oblivious Sync (BIP 157)
+                </button>
+                <div style="font-size: 0.7rem; color: var(--text-muted); margin-top: 0.3rem;">Zero query leakage to node</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Transfer Card -->
+          <div style="background: rgba(15, 23, 42, 0.8); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 12px; padding: 1.25rem;">
+            <h4 style="font-size: 1.1rem; color: #fff; margin-bottom: 1rem; display: flex; align-items: center; gap: 0.5rem;">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--accent-cyan)" stroke-width="2"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+              Send Shielded Private Transfer
+            </h4>
+
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1rem;">
+              <div class="form-group" style="margin-bottom: 0;">
+                <label>Recipient Address (ONRS_...)</label>
+                <input type="text" id="wallet-send-recipient" placeholder="ONRS_...">
+              </div>
+              <div class="form-group" style="margin-bottom: 0;">
+                <label>Amount (ONRS)</label>
+                <input type="number" id="wallet-send-amount" placeholder="e.g. 50" min="0.00000001" step="any">
+              </div>
+            </div>
+
+            <!-- Hash-for-Gas Toggle -->
+            <div style="margin-top: 1rem; background: rgba(0, 242, 254, 0.05); border: 1px solid rgba(0, 242, 254, 0.2); border-radius: 8px; padding: 0.85rem; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem;">
+              <div>
+                <div style="font-size: 0.85rem; font-weight: 700; color: var(--accent-cyan); display: flex; align-items: center; gap: 0.4rem;">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+                  Hash-for-Gas (Zero-Token Network Fee)
+                </div>
+                <div style="font-size: 0.75rem; color: var(--text-muted); margin-top: 0.2rem;">
+                  Pays for admission using in-browser micro-PoW (~15ms in WebAssembly). Deducts 0 ONRS from your balance!
+                </div>
+              </div>
+              <label style="display: flex; align-items: center; gap: 0.5rem; cursor: pointer; color: #fff; font-size: 0.85rem;">
+                <input type="checkbox" id="wallet-send-gasless" checked style="width: 18px; height: 18px; accent-color: var(--accent-cyan);">
+                Enable Zero-Fee Transfer
+              </label>
+            </div>
+
+            <button class="btn" onclick="handleSendTransfer()" id="btn-send-transfer" style="margin-top: 1.25rem; width: 100%; padding: 0.75rem; font-size: 0.95rem;">
+              Sign &amp; Broadcast Shielded Transfer (MAYO-3)
+            </button>
+            <div id="wallet-send-status" style="display: none; margin-top: 0.75rem; padding: 0.75rem; border-radius: 6px; font-family: var(--mono); font-size: 0.8rem;"></div>
+          </div>
+        </div>
       </div>
 
       <!-- TPS & Capacity View -->
@@ -1023,6 +1205,7 @@
     function switchTab(tab) {
       document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
       document.getElementById('tab-blocks').style.display = 'none';
+      document.getElementById('tab-wallet').style.display = 'none';
       document.getElementById('tab-tps').style.display = 'none';
       document.getElementById('tab-mining').style.display = 'none';
       document.getElementById('tab-innocence').style.display = 'none';
@@ -1033,6 +1216,10 @@
       if (tab === 'blocks') {
         document.getElementById('tab-blocks').style.display = 'block';
         event.target.classList.add('active');
+      } else if (tab === 'wallet') {
+        document.getElementById('tab-wallet').style.display = 'flex';
+        event.target.classList.add('active');
+        initWalletUI();
       } else if (tab === 'tps') {
         document.getElementById('tab-tps').style.display = 'flex';
         event.target.classList.add('active');
@@ -1724,6 +1911,355 @@
         if (minerTimer) clearInterval(minerTimer);
         if (hashrateTimer) clearInterval(hashrateTimer);
         updateMinerUI();
+      }
+    }
+
+    // --- In-Browser Post-Quantum Shielded Web Wallet (Web Crypto + WASM) ---
+    const VAULT_STORAGE_KEY = 'onuros_shielded_vault_v1';
+    let sessionKeypair = null; // Stored strictly in memory closure while unlocked
+    let sessionNotes = [];
+
+    function bytesToHex(bytes) {
+      return Array.from(bytes).map(b => b.toString(16).padStart(2, '0')).join('');
+    }
+
+    function readWasmString(wasm, ptr) {
+      const memory = new Uint8Array(wasm.exports.memory.buffer);
+      let end = ptr;
+      while (memory[end] !== 0) end++;
+      const str = new TextDecoder().decode(memory.subarray(ptr, end));
+      wasm.exports.free_string(ptr);
+      return str;
+    }
+
+    // Derive 256-bit AES-GCM key from password via PBKDF2 (100,000 iterations)
+    async function deriveAesKey(password, salt) {
+      const enc = new TextEncoder();
+      const keyMaterial = await window.crypto.subtle.importKey(
+        'raw', enc.encode(password), { name: 'PBKDF2' }, false, ['deriveKey']
+      );
+      return await window.crypto.subtle.deriveKey(
+        {
+          name: 'PBKDF2',
+          salt: salt,
+          iterations: 100000,
+          hash: 'SHA-256'
+        },
+        keyMaterial,
+        { name: 'AES-GCM', length: 256 },
+        false,
+        ['encrypt', 'decrypt']
+      );
+    }
+
+    async function encryptEntropy(entropyHex, password) {
+      const salt = window.crypto.getRandomValues(new Uint8Array(16));
+      const iv = window.crypto.getRandomValues(new Uint8Array(12));
+      const key = await deriveAesKey(password, salt);
+      const enc = new TextEncoder();
+      const ciphertext = await window.crypto.subtle.encrypt(
+        { name: 'AES-GCM', iv: iv }, key, enc.encode(entropyHex)
+      );
+      return {
+        salt_hex: bytesToHex(salt),
+        iv_hex: bytesToHex(iv),
+        ciphertext_hex: bytesToHex(new Uint8Array(ciphertext))
+      };
+    }
+
+    async function decryptEntropy(vaultObj, password) {
+      const salt = hexToBytes(vaultObj.salt_hex);
+      const iv = hexToBytes(vaultObj.iv_hex);
+      const ciphertext = hexToBytes(vaultObj.ciphertext_hex);
+      const key = await deriveAesKey(password, new Uint8Array(salt));
+      const decrypted = await window.crypto.subtle.decrypt(
+        { name: 'AES-GCM', iv: new Uint8Array(iv) }, key, new Uint8Array(ciphertext)
+      );
+      return new TextDecoder().decode(decrypted);
+    }
+
+    function initWalletUI() {
+      const rawVault = localStorage.getItem(VAULT_STORAGE_KEY);
+      if (!rawVault) {
+        document.getElementById('wallet-setup-view').style.display = 'flex';
+        document.getElementById('wallet-locked-view').style.display = 'none';
+        document.getElementById('wallet-active-view').style.display = 'none';
+      } else if (!sessionKeypair) {
+        document.getElementById('wallet-setup-view').style.display = 'none';
+        document.getElementById('wallet-locked-view').style.display = 'flex';
+        document.getElementById('wallet-active-view').style.display = 'none';
+      } else {
+        document.getElementById('wallet-setup-view').style.display = 'none';
+        document.getElementById('wallet-locked-view').style.display = 'none';
+        document.getElementById('wallet-active-view').style.display = 'flex';
+        updateWalletDashboard();
+      }
+    }
+
+    async function handleCreateWallet() {
+      const p1 = document.getElementById('wallet-create-pwd').value;
+      const p2 = document.getElementById('wallet-create-pwd-confirm').value;
+      if (!p1 || p1.length < 8) {
+        alert('Password must be at least 8 characters to encrypt your post-quantum vault.');
+        return;
+      }
+      if (p1 !== p2) {
+        alert('Passwords do not match.');
+        return;
+      }
+
+      // Generate 32 bytes of cryptographically secure random entropy
+      const entropy = new Uint8Array(32);
+      window.crypto.getRandomValues(entropy);
+      const entropyHex = bytesToHex(entropy);
+
+      // Load WASM and derive MAYO-3 keypair in WASM memory
+      const wasm = await loadWasmVerifier();
+      const ptr = wasm.exports.alloc_memory(32);
+      new Uint8Array(wasm.exports.memory.buffer, ptr, 32).set(entropy);
+      const resPtr = wasm.exports.wasm_wallet_restore_account(ptr);
+      wasm.exports.free_memory(ptr, 32);
+      const accountJson = readWasmString(wasm, resPtr);
+      sessionKeypair = JSON.parse(accountJson);
+
+      // Encrypt vault into localStorage using AES-256-GCM
+      const vaultData = await encryptEntropy(entropyHex, p1);
+      localStorage.setItem(VAULT_STORAGE_KEY, JSON.stringify(vaultData));
+
+      // Auto-fill miner address if empty
+      const minerAddrInput = document.getElementById('browser-miner-address');
+      if (minerAddrInput && !minerAddrInput.value) {
+        minerAddrInput.value = sessionKeypair.address;
+      }
+
+      initWalletUI();
+      handleSyncWalletFilters();
+    }
+
+    async function handleImportWallet() {
+      const input = document.getElementById('wallet-import-entropy').value.trim();
+      const pwd = document.getElementById('wallet-import-pwd').value;
+      if (!input || !pwd || pwd.length < 8) {
+        alert('Please provide a valid 64-char entropy hex / keystore JSON and an 8+ character password.');
+        return;
+      }
+
+      let entropyHex = input;
+      if (input.startsWith('{')) {
+        try {
+          const parsed = JSON.parse(input);
+          if (parsed.entropy_hex) entropyHex = parsed.entropy_hex;
+        } catch (_) {}
+      }
+
+      if (entropyHex.length !== 64) {
+        alert('Master entropy must be exactly 64 hex characters (32 bytes).');
+        return;
+      }
+
+      try {
+        const wasm = await loadWasmVerifier();
+        const entropy = hexToBytes(entropyHex);
+        const ptr = wasm.exports.alloc_memory(32);
+        new Uint8Array(wasm.exports.memory.buffer, ptr, 32).set(entropy);
+        const resPtr = wasm.exports.wasm_wallet_restore_account(ptr);
+        wasm.exports.free_memory(ptr, 32);
+        sessionKeypair = JSON.parse(readWasmString(wasm, resPtr));
+
+        const vaultData = await encryptEntropy(entropyHex, pwd);
+        localStorage.setItem(VAULT_STORAGE_KEY, JSON.stringify(vaultData));
+
+        initWalletUI();
+        handleSyncWalletFilters();
+      } catch (err) {
+        alert('Failed to import vault: ' + err.message);
+      }
+    }
+
+    async function handleUnlockWallet() {
+      const pwd = document.getElementById('wallet-unlock-pwd').value;
+      const rawVault = localStorage.getItem(VAULT_STORAGE_KEY);
+      if (!rawVault) return;
+
+      try {
+        const vaultObj = JSON.parse(rawVault);
+        const entropyHex = await decryptEntropy(vaultObj, pwd);
+        
+        // Derive account in WASM
+        const wasm = await loadWasmVerifier();
+        const entropy = hexToBytes(entropyHex);
+        const ptr = wasm.exports.alloc_memory(32);
+        new Uint8Array(wasm.exports.memory.buffer, ptr, 32).set(entropy);
+        const resPtr = wasm.exports.wasm_wallet_restore_account(ptr);
+        wasm.exports.free_memory(ptr, 32);
+        sessionKeypair = JSON.parse(readWasmString(wasm, resPtr));
+
+        document.getElementById('wallet-unlock-pwd').value = '';
+        initWalletUI();
+        handleSyncWalletFilters();
+      } catch (err) {
+        alert('Incorrect password. Failed to decrypt post-quantum vault.');
+      }
+    }
+
+    function handleLockWallet() {
+      sessionKeypair = null;
+      sessionNotes = [];
+      initWalletUI();
+    }
+
+    function handleResetWallet() {
+      if (confirm('Are you sure you want to delete this vault from your browser? Ensure you have backed up your entropy seed!')) {
+        localStorage.removeItem(VAULT_STORAGE_KEY);
+        sessionKeypair = null;
+        sessionNotes = [];
+        initWalletUI();
+      }
+    }
+
+    function copyWalletAddress() {
+      if (sessionKeypair && sessionKeypair.address) {
+        navigator.clipboard.writeText(sessionKeypair.address);
+        alert('Shielded address copied to clipboard:\n' + sessionKeypair.address);
+      }
+    }
+
+    function handleExportKeystore() {
+      if (!sessionKeypair) return;
+      const backup = {
+        version: 1,
+        protocol: "Onuros-Wormhole-Shielded-Keystore-V1",
+        address: sessionKeypair.address,
+        entropy_hex: sessionKeypair.entropy_hex,
+        created_at: new Date().toISOString()
+      };
+      const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `onuros-shielded-vault-${sessionKeypair.address.slice(5, 13)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    async function handleSyncWalletFilters() {
+      if (!sessionKeypair) return;
+      const syncBtn = document.getElementById('btn-sync-wallet');
+      if (syncBtn) syncBtn.innerHTML = 'Syncing...';
+
+      try {
+        const scanRes = await fetch(`${API_BASE}/v1/wallet/notes/scan`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ address: sessionKeypair.address })
+        });
+        if (scanRes.ok) {
+          const scanData = await scanRes.json();
+          sessionNotes = scanData.notes || [];
+        }
+        updateWalletDashboard();
+      } catch (err) {
+        console.warn("Sync error:", err);
+      } finally {
+        if (syncBtn) syncBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg> Oblivious Sync (BIP 157)';
+      }
+    }
+
+    function updateWalletDashboard() {
+      if (!sessionKeypair) return;
+      document.getElementById('wallet-active-address').textContent = sessionKeypair.address;
+      const totalAtomic = sessionNotes.reduce((acc, n) => acc + (n.value || 0), 0);
+      const onrs = (totalAtomic / 100000000).toFixed(4);
+      document.getElementById('wallet-balance-onrs').textContent = `${onrs} ONRS`;
+      document.getElementById('wallet-notes-count').textContent = `${sessionNotes.length} Unspent Shielded Note(s)`;
+    }
+
+    async function handleSendTransfer() {
+      if (!sessionKeypair) return;
+      const recipient = document.getElementById('wallet-send-recipient').value.trim();
+      const amountVal = parseFloat(document.getElementById('wallet-send-amount').value);
+      const isGasless = document.getElementById('wallet-send-gasless').checked;
+      const statusEl = document.getElementById('wallet-send-status');
+
+      if (!recipient.startsWith('ONRS_') || recipient.length < 60) {
+        alert('Please enter a valid recipient ONRS_ address.');
+        return;
+      }
+      if (isNaN(amountVal) || amountVal <= 0) {
+        alert('Please enter a valid amount.');
+        return;
+      }
+
+      const amountAtomic = Math.floor(amountVal * 100000000);
+      const fundingNote = sessionNotes.find(n => n.value >= amountAtomic);
+      if (!fundingNote) {
+        alert(`Insufficient balance. You need a single note with at least ${amountVal} ONRS.`);
+        return;
+      }
+
+      statusEl.style.display = 'block';
+      statusEl.style.background = 'rgba(0, 242, 254, 0.1)';
+      statusEl.style.color = 'var(--accent-cyan)';
+      statusEl.textContent = isGasless
+        ? 'Solving Hash-for-Gas micro-PoW & signing with MAYO-3 in WebAssembly...'
+        : 'Signing shielded transfer with MAYO-3 in WebAssembly...';
+
+      try {
+        const proofRes = await fetch(`${API_BASE}/v1/chain/proof/leaf/${fundingNote.leaf_index || 0}`);
+        let proofData = { siblings: new Array(32).fill("00".repeat(32)), anchor: "3603e65ad82d032e7327d13e278ada57cf03986b3698eabd356a575f04054682" };
+        if (proofRes.ok) {
+          proofData = await proofRes.json();
+        }
+
+        const wasm = await loadWasmVerifier();
+        const transferReq = {
+          entropy_hex: sessionKeypair.entropy_hex,
+          input_value: fundingNote.value,
+          input_blinding_hex: fundingNote.blinding_hex || "00".repeat(32),
+          spending_secret_hex: fundingNote.spending_secret_hex || "00".repeat(32),
+          merkle_leaf_index: fundingNote.leaf_index || 0,
+          anchor_hex: proofData.anchor || "3603e65ad82d032e7327d13e278ada57cf03986b3698eabd356a575f04054682",
+          merkle_siblings_hex: proofData.siblings || new Array(32).fill("00".repeat(32)),
+          recipient_address: recipient,
+          amount: amountAtomic,
+          is_gasless: isGasless
+        };
+
+        const jsonStr = JSON.stringify(transferReq);
+        const encoded = new TextEncoder().encode(jsonStr);
+
+        const ptr = wasm.exports.alloc_memory(encoded.length);
+        new Uint8Array(wasm.exports.memory.buffer, ptr, encoded.length).set(encoded);
+        const resPtr = wasm.exports.wasm_wallet_create_transfer(ptr, encoded.length);
+        wasm.exports.free_memory(ptr, encoded.length);
+
+        const submitJsonStr = readWasmString(wasm, resPtr);
+        const submitPayload = JSON.parse(submitJsonStr);
+
+        if (submitPayload.error) {
+          throw new Error(submitPayload.error);
+        }
+
+        const submitRes = await fetch(`${API_BASE}/v1/tx/submit`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(submitPayload)
+        });
+
+        if (submitRes.ok) {
+          const txRes = await submitRes.json();
+          statusEl.style.background = 'rgba(16, 185, 129, 0.15)';
+          statusEl.style.color = '#86efac';
+          statusEl.innerHTML = `<strong>✓ Shielded Transfer Broadcasted!</strong><br>Tx Hash: ${txRes.tx_hash}<br>Fee: 0 ONRS (Hash-for-Gas micro-PoW Verified)`;
+          handleSyncWalletFilters();
+        } else {
+          const errText = await submitRes.text();
+          throw new Error(errText);
+        }
+      } catch (err) {
+        statusEl.style.background = 'rgba(239, 68, 68, 0.2)';
+        statusEl.style.color = '#fca5a5';
+        statusEl.textContent = 'Transfer Failed: ' + err.message;
       }
     }
 

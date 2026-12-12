@@ -72,7 +72,7 @@ self.onmessage = async (e) => {
         const mem = new Uint8Array(wasm.exports.memory.buffer, ptr, 160);
         mem.set(headerBytes);
         
-        let startNonce = BigInt(Math.floor(Math.random() * 4294967296)) * 4294967296n;
+        let startNonce = BigInt(Math.floor(Math.random() * 50_000_000) + 1);
         const chunkIterations = 100000; // 100k hashes per chunk (~8ms)
 
         self.postMessage({ type: 'STATUS', message: 'Hashing Active' });

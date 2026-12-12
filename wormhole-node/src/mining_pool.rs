@@ -263,6 +263,41 @@ impl MiniPoolCoordinator {
         }
         (unique_miners.len(), shares.len(), POOL_SHARE_TARGET_BITS)
     }
+
+    /// Returns the number of active shares collected in the current round.
+    pub fn get_round_shares_count(&self) -> usize {
+        self.shares.read().len()
+    }
+
+    /// Resolves the mini-pool round, calculating proportional PPLNS distributions for all contributing miners.
+    pub fn resolve_round_distribution(
+        &self,
+        coinbase_reward: u64,
+        blinding: [u8; 32],
+    ) -> Vec<(mayo_core::MayoAddress, u64, wormhole_protocol::Note)> {
+        let all_shares = self.shares.read().clone();
+        if all_shares.is_empty() {
+            return Vec::new();
+        }
+
+        let total_shares = all_shares.len() as u128;
+        let mut counts: std::collections::HashMap<mayo_core::MayoAddress, usize> = std::collections::HashMap::new();
+        for s in &all_shares {
+            *counts.entry(s.miner_address).or_insert(0) += 1;
+        }
+
+        let mut distribution = Vec::new();
+        for (addr, count) in counts {
+            let fraction = (count as u128 * coinbase_reward as u128) / total_shares;
+            let amount = fraction as u64;
+            let note = wormhole_protocol::Note::new(addr, amount, blinding);
+            distribution.push((addr, amount, note));
+        }
+
+        self.shares.write().clear();
+        self.seen_nonces.write().clear();
+        distribution
+    }
 }
 
 #[cfg(test)]

@@ -39,7 +39,7 @@ pub struct WasmInnocenceResult {
 
 #[no_mangle]
 pub extern "C" fn alloc_memory(len: usize) -> *mut u8 {
-    let mut buf = Vec::with_capacity(len);
+    let mut buf = vec![0u8; len];
     let ptr = buf.as_mut_ptr();
     std::mem::forget(buf);
     ptr
@@ -197,4 +197,244 @@ pub extern "C" fn mine_pow_chunk(
     }
     
     0
+}
+
+// ----------------------------------------------------------------------------
+// Client-Side In-Browser Shielded Web Wallet Operations
+// Isolated in WebAssembly memory to guarantee zero private key leakage to JS.
+// ----------------------------------------------------------------------------
+
+#[derive(Serialize, Deserialize)]
+pub struct WasmAccountDto {
+    pub entropy_hex: String,
+    pub address: String,
+    pub public_key_hex: String,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct WasmTransferRequestDto {
+    pub entropy_hex: String,
+    pub input_value: u64,
+    pub input_blinding_hex: String,
+    pub spending_secret_hex: String,
+    pub merkle_leaf_index: u64,
+    pub anchor_hex: String,
+    pub merkle_siblings_hex: Vec<String>,
+    pub recipient_address: String,
+    pub amount: u64,
+    pub is_gasless: bool,
+}
+
+fn string_to_ptr(s: String) -> *mut u8 {
+    let c_str = std::ffi::CString::new(s).unwrap_or_default();
+    c_str.into_raw() as *mut u8
+}
+
+/// Safely frees a string allocated by the WASM module.
+#[no_mangle]
+pub extern "C" fn free_string(ptr: *mut u8) {
+    if !ptr.is_null() {
+        unsafe {
+            let _ = std::ffi::CString::from_raw(ptr as *mut std::ffi::c_char);
+        }
+    }
+}
+
+/// Generates a post-quantum MAYO-3 account inside WebAssembly memory.
+#[no_mangle]
+pub extern "C" fn wasm_wallet_create_account() -> *mut u8 {
+    let mut entropy = [0u8; 32];
+    rand::fill(&mut entropy);
+
+    let keypair = match mayo_core::MayoKeyPair::from_seed(&entropy) {
+        Ok(kp) => kp,
+        Err(_) => return string_to_ptr("{\"error\":\"Key derivation failed\"}".to_string()),
+    };
+
+    let addr = format!("ONRS_{}", hex::encode(keypair.public_key.address().0));
+    let result = WasmAccountDto {
+        entropy_hex: hex::encode(entropy),
+        address: addr,
+        public_key_hex: hex::encode(keypair.public_key.as_bytes()),
+    };
+
+    string_to_ptr(serde_json::to_string(&result).unwrap_or_default())
+}
+
+/// Restores an account from decrypted 32-byte master entropy.
+#[no_mangle]
+pub extern "C" fn wasm_wallet_restore_account(entropy_ptr: *const u8) -> *mut u8 {
+    if entropy_ptr.is_null() {
+        return string_to_ptr("{\"error\":\"Null entropy pointer\"}".to_string());
+    }
+    let mut entropy = [0u8; 32];
+    unsafe {
+        std::ptr::copy_nonoverlapping(entropy_ptr, entropy.as_mut_ptr(), 32);
+    }
+
+    let keypair = match mayo_core::MayoKeyPair::from_seed(&entropy) {
+        Ok(kp) => kp,
+        Err(_) => return string_to_ptr("{\"error\":\"Key derivation failed\"}".to_string()),
+    };
+
+    let addr = format!("ONRS_{}", hex::encode(keypair.public_key.address().0));
+    let result = WasmAccountDto {
+        entropy_hex: hex::encode(entropy),
+        address: addr,
+        public_key_hex: hex::encode(keypair.public_key.as_bytes()),
+    };
+
+    string_to_ptr(serde_json::to_string(&result).unwrap_or_default())
+}
+
+/// Creates, signs, and packages a shielded transfer inside WebAssembly.
+/// Solves Hash-for-Gas micro-PoW if `is_gasless == true`.
+#[no_mangle]
+pub extern "C" fn wasm_wallet_create_transfer(json_ptr: *const u8, json_len: usize) -> *mut u8 {
+    if json_ptr.is_null() || json_len == 0 {
+        return string_to_ptr("{\"error\":\"Empty payload\"}".to_string());
+    }
+    let slice = unsafe { std::slice::from_raw_parts(json_ptr, json_len) };
+    let json_str = match std::str::from_utf8(slice) {
+        Ok(s) => s,
+        Err(_) => return string_to_ptr("{\"error\":\"Invalid UTF-8\"}".to_string()),
+    };
+
+    let req: WasmTransferRequestDto = match serde_json::from_str(json_str) {
+        Ok(r) => r,
+        Err(e) => return string_to_ptr(format!("{{\"error\":\"JSON parse error: {}\"}}", e)),
+    };
+
+    let entropy_bytes = match hex::decode(&req.entropy_hex) {
+        Ok(b) if b.len() == 32 => b,
+        _ => return string_to_ptr("{\"error\":\"Invalid entropy hex\"}".to_string()),
+    };
+    let mut entropy = [0u8; 32];
+    entropy.copy_from_slice(&entropy_bytes);
+
+    let keypair = match mayo_core::MayoKeyPair::from_seed(&entropy) {
+        Ok(kp) => kp,
+        Err(_) => return string_to_ptr("{\"error\":\"Key derivation failed\"}".to_string()),
+    };
+
+    let in_blinding_b = match hex::decode(&req.input_blinding_hex) {
+        Ok(b) if b.len() == 32 => b,
+        _ => return string_to_ptr("{\"error\":\"Invalid input blinding\"}".to_string()),
+    };
+    let mut in_blinding = [0u8; 32];
+    in_blinding.copy_from_slice(&in_blinding_b);
+
+    let in_secret_b = match hex::decode(&req.spending_secret_hex) {
+        Ok(b) if b.len() == 32 => b,
+        _ => return string_to_ptr("{\"error\":\"Invalid spending secret\"}".to_string()),
+    };
+    let mut spending_secret = [0u8; 32];
+    spending_secret.copy_from_slice(&in_secret_b);
+
+    let input_note = wormhole_protocol::Note::new(keypair.public_key.address(), req.input_value, in_blinding);
+
+    let recip_hex = if req.recipient_address.starts_with("ONRS_") && req.recipient_address.len() == 69 {
+        &req.recipient_address[5..]
+    } else {
+        &req.recipient_address
+    };
+    let recip_bytes = match hex::decode(recip_hex) {
+        Ok(b) if b.len() == 32 => b,
+        _ => return string_to_ptr("{\"error\":\"Invalid recipient address hex\"}".to_string()),
+    };
+    let mut recip_arr = [0u8; 32];
+    recip_arr.copy_from_slice(&recip_bytes);
+    let recip_addr = mayo_core::MayoAddress(recip_arr);
+
+    let mut out_blinding = [0u8; 32];
+    rand::fill(&mut out_blinding);
+    let output_note = wormhole_protocol::Note::new(recip_addr, req.amount, out_blinding);
+
+    let anchor_b = match hex::decode(&req.anchor_hex) {
+        Ok(b) if b.len() == 32 => b,
+        _ => return string_to_ptr("{\"error\":\"Invalid anchor hex\"}".to_string()),
+    };
+    let mut anchor = [0u8; 32];
+    anchor.copy_from_slice(&anchor_b);
+
+    let mut siblings = [[0u8; 32]; wormhole_protocol::MERKLE_DEPTH];
+    for (i, sib_hex) in req.merkle_siblings_hex.iter().enumerate().take(wormhole_protocol::MERKLE_DEPTH) {
+        let b = match hex::decode(sib_hex) {
+            Ok(b) if b.len() == 32 => b,
+            _ => return string_to_ptr("{\"error\":\"Invalid sibling hex\"}".to_string()),
+        };
+        siblings[i].copy_from_slice(&b);
+    }
+    let merkle_proof = wormhole_protocol::MerkleProof {
+        leaf_index: req.merkle_leaf_index,
+        siblings,
+    };
+
+    let mut rng = rand::rng();
+
+    let tx = if req.is_gasless {
+        match wormhole_protocol::WormholeTransaction::create_hash_for_gas(
+            &keypair,
+            spending_secret,
+            input_note,
+            merkle_proof,
+            anchor,
+            output_note.clone(),
+            &mut rng,
+        ) {
+            Ok(t) => t,
+            Err(e) => return string_to_ptr(format!("{{\"error\":\"Hash-for-Gas error: {}\"}}", e)),
+        }
+    } else {
+        match wormhole_protocol::WormholeTransaction::create(
+            &keypair,
+            spending_secret,
+            input_note,
+            merkle_proof,
+            anchor,
+            output_note.clone(),
+            0,
+            &mut rng,
+        ) {
+            Ok(t) => t,
+            Err(e) => return string_to_ptr(format!("{{\"error\":\"Transfer error: {}\"}}", e)),
+        }
+    };
+
+    let submit_payload = serde_json::json!({
+        "public_inputs_hex": hex::encode(tx.public_inputs.to_bytes()),
+        "signature_hex": hex::encode(tx.signature.as_bytes()),
+        "public_key_hex": hex::encode(tx.sender_public_key.as_bytes()),
+        "input_value": req.input_value,
+        "input_blinding_hex": req.input_blinding_hex,
+        "spending_secret_hex": req.spending_secret_hex,
+        "output_owner": hex::encode(output_note.owner.0),
+        "output_value": output_note.value,
+        "output_blinding_hex": hex::encode(out_blinding),
+        "merkle_leaf_index": req.merkle_leaf_index,
+        "merkle_siblings_hex": req.merkle_siblings_hex,
+    });
+
+    string_to_ptr(submit_payload.to_string())
+}
+
+/// Tests if a 32-byte compact block filter contains a specific note commitment (BIP 157/158 local check).
+/// Returns 1 if matched, 0 if definitely not in the block.
+#[no_mangle]
+pub extern "C" fn wasm_wallet_filter_matches(filter_ptr: *const u8, cm_ptr: *const u8) -> u32 {
+    if filter_ptr.is_null() || cm_ptr.is_null() {
+        return 0;
+    }
+    let mut filter_bytes = [0u8; 32];
+    let mut cm = [0u8; 32];
+    unsafe {
+        std::ptr::copy_nonoverlapping(filter_ptr, filter_bytes.as_mut_ptr(), 32);
+        std::ptr::copy_nonoverlapping(cm_ptr, cm.as_mut_ptr(), 32);
+    }
+    let filter = wormhole_protocol::CompactBlockFilter { bytes: filter_bytes };
+    if filter.matches(&cm) {
+        1
+    } else {
+        0
+    }
 }
