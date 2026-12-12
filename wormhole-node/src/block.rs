@@ -2,7 +2,7 @@
 
 use wormhole_protocol::WormholePublicInputs;
 
-/// Canonical 128-byte Block Header for Wormhole Chain
+/// Canonical Block Header for Wormhole Chain
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BlockHeader {
     pub previous_hash: [u8; 32],
@@ -11,6 +11,7 @@ pub struct BlockHeader {
     pub state_root: [u8; 32],
     pub transactions_count: u32,
     pub aggregate_proof_hash: [u8; 32],
+    pub coinbase_commitment: [u8; 32],
     pub target_bits: u32,
     pub nonce: u64,
 }
@@ -26,6 +27,7 @@ impl BlockHeader {
         hasher.update(&self.state_root);
         hasher.update(&self.transactions_count.to_le_bytes());
         hasher.update(&self.aggregate_proof_hash);
+        hasher.update(&self.coinbase_commitment);
         hasher.update(&self.target_bits.to_le_bytes());
         hasher.update(&self.nonce.to_le_bytes());
         *hasher.finalize().as_bytes()

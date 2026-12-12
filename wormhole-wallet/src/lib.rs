@@ -1,6 +1,7 @@
 //! Wormhole Post-Quantum Shielded CLI Wallet Core
 
 pub mod account;
+pub mod innocence;
 pub mod multi_transfer;
 pub mod receipt;
 pub mod sync;
@@ -8,6 +9,10 @@ pub mod transfer;
 pub mod vault;
 
 pub use account::{IncomingViewingKey, OutgoingViewingKey, WalletAccount, WatchOnlyAccount};
+pub use innocence::{
+    export_artifact_to_json, generate_innocence_proof, import_artifact_from_json,
+    verify_innocence_proof, INNOCENCE_PROOF_MAGIC,
+};
 pub use multi_transfer::{build_tiered_transfer, select_coins};
 pub use receipt::PaymentReceipt;
 pub use sync::{TrackedNote, WalletState};
@@ -59,6 +64,7 @@ mod tests {
                 state_root: [0u8; 32],
                 transactions_count: 1,
                 aggregate_proof_hash: [0x01; 32],
+                coinbase_commitment: [0u8; 32],
                 target_bits: 0x1f07ffff,
                 nonce: 0,
             },
@@ -104,6 +110,7 @@ mod tests {
                 state_root: [0u8; 32],
                 transactions_count: 1,
                 aggregate_proof_hash: [0x02; 32],
+                coinbase_commitment: [0u8; 32],
                 target_bits: 0x1f07ffff,
                 nonce: 0,
             },

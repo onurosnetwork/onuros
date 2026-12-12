@@ -3,9 +3,9 @@
 use wormhole_node::{Block, BlockHeader};
 use wormhole_protocol::{WormholePublicInputs, WORMHOLE_PUBLIC_INPUT_BYTES};
 
-pub const HEADER_SERIALIZED_BYTES: usize = 32 + 8 + 8 + 32 + 4 + 32 + 4 + 8; // Exactly 128 bytes
+pub const HEADER_SERIALIZED_BYTES: usize = 32 + 8 + 8 + 32 + 4 + 32 + 32 + 4 + 8; // Exactly 160 bytes
 
-/// Encodes a BlockHeader into 128 canonical bytes.
+/// Encodes a BlockHeader into 160 canonical bytes.
 pub fn encode_header(header: &BlockHeader) -> [u8; HEADER_SERIALIZED_BYTES] {
     let mut buf = [0u8; HEADER_SERIALIZED_BYTES];
     buf[0..32].copy_from_slice(&header.previous_hash);
@@ -14,8 +14,9 @@ pub fn encode_header(header: &BlockHeader) -> [u8; HEADER_SERIALIZED_BYTES] {
     buf[48..80].copy_from_slice(&header.state_root);
     buf[80..84].copy_from_slice(&header.transactions_count.to_le_bytes());
     buf[84..116].copy_from_slice(&header.aggregate_proof_hash);
-    buf[116..120].copy_from_slice(&header.target_bits.to_le_bytes());
-    buf[120..128].copy_from_slice(&header.nonce.to_le_bytes());
+    buf[116..148].copy_from_slice(&header.coinbase_commitment);
+    buf[148..152].copy_from_slice(&header.target_bits.to_le_bytes());
+    buf[152..160].copy_from_slice(&header.nonce.to_le_bytes());
     buf
 }
 
@@ -28,6 +29,7 @@ pub fn decode_header(buf: &[u8]) -> Result<BlockHeader, &'static str> {
     let mut previous_hash = [0u8; 32];
     let mut state_root = [0u8; 32];
     let mut aggregate_proof_hash = [0u8; 32];
+    let mut coinbase_commitment = [0u8; 32];
     let mut h_bytes = [0u8; 8];
     let mut t_bytes = [0u8; 8];
     let mut c_bytes = [0u8; 4];
@@ -40,8 +42,9 @@ pub fn decode_header(buf: &[u8]) -> Result<BlockHeader, &'static str> {
     state_root.copy_from_slice(&buf[48..80]);
     c_bytes.copy_from_slice(&buf[80..84]);
     aggregate_proof_hash.copy_from_slice(&buf[84..116]);
-    tb_bytes.copy_from_slice(&buf[116..120]);
-    n_bytes.copy_from_slice(&buf[120..128]);
+    coinbase_commitment.copy_from_slice(&buf[116..148]);
+    tb_bytes.copy_from_slice(&buf[148..152]);
+    n_bytes.copy_from_slice(&buf[152..160]);
 
     Ok(BlockHeader {
         previous_hash,
@@ -50,6 +53,7 @@ pub fn decode_header(buf: &[u8]) -> Result<BlockHeader, &'static str> {
         state_root,
         transactions_count: u32::from_le_bytes(c_bytes),
         aggregate_proof_hash,
+        coinbase_commitment,
         target_bits: u32::from_le_bytes(tb_bytes),
         nonce: u64::from_le_bytes(n_bytes),
     })
@@ -137,6 +141,7 @@ mod tests {
             state_root: [0x22; 32],
             transactions_count: 1,
             aggregate_proof_hash: [0x33; 32],
+            coinbase_commitment: [0x44; 32],
             target_bits: 0x1f07ffff,
             nonce: 12345678,
         };

@@ -68,6 +68,7 @@ mod tests {
             state_root: [0; 32],
             transactions_count: 0,
             aggregate_proof_hash: [0; 32],
+            coinbase_commitment: [0u8; 32],
             target_bits: 0x207fffff,
             nonce: 0,
         };
@@ -79,6 +80,7 @@ mod tests {
             state_root: [0; 32],
             transactions_count: 0,
             aggregate_proof_hash: [0; 32],
+            coinbase_commitment: [0u8; 32],
             target_bits: 0x1e07ffff, // Harder target (smaller target value)
             nonce: 0,
         };

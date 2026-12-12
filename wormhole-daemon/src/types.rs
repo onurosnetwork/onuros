@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 use wormhole_node::Block;
-use wormhole_protocol::WormholePublicInputs;
+use wormhole_protocol::{AuditorScope, InnocenceArtifact, WormholePublicInputs};
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct TxSubmitRequest {
@@ -71,6 +71,9 @@ pub struct BlockResponse {
     pub state_root: String,
     pub transactions_count: u32,
     pub aggregate_proof_hash: String,
+    pub coinbase_commitment: String,
+    pub target_bits: u32,
+    pub nonce: u64,
     pub total_size_bytes: usize,
     pub public_inputs: Vec<WormholePublicInputsDto>,
 }
@@ -105,6 +108,9 @@ impl From<&Block> for BlockResponse {
             state_root: hex::encode(b.header.state_root),
             transactions_count: b.header.transactions_count,
             aggregate_proof_hash: hex::encode(b.header.aggregate_proof_hash),
+            coinbase_commitment: hex::encode(b.header.coinbase_commitment),
+            target_bits: b.header.target_bits,
+            nonce: b.header.nonce,
             total_size_bytes: b.size_bytes(),
             public_inputs: b.public_inputs.iter().map(WormholePublicInputsDto::from).collect(),
         }
@@ -123,6 +129,19 @@ pub struct ScannedNoteDto {
     pub commitment_hex: String,
     pub tx_hash: String,
     pub timestamp: u64,
+    #[serde(default)]
+    pub blinding_hex: String,
+    #[serde(default)]
+    pub spending_secret_hex: String,
+    #[serde(default)]
+    pub leaf_index: u64,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct MerkleProofResponse {
+    pub leaf_index: u64,
+    pub anchor: String,
+    pub siblings: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -142,4 +161,45 @@ pub enum WsNotification {
     TxAccepted { tx_hash: String, fee: u64 },
     #[serde(rename = "chain_reorg")]
     ChainReorg { old_height: u64, new_height: u64 },
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct ComplianceVerifyRequest {
+    pub artifact: InnocenceArtifact,
+    pub auditor_scope: AuditorScope,
+    pub approved_association_root_hex: String,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct ComplianceVerifyResponse {
+    pub status: String,
+    pub is_valid: bool,
+    pub chain_anchor_valid: bool,
+    pub association_set_valid: bool,
+    pub scope_binding_valid: bool,
+    pub verified_at: u64,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct MiningWorkResponse {
+    pub job_id: String,
+    pub height: u64,
+    pub target_bits: u32,
+    pub header_blob_hex: String, // 160 bytes hex
+    pub expected_reward: u64,
+    pub coinbase_blinding_hex: String,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct MiningSubmitRequest {
+    pub job_id: String,
+    pub nonce: u64,
+    pub miner_address: String,
+    pub coinbase_blinding_hex: String,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct MiningSubmitResponse {
+    pub status: String,
+    pub block_hash: String,
 }

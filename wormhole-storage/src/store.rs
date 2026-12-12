@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 use thiserror::Error;
-use wormhole_node::Block;
+use wormhole_node::{Block, BlockHeader};
 use wormhole_protocol::MerkleProof;
 
 #[derive(Error, Debug)]
@@ -91,6 +91,7 @@ impl WormholeStore {
             let mut hash_tab = write_tx.open_table(BLOCK_HASH_INDEX)?;
             let mut nullifiers_tab = write_tx.open_table(NULLIFIERS_TABLE)?;
             let mut leaves_tab = write_tx.open_table(NOTE_LEAVES_TABLE)?;
+            let mut coinbase_tab = write_tx.open_table(COINBASE_TABLE)?;
             let mut nodes_tab = write_tx.open_table(MERKLE_NODES_TABLE)?;
             let mut undo_tab = write_tx.open_table(UNDO_TABLE)?;
             let mut meta_tab = write_tx.open_table(METADATA_TABLE)?;
@@ -158,6 +159,19 @@ impl WormholeStore {
                     &mut node_deltas_map,
                     note_count,
                     pi.output_commitment,
+                )?;
+                note_count += 1;
+            }
+
+            // Append coinbase note commitment if non-zero
+            if block.header.coinbase_commitment != [0u8; 32] {
+                coinbase_tab.insert(&block.header.coinbase_commitment, block.header.height)?;
+                new_root = self.state_tree.append_with_deltas(
+                    &mut leaves_tab,
+                    &mut nodes_tab,
+                    &mut node_deltas_map,
+                    note_count,
+                    block.header.coinbase_commitment,
                 )?;
                 note_count += 1;
             }
@@ -293,12 +307,56 @@ impl WormholeStore {
         Ok(result)
     }
 
+    /// Fetches the last `count` block headers in ascending order for DAA difficulty computation.
+    pub fn get_recent_headers(&self, count: usize) -> Result<Vec<BlockHeader>, StorageError> {
+        let tip = self.get_chain_tip()?;
+        let (current_height, _) = match tip {
+            Some(t) => t,
+            None => return Ok(Vec::new()),
+        };
+
+        if current_height == 0 {
+            return Ok(Vec::new());
+        }
+
+        let start_height = current_height.saturating_sub(count as u64 - 1).max(1);
+        let mut headers = Vec::with_capacity(count);
+
+        for h in start_height..=current_height {
+            if let Some(block) = self.get_block_by_height(h)? {
+                headers.push(block.header);
+            }
+        }
+
+        Ok(headers)
+    }
+
     /// Checks in O(1) time whether a 32-byte nullifier has already been spent.
     pub fn is_nullifier_spent(&self, nullifier: &[u8; 32]) -> Result<bool, StorageError> {
         let read_tx = self.db.begin_read()?;
         let nullifiers_tab = read_tx.open_table(NULLIFIERS_TABLE)?;
         let is_spent = nullifiers_tab.get(nullifier)?.is_some();
         Ok(is_spent)
+    }
+
+    /// Checks whether an input note commitment originated from a block coinbase reward
+    /// and has not yet matured (enforces the 60-block coinbase maturity consensus window).
+    pub fn is_coinbase_immature(
+        &self,
+        commitment: &[u8; 32],
+        current_height: u64,
+        maturity_window: u64,
+    ) -> Result<Option<u64>, StorageError> {
+        let read_tx = self.db.begin_read()?;
+        let coinbase_tab = read_tx.open_table(COINBASE_TABLE)?;
+        if let Some(entry) = coinbase_tab.get(commitment)? {
+            let mined_height = entry.value();
+            let mature_at = mined_height + maturity_window;
+            if current_height < mature_at {
+                return Ok(Some(mature_at));
+            }
+        }
+        Ok(None)
     }
 
     /// Fetches the latest chain tip: `(height, block_hash)`.
@@ -363,6 +421,19 @@ impl WormholeStore {
         let proof = self.state_tree.prove(&nodes_tab, leaf_index)?;
         Ok(proof)
     }
+
+    /// Looks up the Merkle leaf index of an existing note commitment.
+    pub fn get_leaf_index_by_commitment(&self, commitment: &[u8; 32]) -> Result<Option<u64>, StorageError> {
+        let read_tx = self.db.begin_read()?;
+        let leaves_tab = read_tx.open_table(NOTE_LEAVES_TABLE)?;
+        for entry in leaves_tab.iter()? {
+            let (idx, cm) = entry?;
+            if cm.value() == commitment {
+                return Ok(Some(idx.value()));
+            }
+        }
+        Ok(None)
+    }
 }
 
 #[cfg(test)]
@@ -405,6 +476,7 @@ mod tests {
             state_root: [0u8; 32],
             transactions_count: 2,
             aggregate_proof_hash: [0x99; 32],
+            coinbase_commitment: [0u8; 32],
             target_bits: 0x1f07ffff,
             nonce: 0,
         };
@@ -455,6 +527,7 @@ mod tests {
             state_root: [0u8; 32],
             transactions_count: 1,
             aggregate_proof_hash: [0x88; 32],
+            coinbase_commitment: [0u8; 32],
             target_bits: 0x1f07ffff,
             nonce: 0,
         };

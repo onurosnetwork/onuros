@@ -6,7 +6,7 @@ members = [
     "wormhole-storage",
     "wormhole-node",
     "wormhole-wallet",
-    "wormhole-daemon",
+    "wormhole-daemon", "wormhole-miner",
 ]
 exclude = [
     "wormhole-gui",

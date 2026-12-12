@@ -6,6 +6,9 @@ use wormhole_protocol::{Note, WormholePublicInputs};
 /// Default minimum difficulty target (devnet/test target)
 pub const INITIAL_TARGET_BITS: u32 = 0x1f07ffff;
 
+/// Number of blocks required before newly mined coinbase rewards can be spent (5 minutes @ 5s blocks)
+pub const COINBASE_MATURITY_BLOCKS: u64 = 60;
+
 /// Converts compact target bits into a 256-bit target threshold: `[u8; 32]`.
 pub fn bits_to_target(bits: u32) -> [u8; 32] {
     let mut target = [0u8; 32];
@@ -93,6 +96,7 @@ impl BlockTemplate {
             state_root: self.state_root,
             transactions_count: self.public_inputs.len() as u32,
             aggregate_proof_hash: self.aggregate_proof_hash,
+            coinbase_commitment: self.shielded_coinbase_note.commitment(),
             target_bits: self.target_bits,
             nonce: start_nonce,
         };

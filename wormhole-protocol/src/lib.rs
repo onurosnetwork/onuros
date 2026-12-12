@@ -8,6 +8,7 @@ extern crate alloc;
 
 pub mod checkpoint;
 pub mod fuzzy_sync;
+pub mod innocence;
 pub mod merkle;
 pub mod note;
 pub mod public_inputs;
@@ -16,6 +17,7 @@ pub mod transaction;
 
 pub use checkpoint::CheckpointProof;
 pub use fuzzy_sync::{address_to_bucket, FuzzyNoteCandidate, FuzzySyncQuery};
+pub use innocence::{AuditorScope, InnocenceArtifact, InnocenceStatement, InnocenceWitness};
 pub use merkle::{hash_nodes, IncrementalMerkleTree, MerkleProof, MERKLE_DEPTH};
 pub use note::Note;
 pub use public_inputs::{WormholePublicInputs, WORMHOLE_PUBLIC_INPUT_BYTES};
@@ -23,4 +25,4 @@ pub use tiered_tx::{
     derive_dummy_commitment, derive_dummy_nullifier, InputSlotWitness, OutputSlotWitness,
     TieredPublicInputs, TieredTransaction, TransactionTier, TIERED_TX_MAGIC,
 };
-pub use transaction::WormholeTransaction;
+pub use transaction::{WormholeTransaction, FAUCET_TREASURY_SEED, FLAG_FAUCET_MINT};

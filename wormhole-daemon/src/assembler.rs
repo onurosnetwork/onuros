@@ -66,8 +66,14 @@ impl BlockAssemblerService {
 
         let public_inputs: Vec<_> = valid_txs.iter().map(|tx| tx.public_inputs).collect();
 
-        // 3. Assemble block header
+        // 3. Assemble block header with DAA target bits
         let current_state_root = self.store.get_state_root().map_err(|e| e.to_string())?;
+        let recent_headers = self
+            .store
+            .get_recent_headers(wormhole_node::DAA_WINDOW + 2)
+            .unwrap_or_default();
+        let target_bits = wormhole_node::calculate_next_target_bits(&recent_headers);
+
         let header = BlockHeader {
             previous_hash,
             height: next_height,
@@ -75,7 +81,8 @@ impl BlockAssemblerService {
             state_root: current_state_root,
             transactions_count: public_inputs.len() as u32,
             aggregate_proof_hash,
-            target_bits: wormhole_node::INITIAL_TARGET_BITS,
+            coinbase_commitment: [0u8; 32],
+            target_bits,
             nonce: 0,
         };
 
@@ -95,5 +102,64 @@ impl BlockAssemblerService {
         let _ = self.ws_sender.send(WsNotification::NewBlock(block_dto));
 
         Ok(Some(block))
+    }
+
+    /// Pulls transactions from mempool and generates a PoW BlockTemplate for miners.
+    pub fn produce_template(&self, max_txs: usize) -> Result<Option<wormhole_node::BlockTemplate>, String> {
+        let txs = self.mempool.drain_batch(max_txs);
+        let mut valid_txs = Vec::with_capacity(txs.len());
+
+        for tx in txs {
+            let nullifier = tx.public_inputs.nullifier;
+            match self.store.is_nullifier_spent(&nullifier) {
+                Ok(true) => continue,
+                Ok(false) => {
+                    valid_txs.push(tx);
+                }
+                Err(e) => return Err(format!("Storage query failed: {e}")),
+            }
+        }
+
+        let tip = self.store.get_chain_tip().map_err(|e| e.to_string())?;
+        let (current_height, previous_hash) = tip.unwrap_or((0, [0u8; 32]));
+        let next_height = current_height + 1;
+
+        let timestamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
+
+        let aggregate_proof = CircuitProver::assemble_aggregate_stark_proof(next_height, &valid_txs)
+            .map_err(|e| format!("Circuit proof generation error: {e}"))?;
+
+        let mut proof_hasher = blake3::Hasher::new();
+        proof_hasher.update(&aggregate_proof);
+        let aggregate_proof_hash = *proof_hasher.finalize().as_bytes();
+
+        let public_inputs: Vec<_> = valid_txs.iter().map(|tx| tx.public_inputs).collect();
+        let current_state_root = self.store.get_state_root().map_err(|e| e.to_string())?;
+
+        let recent_headers = self
+            .store
+            .get_recent_headers(wormhole_node::DAA_WINDOW + 2)
+            .unwrap_or_default();
+        let target_bits = wormhole_node::calculate_next_target_bits(&recent_headers);
+
+        Ok(Some(wormhole_node::BlockTemplate {
+            height: next_height,
+            previous_hash,
+            timestamp,
+            target_bits,
+            state_root: current_state_root,
+            public_inputs,
+            aggregate_proof,
+            aggregate_proof_hash,
+            coinbase_reward: 50 * wormhole_node::COIN, // 50 ONRS
+            shielded_coinbase_note: wormhole_protocol::Note::new(
+                mayo_core::MayoAddress([0; 32]), // Dummy owner
+                50 * wormhole_node::COIN,
+                [0; 32], // Dummy blinding
+            ),
+        }))
     }
 }

@@ -183,6 +183,7 @@ mod tests {
                 state_root: [0; 32],
                 transactions_count: 2,
                 aggregate_proof_hash: [0; 32],
+                coinbase_commitment: [0; 32],
                 target_bits: 0x1f07ffff,
                 nonce: 0,
             },

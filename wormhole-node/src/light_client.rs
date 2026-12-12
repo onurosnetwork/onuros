@@ -100,6 +100,7 @@ mod tests {
             state_root: [0x66; 32],
             transactions_count: 5,
             aggregate_proof_hash: [0x11; 32],
+            coinbase_commitment: [0u8; 32],
             target_bits: 0x207fffff, // Fast PoW
             nonce: 0,
         };

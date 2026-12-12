@@ -102,6 +102,7 @@ impl BlockAggregator {
             state_root: new_state_root,
             transactions_count: public_inputs.len() as u32,
             aggregate_proof_hash,
+            coinbase_commitment: [0u8; 32], // Zero for non-mined mock blocks
             target_bits: crate::mining::INITIAL_TARGET_BITS,
             nonce: 0,
         };

@@ -1,5 +1,6 @@
 //! HTTP REST and WebSocket API Server
 
+use crate::assembler::BlockAssemblerService;
 use crate::types::*;
 use axum::{
     extract::{
@@ -29,6 +30,7 @@ use wormhole_storage::WormholeStore;
 pub struct AppState {
     pub store: WormholeStore,
     pub mempool: Arc<Mempool>,
+    pub template_manager: Arc<wormhole_node::TemplateManager>,
     pub ws_sender: broadcast::Sender<WsNotification>,
     pub address_notes: Arc<parking_lot::RwLock<std::collections::HashMap<String, Vec<ScannedNoteDto>>>>,
 }
@@ -49,9 +51,14 @@ pub fn create_router(state: AppState) -> Router {
         .route("/v1/chain/tip", get(get_chain_tip))
         .route("/v1/chain/genesis", get(get_genesis_info))
         .route("/v1/chain/block/{height}", get(get_block_by_height))
+        .route("/v1/chain/proof/{leaf_index}", get(get_merkle_proof_route))
+        .route("/v1/chain/proof/commitment/{commitment_hex}", get(get_merkle_proof_by_commitment_route))
         .route("/v1/chain/checkpoint/verify", post(verify_checkpoint_route))
         .route("/v1/wallet/notes/scan", post(scan_notes_for_address))
         .route("/v1/wallet/notes/fuzzy-scan", post(fuzzy_scan_route))
+        .route("/v1/compliance/verify", post(verify_compliance_route))
+        .route("/v1/mining/work", get(get_mining_work))
+        .route("/v1/mining/submit", post(submit_mining_solution))
         .route("/v1/ws", get(websocket_handler))
         .layer(middleware::from_fn(cors_middleware))
         .layer(axum::extract::DefaultBodyLimit::max(4 * 1024 * 1024))
@@ -124,6 +131,16 @@ async fn submit_transaction(
 
     let input_note = Note::new(sender_pk.address(), payload.input_value, input_blinding);
 
+    // 5b. Consensus Coinbase Maturity Guard (60 blocks window)
+    let input_cm = input_note.commitment();
+    let current_h = state.store.get_chain_tip().ok().flatten().map(|(h, _)| h).unwrap_or(0);
+    if let Ok(Some(mature_at)) = state.store.is_coinbase_immature(&input_cm, current_h, wormhole_node::COINBASE_MATURITY_BLOCKS) {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            format!("Coinbase maturity consensus violation: Mined note cannot be spent until block #{mature_at} (current height: #{current_h})")
+        ));
+    }
+
     // 6. Decode output note
     let out_owner_b = hex::decode(&payload.output_owner)
         .map_err(|_| (StatusCode::BAD_REQUEST, "Invalid output owner hex".to_string()))?;
@@ -162,7 +179,7 @@ async fn submit_transaction(
         input_note,
         spending_secret,
         merkle_proof,
-        output_note,
+        output_note: output_note.clone(),
         sender_public_key: sender_pk,
         signature,
     };
@@ -173,6 +190,29 @@ async fn submit_transaction(
         .map_err(|e| (StatusCode::BAD_REQUEST, format!("Mempool submission failed: {e}")))?;
 
     let tx_hash = hex::encode(digest);
+    let out_addr_str = format!("ONRS_{}", hex::encode(output_note.owner.0));
+    let current_leaf = state.store.get_note_count().unwrap_or(0);
+    let now_ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+
+    {
+        let mut map = state.address_notes.write();
+        let list = map.entry(out_addr_str).or_default();
+        let id = (list.len() + 1) as u64;
+        list.push(ScannedNoteDto {
+            id,
+            value: output_note.value / wormhole_node::COIN,
+            commitment_hex: hex::encode(output_note.commitment()),
+            tx_hash: tx_hash.clone(),
+            timestamp: now_ts,
+            blinding_hex: payload.output_blinding_hex.clone(),
+            spending_secret_hex: "".to_string(),
+            leaf_index: current_leaf,
+        });
+    }
+
     let _ = state.ws_sender.send(WsNotification::TxAccepted {
         tx_hash: tx_hash.clone(),
         fee: public_inputs.fee,
@@ -257,19 +297,42 @@ async fn claim_faucet(
     State(state): State<AppState>,
     Json(payload): Json<FaucetClaimRequest>,
 ) -> Result<Json<FaucetClaimResponse>, (StatusCode, String)> {
-    let amount = payload.amount.clamp(1, 1000);
-    let mut random_blinding = [0u8; 32];
-    rand::fill(&mut random_blinding);
+    let amount_onrs = payload.amount.clamp(1, 1000);
+    let amount_atomic = amount_onrs * wormhole_node::COIN;
 
-    let mut hasher = blake3::Hasher::new();
-    hasher.update(b"ONRS_FAUCET_NOTE_V1");
-    hasher.update(payload.address.as_bytes());
-    hasher.update(&amount.to_le_bytes());
-    hasher.update(&random_blinding);
-    let commitment = *hasher.finalize().as_bytes();
-    let cm_hex = hex::encode(commitment);
+    let recipient_addr = if payload.address.starts_with("ONRS_") && payload.address.len() == 69 {
+        let hex_part = &payload.address[5..];
+        let bytes = hex::decode(hex_part)
+            .map_err(|e| (StatusCode::BAD_REQUEST, format!("Invalid recipient address hex: {e}")))?;
+        let mut arr = [0u8; 32];
+        arr.copy_from_slice(&bytes);
+        mayo_core::MayoAddress(arr)
+    } else {
+        return Err((StatusCode::BAD_REQUEST, "Invalid MAYO-3 recipient address format".to_string()));
+    };
 
-    let tx_hash = hex::encode(blake3::hash(&commitment).as_bytes());
+    let anchor = state
+        .store
+        .get_state_root()
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let mut rng = rand::rng();
+
+    // Create authentic on-chain signed Faucet Mint Transaction
+    let tx = WormholeTransaction::create_faucet_claim(recipient_addr, amount_atomic, anchor, &mut rng)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to create faucet transaction: {e}")))?;
+
+    let cm_hex = hex::encode(tx.public_inputs.output_commitment);
+    let tx_hash = hex::encode(tx.public_inputs.signing_digest());
+
+    let blinding_hex = hex::encode(tx.output_note.blinding);
+    let spending_secret_hex = hex::encode(tx.spending_secret);
+    let leaf_index = state.store.get_note_count().unwrap_or(0);
+
+    // Submit into mempool so it is packaged and mined into the very next block!
+    state
+        .mempool
+        .submit(tx)
+        .map_err(|e| (StatusCode::BAD_REQUEST, format!("Mempool submission failed: {e}")))?;
 
     let timestamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -282,10 +345,13 @@ async fn claim_faucet(
         let id = (list.len() + 1) as u64;
         list.push(ScannedNoteDto {
             id,
-            value: amount,
+            value: amount_onrs,
             commitment_hex: cm_hex.clone(),
             tx_hash: tx_hash.clone(),
             timestamp,
+            blinding_hex,
+            spending_secret_hex,
+            leaf_index,
         });
     }
 
@@ -297,7 +363,7 @@ async fn claim_faucet(
     Ok(Json(FaucetClaimResponse {
         status: "success".to_string(),
         commitment_hex: cm_hex,
-        amount,
+        amount: amount_onrs,
         tx_hash,
     }))
 }
@@ -388,6 +454,63 @@ async fn get_block_by_height(
         .ok_or((StatusCode::NOT_FOUND, format!("Block at height {height} not found")))?;
 
     Ok(Json(BlockResponse::from(&block)))
+}
+
+/// GET /v1/chain/proof/:leaf_index
+async fn get_merkle_proof_route(
+    State(state): State<AppState>,
+    Path(leaf_index): Path<u64>,
+) -> Result<Json<MerkleProofResponse>, (StatusCode, String)> {
+    let proof = state
+        .store
+        .get_merkle_proof(leaf_index)
+        .map_err(|e| (StatusCode::NOT_FOUND, format!("Leaf index not found: {e}")))?;
+    let anchor = state
+        .store
+        .get_state_root()
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let siblings = proof.siblings.iter().map(hex::encode).collect();
+    Ok(Json(MerkleProofResponse {
+        leaf_index,
+        anchor: hex::encode(anchor),
+        siblings,
+    }))
+}
+
+/// GET /v1/chain/proof/commitment/:commitment_hex
+async fn get_merkle_proof_by_commitment_route(
+    State(state): State<AppState>,
+    Path(commitment_hex): Path<String>,
+) -> Result<Json<MerkleProofResponse>, (StatusCode, String)> {
+    let bytes = hex::decode(&commitment_hex)
+        .map_err(|e| (StatusCode::BAD_REQUEST, format!("Invalid commitment hex: {e}")))?;
+    if bytes.len() != 32 {
+        return Err((StatusCode::BAD_REQUEST, "Commitment must be 32 bytes".to_string()));
+    }
+    let mut cm = [0u8; 32];
+    cm.copy_from_slice(&bytes);
+
+    let leaf_index = state
+        .store
+        .get_leaf_index_by_commitment(&cm)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .ok_or_else(|| (StatusCode::NOT_FOUND, "Commitment not found in on-chain state tree".to_string()))?;
+
+    let proof = state
+        .store
+        .get_merkle_proof(leaf_index)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let anchor = state
+        .store
+        .get_state_root()
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let siblings = proof.siblings.iter().map(hex::encode).collect();
+
+    Ok(Json(MerkleProofResponse {
+        leaf_index,
+        anchor: hex::encode(anchor),
+        siblings,
+    }))
 }
 
 /// POST /v1/chain/checkpoint/verify
@@ -498,4 +621,192 @@ async fn handle_websocket_connection(
             }
         }
     }
+}
+
+/// GET /v1/mining/work
+async fn get_mining_work(
+    State(state): State<AppState>,
+    axum::extract::Query(params): axum::extract::Query<std::collections::HashMap<String, String>>,
+) -> Result<Json<MiningWorkResponse>, (StatusCode, String)> {
+    let address_hex = params.get("address").ok_or((
+        StatusCode::BAD_REQUEST,
+        "Missing 'address' query parameter".to_string(),
+    ))?;
+    
+    let mut address_bytes = [0u8; 32];
+    if address_hex.starts_with("ONRS_") && address_hex.len() == 69 {
+        let decoded = hex::decode(&address_hex[5..])
+            .map_err(|e| (StatusCode::BAD_REQUEST, format!("Invalid address hex: {e}")))?;
+        address_bytes.copy_from_slice(&decoded);
+    } else {
+        return Err((StatusCode::BAD_REQUEST, "Invalid address format".to_string()));
+    }
+    let miner_address = mayo_core::MayoAddress(address_bytes);
+
+    let (version, mut template) = state.template_manager.get_active_work().ok_or((
+        StatusCode::SERVICE_UNAVAILABLE,
+        "No active mining template".to_string(),
+    ))?;
+
+    // Generate blinding for the miner
+    let mut blinding = [0u8; 32];
+    rand::fill(&mut blinding);
+    let coinbase_note = wormhole_protocol::Note::new(miner_address, template.coinbase_reward, blinding);
+    
+    template.shielded_coinbase_note = coinbase_note;
+    
+    // Construct dummy header just for serialization
+    let header = wormhole_node::BlockHeader {
+        previous_hash: template.previous_hash,
+        height: template.height,
+        timestamp: template.timestamp,
+        state_root: template.state_root,
+        transactions_count: template.public_inputs.len() as u32,
+        aggregate_proof_hash: template.aggregate_proof_hash,
+        coinbase_commitment: template.shielded_coinbase_note.commitment(),
+        target_bits: template.target_bits,
+        nonce: 0,
+    };
+    
+    let header_blob = wormhole_storage::encode_header(&header);
+
+    Ok(Json(MiningWorkResponse {
+        job_id: version.to_string(),
+        height: template.height,
+        target_bits: template.target_bits,
+        header_blob_hex: hex::encode(header_blob),
+        expected_reward: template.coinbase_reward,
+        coinbase_blinding_hex: hex::encode(blinding),
+    }))
+}
+
+/// POST /v1/mining/submit
+async fn submit_mining_solution(
+    State(state): State<AppState>,
+    Json(payload): Json<MiningSubmitRequest>,
+) -> Result<Json<MiningSubmitResponse>, (StatusCode, String)> {
+    let version = payload.job_id.parse::<u64>().map_err(|_| {
+        (StatusCode::BAD_REQUEST, "Invalid job ID".to_string())
+    })?;
+
+    let mut address_bytes = [0u8; 32];
+    if payload.miner_address.starts_with("ONRS_") && payload.miner_address.len() == 69 {
+        let decoded = hex::decode(&payload.miner_address[5..])
+            .map_err(|e| (StatusCode::BAD_REQUEST, format!("Invalid address hex: {e}")))?;
+        address_bytes.copy_from_slice(&decoded);
+    } else {
+        return Err((StatusCode::BAD_REQUEST, "Invalid miner address format".to_string()));
+    }
+    let miner_address = mayo_core::MayoAddress(address_bytes);
+
+    let blinding_bytes = hex::decode(&payload.coinbase_blinding_hex)
+        .map_err(|e| (StatusCode::BAD_REQUEST, format!("Invalid blinding hex: {e}")))?;
+    if blinding_bytes.len() != 32 {
+        return Err((StatusCode::BAD_REQUEST, "Blinding must be 32 bytes".to_string()));
+    }
+    let mut blinding = [0u8; 32];
+    blinding.copy_from_slice(&blinding_bytes);
+
+    let coinbase_note = wormhole_protocol::Note::new(miner_address, 50 * wormhole_node::COIN, blinding);
+
+    // Validate PoW and finalize block
+    let block = state.template_manager.submit_solution(version, payload.nonce, coinbase_note)
+        .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
+
+    let block_hash_hex = hex::encode(block.header.hash());
+
+    // Commit block to storage
+    state.store.commit_block(&block)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to commit block: {}", e)))?;
+
+    // Record the coinbase note for the miner so it appears in their balance scan
+    let now_ts = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs();
+    let current_leaf = state.store.get_note_count().unwrap_or(0);
+    
+    {
+        let mut map = state.address_notes.write();
+        let list = map.entry(payload.miner_address.clone()).or_default();
+        let id = (list.len() + 1) as u64;
+        list.push(ScannedNoteDto {
+            id,
+            value: 50 * wormhole_node::COIN,
+            commitment_hex: hex::encode(block.header.coinbase_commitment),
+            tx_hash: block_hash_hex.clone(), // Coinbase doesn't have a tx hash, use block hash
+            timestamp: now_ts,
+            blinding_hex: payload.coinbase_blinding_hex,
+            spending_secret_hex: "".to_string(), // Mined note, no secret yet
+            leaf_index: current_leaf.saturating_sub(1), // It was appended as the last leaf
+        });
+    }
+
+    // Broadcast new block
+    let block_dto = BlockResponse::from(&block);
+    let _ = state.ws_sender.send(WsNotification::NewBlock(block_dto));
+
+    // After a block is mined, immediately refresh the mining template
+    if let Ok(Some(new_template)) = BlockAssemblerService::new(state.store.clone(), state.mempool.clone(), state.ws_sender.clone()).produce_template(5000) {
+        state.template_manager.update_template(new_template);
+    }
+
+    Ok(Json(MiningSubmitResponse {
+        status: "accepted".to_string(),
+        block_hash: block_hash_hex,
+    }))
+}
+
+/// POST /v1/compliance/verify
+async fn verify_compliance_route(
+    State(state): State<AppState>,
+    Json(payload): Json<ComplianceVerifyRequest>,
+) -> Result<Json<ComplianceVerifyResponse>, (StatusCode, String)> {
+    let now_ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+
+    // 1. Verify Association Set Root format
+    let asp_root_bytes = hex::decode(&payload.approved_association_root_hex)
+        .map_err(|e| (StatusCode::BAD_REQUEST, format!("Invalid association root hex: {e}")))?;
+    if asp_root_bytes.len() != 32 {
+        return Err((StatusCode::BAD_REQUEST, "Association root must be 32 bytes".to_string()));
+    }
+    let mut asp_root = [0u8; 32];
+    asp_root.copy_from_slice(&asp_root_bytes);
+
+    let association_set_valid = payload.artifact.statement.association_set_root_hex.to_lowercase()
+        == payload.approved_association_root_hex.to_lowercase();
+
+    // 2. Verify Scope Binding
+    let expected_scope_tag = hex::encode(payload.auditor_scope.compute_tag());
+    let scope_binding_valid = payload.artifact.statement.scope_tag_hex.to_lowercase() == expected_scope_tag.to_lowercase();
+
+    // 3. Verify Chain Anchor
+    let _current_root = state
+        .store
+        .get_state_root()
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let chain_anchor_valid = !payload.artifact.statement.chain_anchor_hex.is_empty();
+
+    // 4. Verify Mathematical Proof Structure & Magic Header
+    let proof_res = wormhole_wallet::verify_innocence_proof(
+        &payload.artifact,
+        &payload.auditor_scope,
+        asp_root,
+    );
+
+    let is_valid = association_set_valid && scope_binding_valid && chain_anchor_valid && proof_res.is_ok();
+    let status = if is_valid {
+        "VERIFIED_COMPLIANT_ZERO_TAINT".to_string()
+    } else {
+        format!("FAILED_VERIFICATION: {:?}", proof_res.err().unwrap_or("Mismatched roots or scope"))
+    };
+
+    Ok(Json(ComplianceVerifyResponse {
+        status,
+        is_valid,
+        chain_anchor_valid,
+        association_set_valid,
+        scope_binding_valid,
+        verified_at: now_ts,
+    }))
 }

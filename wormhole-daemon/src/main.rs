@@ -21,6 +21,7 @@ struct DaemonConfig {
     peers: Vec<String>,
     mine: bool,
     assemble_interval: u64,
+    max_block_txs: usize,
 }
 
 fn parse_cli_args(args: &[String]) -> DaemonConfig {
@@ -31,6 +32,7 @@ fn parse_cli_args(args: &[String]) -> DaemonConfig {
     let mut peers = Vec::new();
     let mut mine = false;
     let mut assemble_interval = 5u64;
+    let mut max_block_txs = 5000usize;
 
     let mut i = 1;
     while i < args.len() {
@@ -79,6 +81,12 @@ fn parse_cli_args(args: &[String]) -> DaemonConfig {
                     i += 1;
                 }
             }
+            "--max-block-txs" => {
+                if i + 1 < args.len() {
+                    max_block_txs = args[i + 1].parse().unwrap_or(max_block_txs);
+                    i += 1;
+                }
+            }
             arg if !arg.starts_with("--") => {
                 // Backward-compatible positional arguments: <RPC_PORT> <DB_PATH> <INTERVAL>
                 if i == 1 {
@@ -102,6 +110,7 @@ fn parse_cli_args(args: &[String]) -> DaemonConfig {
         peers,
         mine,
         assemble_interval,
+        max_block_txs,
     }
 }
 
@@ -118,11 +127,13 @@ async fn main() {
 
     let store = WormholeStore::open(Path::new(&cfg.db_path)).expect("Failed to open persistent storage");
     let mempool = Arc::new(Mempool::new());
+    let template_manager = Arc::new(wormhole_node::TemplateManager::new());
     let (ws_sender, _) = broadcast::channel::<WsNotification>(1024);
 
     let state = AppState {
         store: store.clone(),
         mempool: mempool.clone(),
+        template_manager: template_manager.clone(),
         ws_sender: ws_sender.clone(),
         address_notes: Arc::new(parking_lot::RwLock::new(std::collections::HashMap::new())),
     };
@@ -205,29 +216,31 @@ async fn main() {
         info!("Spawned outbound P2P worker for peer {}", peer);
     }
 
-    // Optional mining loop
+    // Background template generator for miners
     if cfg.mine {
         let assembler = Arc::new(BlockAssemblerService::new(store.clone(), mempool.clone(), ws_sender.clone()));
-        let network_for_mine = network.clone();
+        let tm_for_assembler = template_manager.clone();
         tokio::spawn(async move {
-            info!("Mining node active: assembling blocks every {}s", cfg.assemble_interval);
+            info!(
+                "Mining pool active: generating block templates every {}s (capacity: max {} txs/block)",
+                cfg.assemble_interval,
+                cfg.max_block_txs
+            );
+            // Generate initial template immediately
+            if let Ok(Some(template)) = assembler.produce_template(cfg.max_block_txs) {
+                tm_for_assembler.update_template(template);
+            }
+            
             let mut interval = tokio::time::interval(Duration::from_secs(cfg.assemble_interval));
             loop {
                 interval.tick().await;
-                match assembler.produce_block(1000) {
-                    Ok(Some(block)) => {
-                        info!(
-                            "Mined Block #{} with {} transactions ({} bytes)",
-                            block.header.height,
-                            block.header.transactions_count,
-                            block.size_bytes()
-                        );
-                        let bytes = encode_block(&block);
-                        network_for_mine.broadcast_block(bytes);
+                match assembler.produce_template(cfg.max_block_txs) {
+                    Ok(Some(template)) => {
+                        tm_for_assembler.update_template(template);
                     }
                     Ok(None) => {}
                     Err(e) => {
-                        error!("Mining assembler error: {}", e);
+                        error!("Mining template assembler error: {}", e);
                     }
                 }
             }

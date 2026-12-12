@@ -57,7 +57,7 @@ impl CircuitProver {
             }
 
             // Check intra-batch indexing
-            if tx.public_inputs.fee == 0 && i > 0 {
+            if tx.public_inputs.fee == 0 && i > 0 && (tx.public_inputs.flags & wormhole_protocol::FLAG_FAUCET_MINT) == 0 {
                 return Err("Zero-fee transactions only allowed for coinbase at index 0");
             }
         }

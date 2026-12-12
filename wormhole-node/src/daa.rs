@@ -3,8 +3,8 @@
 use crate::block::BlockHeader;
 use crate::mining::{bits_to_target, target_to_bits, INITIAL_TARGET_BITS};
 
-/// Desired target time between blocks in seconds (e.g. 10s for high throughput)
-pub const TARGET_BLOCK_INTERVAL_SECS: u64 = 10;
+/// Desired target time between blocks in seconds (5s for high-throughput consensus)
+pub const TARGET_BLOCK_INTERVAL_SECS: u64 = 5;
 
 /// Number of blocks in difficulty calculation window
 pub const DAA_WINDOW: usize = 10;
@@ -106,6 +106,7 @@ mod tests {
                 state_root: [0; 32],
                 transactions_count: 0,
                 aggregate_proof_hash: [0; 32],
+            coinbase_commitment: [0u8; 32],
                 target_bits: INITIAL_TARGET_BITS,
                 nonce: 0,
             });

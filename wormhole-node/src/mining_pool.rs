@@ -39,7 +39,7 @@ impl TemplateManager {
 
     /// Validates and commits a miner's PoW solution.
     /// Rejects stale solutions if a newer template or block has been published.
-    pub fn submit_solution(&self, version: u64, nonce: u64) -> Result<Block, &'static str> {
+    pub fn submit_solution(&self, version: u64, nonce: u64, miner_coinbase_note: wormhole_protocol::Note) -> Result<Block, &'static str> {
         let guard = self.active_template.read();
         let (active_ver, template) = match guard.as_ref() {
             Some(t) => t,
@@ -51,7 +51,11 @@ impl TemplateManager {
             return Err("Stale work rejected: A newer block template has superseded this job");
         }
 
-        // 2. Build candidate header with miner's nonce
+        if miner_coinbase_note.value != template.coinbase_reward {
+            return Err("Invalid coinbase note reward amount");
+        }
+
+        // 2. Build candidate header with miner's nonce and coinbase
         let header = BlockHeader {
             previous_hash: template.previous_hash,
             height: template.height,
@@ -59,6 +63,7 @@ impl TemplateManager {
             state_root: template.state_root,
             transactions_count: template.public_inputs.len() as u32,
             aggregate_proof_hash: template.aggregate_proof_hash,
+            coinbase_commitment: miner_coinbase_note.commitment(),
             target_bits: template.target_bits,
             nonce,
         };
@@ -108,7 +113,7 @@ mod tests {
 
         // Solve template 1
         let solved_block = active_t1.mine_solution(0, 10_000).expect("mine 1");
-        let submitted = mgr.submit_solution(ver1, solved_block.header.nonce);
+        let submitted = mgr.submit_solution(ver1, solved_block.header.nonce, note.clone());
         assert!(submitted.is_ok());
 
         // Update to template 2 (e.g. Block 1 arrived)
@@ -122,12 +127,12 @@ mod tests {
             aggregate_proof: vec![0xFF],
             aggregate_proof_hash: [4; 32],
             coinbase_reward: 50_000_000_000,
-            shielded_coinbase_note: note,
+            shielded_coinbase_note: note.clone(),
         };
         mgr.update_template(template2);
 
         // Submitting solution for stale version 1 must now be rejected
-        let stale_sub = mgr.submit_solution(ver1, solved_block.header.nonce);
+        let stale_sub = mgr.submit_solution(ver1, solved_block.header.nonce, note);
         assert!(stale_sub.is_err(), "Stale template submission MUST be rejected");
     }
 }

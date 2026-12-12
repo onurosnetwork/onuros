@@ -14,6 +14,9 @@ pub const NULLIFIERS_TABLE: TableDefinition<&[u8; 32], u64> = TableDefinition::n
 /// Table storing note commitments: `u64 -> &[u8; 32]` (leaf_index -> commitment)
 pub const NOTE_LEAVES_TABLE: TableDefinition<u64, &[u8; 32]> = TableDefinition::new("note_commitments");
 
+/// Table indexing coinbase commitments to their mined block height: `&[u8; 32] -> u64`
+pub const COINBASE_TABLE: TableDefinition<&[u8; 32], u64> = TableDefinition::new("coinbase_commitments");
+
 /// Table storing Merkle tree parent nodes: `u64 -> &[u8; 32]`
 /// Key is encoded as: `((level as u64) << 56) | index`
 pub const MERKLE_NODES_TABLE: TableDefinition<u64, &[u8; 32]> = TableDefinition::new("merkle_tree_nodes");

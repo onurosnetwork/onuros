@@ -85,6 +85,7 @@ fn test_difficulty_adjustment_and_mtp_time_guards() {
             state_root: [0; 32],
             transactions_count: 0,
             aggregate_proof_hash: [0; 32],
+            coinbase_commitment: [0u8; 32],
             target_bits: INITIAL_TARGET_BITS,
             nonce: i,
         });
@@ -101,6 +102,7 @@ fn test_difficulty_adjustment_and_mtp_time_guards() {
         state_root: [0; 32],
         transactions_count: 0,
         aggregate_proof_hash: [0; 32],
+            coinbase_commitment: [0u8; 32],
         target_bits: INITIAL_TARGET_BITS,
         nonce: 0,
     };
@@ -114,6 +116,7 @@ fn test_difficulty_adjustment_and_mtp_time_guards() {
         state_root: [0; 32],
         transactions_count: 0,
         aggregate_proof_hash: [0; 32],
+            coinbase_commitment: [0u8; 32],
         target_bits: INITIAL_TARGET_BITS,
         nonce: 0,
     };
@@ -127,6 +130,7 @@ fn test_difficulty_adjustment_and_mtp_time_guards() {
         state_root: [0; 32],
         transactions_count: 0,
         aggregate_proof_hash: [0; 32],
+            coinbase_commitment: [0u8; 32],
         target_bits: INITIAL_TARGET_BITS,
         nonce: 0,
     };
@@ -142,6 +146,7 @@ fn test_difficulty_adjustment_and_mtp_time_guards() {
             state_root: [0; 32],
             transactions_count: 0,
             aggregate_proof_hash: [0; 32],
+            coinbase_commitment: [0u8; 32],
             target_bits: INITIAL_TARGET_BITS,
             nonce: i,
         });
@@ -164,6 +169,7 @@ fn test_fork_choice_longest_chain_reorg() {
         state_root: [0; 32],
         transactions_count: 0,
         aggregate_proof_hash: [0; 32],
+            coinbase_commitment: [0u8; 32],
         target_bits: INITIAL_TARGET_BITS,
         nonce: 0,
     };
@@ -179,6 +185,7 @@ fn test_fork_choice_longest_chain_reorg() {
             state_root: [(i as u8); 32],
             transactions_count: 0,
             aggregate_proof_hash: [0; 32],
+            coinbase_commitment: [0u8; 32],
             target_bits: INITIAL_TARGET_BITS,
             nonce: i,
         });
@@ -193,6 +200,7 @@ fn test_fork_choice_longest_chain_reorg() {
             state_root: [(i as u8).wrapping_add(10); 32],
             transactions_count: 0,
             aggregate_proof_hash: [0; 32],
+            coinbase_commitment: [0u8; 32],
             target_bits: INITIAL_TARGET_BITS,
             nonce: i + 100,
         });
