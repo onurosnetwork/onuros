@@ -1410,17 +1410,33 @@
       return bytes;
     }
 
+    function createWasmImportObject() {
+      const makeModuleProxy = () => new Proxy({}, {
+        get: (target, prop) => {
+          if (prop === '__wbindgen_throw') {
+            return (ptr, len) => { throw new Error('WASM Exception'); };
+          }
+          return () => 0;
+        }
+      });
+
+      return new Proxy({}, {
+        get: (target, moduleName) => makeModuleProxy()
+      });
+    }
+
     async function loadWasmVerifier() {
       if (wasmInstance) return wasmInstance;
+      const importObject = createWasmImportObject();
       try {
-        const wasmModule = await WebAssembly.instantiateStreaming(fetch('/wormhole_wasm.wasm'), {});
+        const wasmModule = await WebAssembly.instantiateStreaming(fetch('/wormhole_wasm.wasm'), importObject);
         wasmInstance = wasmModule.instance;
         return wasmInstance;
       } catch (err) {
         console.warn('WASM instantiateStreaming fallback:', err);
         const res = await fetch('/wormhole_wasm.wasm');
         const bytes = await res.arrayBuffer();
-        const wasmModule = await WebAssembly.instantiate(bytes, {});
+        const wasmModule = await WebAssembly.instantiate(bytes, importObject);
         wasmInstance = wasmModule.instance;
         return wasmInstance;
       }

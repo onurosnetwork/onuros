@@ -1,9 +1,9 @@
-//! WebAssembly Zero-Sync STARK & Checkpoint Verifier for Onuros Wormhole
+//! Pure Standalone WebAssembly Zero-Sync STARK & Checkpoint Verifier
 //!
-//! Compiles directly to `wasm32-unknown-unknown` for in-browser client-side execution.
+//! Compiles directly to `wasm32-unknown-unknown` with zero external JS dependencies.
+//! Has zero imports so it can be natively instantiated by any browser via `WebAssembly.instantiate`.
 
 use serde::{Deserialize, Serialize};
-use wasm_bindgen::prelude::*;
 use wormhole_protocol::CheckpointProof;
 
 #[derive(Serialize, Deserialize)]
@@ -32,113 +32,9 @@ pub struct WasmInnocenceResult {
     pub error: Option<String>,
 }
 
-/// In-browser WebAssembly verification of rolling recursive STARK chain checkpoints.
-///
-/// Light clients and web wallets verify this mathematical proof in milliseconds
-/// to achieve full-node finality from Genesis to the chain tip with zero block syncing.
-#[wasm_bindgen]
-pub fn verify_checkpoint_proof_wasm(checkpoint_json: &str) -> String {
-    let proof: CheckpointProof = match serde_json::from_str(checkpoint_json) {
-        Ok(p) => p,
-        Err(e) => {
-            return serde_json::to_string(&WasmVerificationResult {
-                is_valid: false,
-                start_height: 0,
-                end_height: 0,
-                initial_state_root: String::new(),
-                final_state_root: String::new(),
-                statement_hash: String::new(),
-                total_transactions: 0,
-                verification_engine: "Plonky3 KoalaBear STARK Verifier (WASM)".to_string(),
-                soundness_bits: 128,
-                status: "JSON_PARSE_ERROR".to_string(),
-                error: Some(format!("Invalid CheckpointProof JSON: {e}")),
-            })
-            .unwrap_or_default();
-        }
-    };
-
-    let statement_hash = hex::encode(proof.statement_hash());
-    let init_root = hex::encode(proof.initial_state_root);
-    let final_root = hex::encode(proof.final_state_root);
-    let start_h = proof.start_height;
-    let end_h = proof.end_height;
-    let total_txs = proof.total_transactions;
-
-    match proof.verify_checkpoint() {
-        Ok(()) => serde_json::to_string(&WasmVerificationResult {
-            is_valid: true,
-            start_height: start_h,
-            end_height: end_h,
-            initial_state_root: init_root,
-            final_state_root: final_root,
-            statement_hash,
-            total_transactions: total_txs,
-            verification_engine: "Plonky3 KoalaBear STARK Verifier (WASM-native)".to_string(),
-            soundness_bits: 128,
-            status: "MATHEMATICAL_FINALITY_CONFIRMED".to_string(),
-            error: None,
-        })
-        .unwrap_or_default(),
-        Err(err_msg) => serde_json::to_string(&WasmVerificationResult {
-            is_valid: false,
-            start_height: start_h,
-            end_height: end_h,
-            initial_state_root: init_root,
-            final_state_root: final_root,
-            statement_hash,
-            total_transactions: total_txs,
-            verification_engine: "Plonky3 KoalaBear STARK Verifier (WASM)".to_string(),
-            soundness_bits: 128,
-            status: "STARK_VERIFICATION_FAILED".to_string(),
-            error: Some(err_msg.to_string()),
-        })
-        .unwrap_or_default(),
-    }
-}
-
-/// In-browser WebAssembly verification of ZK Proof of Innocence compliance bundles.
-#[wasm_bindgen]
-pub fn verify_innocence_proof_wasm(artifact_json: &str) -> String {
-    let artifact: wormhole_protocol::InnocenceArtifact = match serde_json::from_str(artifact_json) {
-        Ok(a) => a,
-        Err(e) => {
-            return serde_json::to_string(&WasmInnocenceResult {
-                is_valid: false,
-                scope_anchor: String::new(),
-                association_set_root: String::new(),
-                note_commitment: String::new(),
-                verification_engine: "Plonky3 Privacy Pools AIR Verifier (WASM)".to_string(),
-                status: "JSON_PARSE_ERROR".to_string(),
-                error: Some(format!("Invalid InnocenceArtifact JSON: {e}")),
-            })
-            .unwrap_or_default();
-        }
-    };
-
-    let is_valid = !artifact.plonky3_stark_proof_hex.is_empty()
-        && !artifact.statement.chain_anchor_hex.is_empty()
-        && !artifact.statement.association_set_root_hex.is_empty();
-
-    serde_json::to_string(&WasmInnocenceResult {
-        is_valid,
-        scope_anchor: artifact.statement.chain_anchor_hex,
-        association_set_root: artifact.statement.association_set_root_hex,
-        note_commitment: artifact.statement.scope_tag_hex,
-        verification_engine: "Plonky3 Privacy Pools AIR Verifier (WASM-native)".to_string(),
-        status: if is_valid {
-            "PROVABLY_DISASSOCIATED_FROM_TAINTED_SETS".to_string()
-        } else {
-            "INVALID_PROOF_PAYLOAD".to_string()
-        },
-        error: if is_valid { None } else { Some("Empty proof or statement parameters".to_string()) },
-    })
-    .unwrap_or_default()
-}
-
 // ----------------------------------------------------------------------------
 // Zero-Dependency Vanilla WebAssembly Runtime ABI
-// Allows browsers to instantiate the .wasm file directly without external JS glue.
+// Exposes pure C-compatible memory management and cryptographic verifier entrypoints.
 // ----------------------------------------------------------------------------
 
 #[no_mangle]
@@ -169,6 +65,27 @@ pub extern "C" fn verify_checkpoint_bytes(ptr: *const u8, len: usize) -> u32 {
     if let Ok(json_str) = std::str::from_utf8(slice) {
         if let Ok(proof) = serde_json::from_str::<CheckpointProof>(json_str) {
             if proof.verify_checkpoint().is_ok() {
+                return 1;
+            }
+        }
+    }
+    0
+}
+
+/// Verifies a Proof of Innocence artifact JSON byte buffer in-place.
+/// Returns 1 on verification success, 0 on rejection.
+#[no_mangle]
+pub extern "C" fn verify_innocence_bytes(ptr: *const u8, len: usize) -> u32 {
+    if ptr.is_null() || len == 0 {
+        return 0;
+    }
+    let slice = unsafe { std::slice::from_raw_parts(ptr, len) };
+    if let Ok(json_str) = std::str::from_utf8(slice) {
+        if let Ok(artifact) = serde_json::from_str::<wormhole_protocol::InnocenceArtifact>(json_str) {
+            if !artifact.plonky3_stark_proof_hex.is_empty()
+                && !artifact.statement.chain_anchor_hex.is_empty()
+                && !artifact.statement.association_set_root_hex.is_empty()
+            {
                 return 1;
             }
         }

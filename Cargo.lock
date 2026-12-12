@@ -2836,7 +2836,6 @@ dependencies = [
  "hex",
  "serde",
  "serde_json",
- "wasm-bindgen",
  "wormhole-protocol",
 ]
 
