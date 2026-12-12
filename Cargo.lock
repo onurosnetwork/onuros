@@ -650,9 +650,11 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5f75376cdd048a779756122d303fbc591883b726d51683b0d6f681990d188f3f"
 dependencies = [
  "cfg-if",
+ "js-sys",
  "libc",
  "r-efi 7.2.0",
  "rand_core 0.10.1",
+ "wasm-bindgen",
 ]
 
 [[package]]
@@ -2823,6 +2825,19 @@ dependencies = [
  "wormhole-protocol",
  "wormhole-storage",
  "zeroize",
+]
+
+[[package]]
+name = "wormhole-wasm"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "getrandom 0.4.4",
+ "hex",
+ "serde",
+ "serde_json",
+ "wasm-bindgen",
+ "wormhole-protocol",
 ]
 
 [[package]]
