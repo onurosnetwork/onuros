@@ -1609,6 +1609,16 @@
       } catch (e) {}
     }
 
+    function calculateHashrateFromBits(bits) {
+      if (!bits) return '3.36 MH/s';
+      const exponent = (bits >> 24) & 0xFF;
+      const mantissa = bits & 0x007FFFFF;
+      const diffBits = Math.max(0x1f - exponent, 0) * 8;
+      const work = (0x007FFFFF / Math.max(mantissa, 1)) * Math.pow(2, diffBits) * 16777216;
+      const hps = work / 5.0;
+      return (hps / 1_000_000).toFixed(2) + ' MH/s';
+    }
+
     async function fetchChainTip() {
       try {
         const resp = await fetch(API_BASE + '/v1/chain/tip');
@@ -1621,6 +1631,11 @@
           const circulating = ((data.height * 50) + 1_000_000).toLocaleString();
           const circEl = document.getElementById('val-circulating-supply');
           if (circEl) circEl.textContent = circulating + ' ONRS';
+
+          if (blockHistory.length > 0 && blockHistory[0].target_bits) {
+            const hashrateEl = document.getElementById('val-global-hashrate');
+            if (hashrateEl) hashrateEl.textContent = calculateHashrateFromBits(blockHistory[0].target_bits);
+          }
 
           // Fetch historical blocks if history is empty or behind tip
           if (blockHistory.length === 0 || blockHistory[0].height < data.height) {
@@ -1648,6 +1663,11 @@
             prependBlock(block);
             document.getElementById('val-height').textContent = '#' + block.height;
             document.getElementById('val-hash-short').textContent = block.previous_hash.substring(0, 12) + '...';
+
+            if (block.target_bits) {
+              const hashrateEl = document.getElementById('val-global-hashrate');
+              if (hashrateEl) hashrateEl.textContent = calculateHashrateFromBits(block.target_bits);
+            }
 
             const circulating = ((block.height * 50) + 1_000_000).toLocaleString();
             const circEl = document.getElementById('val-circulating-supply');
