@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::broadcast;
 use tracing::{error, info};
-use wormhole_daemon::{create_router, AppState, BlockAssemblerService, WsNotification};
+use wormhole_daemon::{create_router, AppState, BlockAssemblerService, BlockResponse, WsNotification};
 use wormhole_node::{
     spawn_outbound_peer_worker, start_p2p_listener, Mempool, NetworkService,
 };
@@ -216,13 +216,16 @@ async fn main() {
         info!("Spawned outbound P2P worker for peer {}", peer);
     }
 
-    // Background template generator for miners
+    // Background template generator & 24/7 consensus solver
     if cfg.mine {
         let assembler = Arc::new(BlockAssemblerService::new(store.clone(), mempool.clone(), ws_sender.clone()));
         let tm_for_assembler = template_manager.clone();
+        let store_for_mine = store.clone();
+        let network_for_mine = network.clone();
+        let ws_sender_for_mine = ws_sender.clone();
         tokio::spawn(async move {
             info!(
-                "Mining pool active: generating block templates every {}s (capacity: max {} txs/block)",
+                "Mining node active: assembling block templates & consensus solver every {}s (capacity: max {} txs/block)",
                 cfg.assemble_interval,
                 cfg.max_block_txs
             );
@@ -234,9 +237,33 @@ async fn main() {
             let mut interval = tokio::time::interval(Duration::from_secs(cfg.assemble_interval));
             loop {
                 interval.tick().await;
+
+                let tip = store_for_mine.get_chain_tip().ok().flatten().map(|(h, _)| h).unwrap_or(0);
                 match assembler.produce_template(cfg.max_block_txs) {
                     Ok(Some(template)) => {
-                        tm_for_assembler.update_template(template);
+                        // 1. Publish template for external community miners
+                        tm_for_assembler.update_template(template.clone());
+
+                        // 2. If no external miner has solved this height yet, solve it in background
+                        if template.height > tip {
+                            if let Some(solved_block) = template.mine_solution(0, 50_000_000) {
+                                let current_tip = store_for_mine.get_chain_tip().ok().flatten().map(|(h, _)| h).unwrap_or(0);
+                                if solved_block.header.height > current_tip {
+                                    if let Ok(()) = store_for_mine.commit_block(&solved_block) {
+                                        info!(
+                                            "Consensus block #{} mined ({} txs, PoW nonce: {})",
+                                            solved_block.header.height,
+                                            solved_block.header.transactions_count,
+                                            solved_block.header.nonce
+                                        );
+                                        let block_dto = BlockResponse::from(&solved_block);
+                                        let _ = ws_sender_for_mine.send(WsNotification::NewBlock(block_dto));
+                                        let bytes = encode_block(&solved_block);
+                                        network_for_mine.broadcast_block(bytes);
+                                    }
+                                }
+                            }
+                        }
                     }
                     Ok(None) => {}
                     Err(e) => {
