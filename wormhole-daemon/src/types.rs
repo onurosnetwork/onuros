@@ -75,6 +75,7 @@ pub struct BlockResponse {
     pub target_bits: u32,
     pub nonce: u64,
     pub total_size_bytes: usize,
+    pub is_pruned: bool,
     pub public_inputs: Vec<WormholePublicInputsDto>,
 }
 
@@ -101,6 +102,7 @@ impl From<&WormholePublicInputs> for WormholePublicInputsDto {
 
 impl From<&Block> for BlockResponse {
     fn from(b: &Block) -> Self {
+        let is_pruned = b.header.transactions_count > 0 && b.public_inputs.is_empty();
         Self {
             height: b.header.height,
             previous_hash: hex::encode(b.header.previous_hash),
@@ -112,6 +114,7 @@ impl From<&Block> for BlockResponse {
             target_bits: b.header.target_bits,
             nonce: b.header.nonce,
             total_size_bytes: b.size_bytes(),
+            is_pruned,
             public_inputs: b.public_inputs.iter().map(WormholePublicInputsDto::from).collect(),
         }
     }
