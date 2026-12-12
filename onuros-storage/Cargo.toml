@@ -1,0 +1,28 @@
+[package]
+name = "onuros-storage"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "ACID-compliant persistent storage engine for blocks, state trees, and nullifiers"
+
+[dependencies]
+onuros-protocol = { path = "../onuros-protocol" }
+onuros-node = { path = "../onuros-node" }
+redb = "5.0.1"
+blake3 = { version = "1.5", default-features = false }
+thiserror = "2.0"
+tempfile = "3.10"
+
+[dev-dependencies]
+rand = "0.10"
+
+[features]
+default = ["std"]
+std = [
+    "onuros-protocol/std",
+    "onuros-node/std",
+    "redb/std",
+    "blake3/std",
+]
+

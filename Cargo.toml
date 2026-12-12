@@ -1,21 +1,25 @@
 [workspace]
 resolver = "2"
 members = [
-    "wormhole-protocol",
-    "wormhole-circuit",
-    "wormhole-storage",
-    "wormhole-node",
-    "wormhole-wallet",
-    "wormhole-daemon", "wormhole-miner", "wormhole-stress", "wormhole-wasm",
+    "onuros-protocol",
+    "onuros-circuit",
+    "onuros-storage",
+    "onuros-node",
+    "onuros-wallet",
+    "onuros-daemon",
+    "onuros-miner",
+    "onuros-stress",
+    "onuros-wasm",
 ]
 exclude = [
-    "wormhole-gui",
+    "onuros-gui",
+    "onuros-desktop-wallet",
 ]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
-authors = ["Onuros Cryptographic Engineering Team"]
+authors = ["Onuros Cryptographic Engineering Team <core@onuros.com>"]
 license = "MIT OR Apache-2.0"
 
 [profile.release]

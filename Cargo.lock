@@ -1192,6 +1192,163 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
+name = "onuros-circuit"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "mayo-core",
+ "onuros-protocol",
+ "p3-air",
+ "p3-challenger",
+ "p3-commit",
+ "p3-dft",
+ "p3-field",
+ "p3-fri",
+ "p3-keccak",
+ "p3-koala-bear",
+ "p3-matrix",
+ "p3-merkle-tree",
+ "p3-symmetric",
+ "p3-uni-stark",
+ "rand 0.10.5",
+]
+
+[[package]]
+name = "onuros-daemon"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "blake3",
+ "futures",
+ "hex",
+ "mayo-core",
+ "onuros-circuit",
+ "onuros-node",
+ "onuros-protocol",
+ "onuros-storage",
+ "onuros-wallet",
+ "p3-field",
+ "p3-koala-bear",
+ "parking_lot",
+ "rand 0.10.5",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tower",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "onuros-miner"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "hex",
+ "indicatif",
+ "num_cpus",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "onuros-node"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "hex",
+ "mayo-core",
+ "onuros-circuit",
+ "onuros-protocol",
+ "onuros-storage",
+ "p3-field",
+ "p3-koala-bear",
+ "parking_lot",
+ "rand 0.10.5",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
+name = "onuros-protocol"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "hex",
+ "mayo-core",
+ "rand 0.10.5",
+ "serde",
+ "zeroize",
+]
+
+[[package]]
+name = "onuros-storage"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "onuros-node",
+ "onuros-protocol",
+ "rand 0.10.5",
+ "redb",
+ "tempfile",
+ "thiserror",
+]
+
+[[package]]
+name = "onuros-stress"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "hex",
+ "mayo-core",
+ "onuros-protocol",
+ "rand 0.10.5",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "onuros-wallet"
+version = "0.1.0"
+dependencies = [
+ "argon2",
+ "blake3",
+ "chacha20poly1305",
+ "hex",
+ "mayo-core",
+ "onuros-node",
+ "onuros-protocol",
+ "onuros-storage",
+ "rand 0.10.5",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "zeroize",
+]
+
+[[package]]
+name = "onuros-wasm"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "getrandom 0.4.4",
+ "hex",
+ "mayo-core",
+ "onuros-protocol",
+ "rand 0.10.5",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "opaque-debug"
 version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2683,163 +2840,6 @@ name = "wit-bindgen"
 version = "0.57.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
-
-[[package]]
-name = "wormhole-circuit"
-version = "0.1.0"
-dependencies = [
- "blake3",
- "mayo-core",
- "p3-air",
- "p3-challenger",
- "p3-commit",
- "p3-dft",
- "p3-field",
- "p3-fri",
- "p3-keccak",
- "p3-koala-bear",
- "p3-matrix",
- "p3-merkle-tree",
- "p3-symmetric",
- "p3-uni-stark",
- "rand 0.10.5",
- "wormhole-protocol",
-]
-
-[[package]]
-name = "wormhole-daemon"
-version = "0.1.0"
-dependencies = [
- "axum",
- "blake3",
- "futures",
- "hex",
- "mayo-core",
- "p3-field",
- "p3-koala-bear",
- "parking_lot",
- "rand 0.10.5",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
- "tower",
- "tracing",
- "tracing-subscriber",
- "wormhole-circuit",
- "wormhole-node",
- "wormhole-protocol",
- "wormhole-storage",
- "wormhole-wallet",
-]
-
-[[package]]
-name = "wormhole-miner"
-version = "0.1.0"
-dependencies = [
- "blake3",
- "hex",
- "indicatif",
- "num_cpus",
- "reqwest",
- "serde",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "wormhole-node"
-version = "0.1.0"
-dependencies = [
- "blake3",
- "hex",
- "mayo-core",
- "p3-field",
- "p3-koala-bear",
- "parking_lot",
- "rand 0.10.5",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
- "wormhole-circuit",
- "wormhole-protocol",
- "wormhole-storage",
-]
-
-[[package]]
-name = "wormhole-protocol"
-version = "0.1.0"
-dependencies = [
- "blake3",
- "hex",
- "mayo-core",
- "rand 0.10.5",
- "serde",
- "zeroize",
-]
-
-[[package]]
-name = "wormhole-storage"
-version = "0.1.0"
-dependencies = [
- "blake3",
- "rand 0.10.5",
- "redb",
- "tempfile",
- "thiserror",
- "wormhole-node",
- "wormhole-protocol",
-]
-
-[[package]]
-name = "wormhole-stress"
-version = "0.1.0"
-dependencies = [
- "blake3",
- "hex",
- "mayo-core",
- "rand 0.10.5",
- "reqwest",
- "serde",
- "serde_json",
- "tokio",
- "wormhole-protocol",
-]
-
-[[package]]
-name = "wormhole-wallet"
-version = "0.1.0"
-dependencies = [
- "argon2",
- "blake3",
- "chacha20poly1305",
- "hex",
- "mayo-core",
- "rand 0.10.5",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror",
- "wormhole-node",
- "wormhole-protocol",
- "wormhole-storage",
- "zeroize",
-]
-
-[[package]]
-name = "wormhole-wasm"
-version = "0.1.0"
-dependencies = [
- "blake3",
- "getrandom 0.4.4",
- "hex",
- "mayo-core",
- "rand 0.10.5",
- "serde",
- "serde_json",
- "wormhole-protocol",
-]
 
 [[package]]
 name = "writeable"

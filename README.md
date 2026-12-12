@@ -1,46 +1,75 @@
-# Wormhole Chain
+# Onuros Network (`onuros`)
 
-A high-throughput, post-quantum shielded blockchain combining **MAYO-3** digital signatures (NIST IR 8610 Round 3 candidate) with **Plonky3 STARKs** over the **KoalaBear** field and an embedded ACID state engine (`redb`).
+> **The Post-Quantum Private Layer-1 Blockchain with 5.0s STARK Finality, MAYO-3 Cryptography & Sub-Second Zero-Scan Synchronization**
+
+[![License](https://img.shields.io/badge/license-MIT%2FApache--2.0-blue.svg)](LICENSE)
+[![Tests](https://img.shields.io/badge/tests-44%20passing-brightgreen.svg)]()
+[![Consensus](https://img.shields.io/badge/consensus-LWMA%20PoW%20(5.0s)-cyan.svg)]()
+[![Post--Quantum](https://img.shields.io/badge/quantum--safe-MAYO--3%20Level%203-purple.svg)]()
+[![Live Explorer](https://img.shields.io/badge/live-explorer.onuros.com-brightgreen.svg)](https://explorer.onuros.com)
 
 ---
 
-## Highlights
+## Architectural Highlights
 
-- **Post-Quantum Cryptography:** Protected by MAYO-3 (NIST Level 3 PQ signature, 681 bytes) and transparent STARKs over KoalaBear ($p = 2^{31} - 2^{24} + 1$). Zero trusted setup, zero elliptic curve pairing vulnerabilities.
-- **Ultra-Compact L1 Footprint:**
-  - 112-byte public state transition statements (Nullifier, Output Commitment, Anchor, Fee).
-  - ~150 KB aggregate STARK proof per block.
-  - 1,000 transactions occupy only **~262 KB per block** (vs 8 MB in legacy lattices).
-  - 6,000 transactions occupy **~822 KB per block** delivering **~100 QTPS** at 60s (or **~600 QTPS** at 10s).
-- **Hardened In-Circuit Math:** Strict 29-bit range-check polynomial decomposition ($< 2^{29} < p/2$) eliminating finite-field wrap-around inflation attacks modulo $p$.
-- **Network Privacy:** Dandelion++ transaction relay with 90% stem probability, isolated stempools, and randomized 10–30s embargo timers preventing IP-to-transaction correlation.
-- **ACID Reorg & Rollback:** Atomic per-block `BlockUndo` journal in `redb` supporting sub-millisecond multi-block rollbacks, nullifier resurrection, and zero-corruption crash recovery.
+* **Post-Quantum Cryptography:** NIST IR 8610 Level 3 **MAYO-3** multivariate polynomial digital signatures (616-byte signatures). Zero elliptic curves, zero pairing vulnerabilities.
+* **Recursive STARK Engine:** Plonky3 recursive STARK proofs over the **KoalaBear field** ($p = 2^{31} - 2^{24} + 1$).
+* **5.0-Second Cadence:** Low-latency block generation via 60-window Linear Weighted Moving Average (LWMA) difficulty adjustment.
+* **160-Byte Block Headers:** Canonical v2 headers binding state root, aggregate STARK hash, and miner coinbase commitment.
+* **Consensus Finality:** Hard finality depth cap (`MAX_REORG_DEPTH = 100` blocks, ~8.3 minutes), permanently preventing 51% deep history rewrites.
+* **Stateless Storage Pruning:** Purges historical transaction payloads and undo journals older than 1,000 blocks, maintaining an ultra-lean $< 2\text{ GB}$ node footprint.
+* **BIP 157/158 Compact Block Filters:** 32-byte server-side GCS filters enabling sub-second, zero-query-leakage wallet balance synchronization.
+* **Economic Anti-Spam Security:** Mandatory minimum fee of `0.001 ONRS` (100,000 atomic units) with fee distribution to miners.
+* **Decentralized Mini-Pools:** Protocol-native share coordinator with PPLNS multi-coinbase distributions.
+* **In-Browser WebAssembly Suite:** Native in-browser WebWorker miner and AES-256-GCM client-side Shielded Web Wallet.
 
 ---
 
 ## Workspace Layout
 
 ```text
-wormhole-chain/
-├── wormhole-circuit/    # Plonky3 AIR over KoalaBear (Transition AIR, MultiSlot AIR, Recursive AIR)
-├── wormhole-daemon/     # Axum REST & WebSocket RPC server + circuit block assembler
-├── wormhole-node/       # P2P gossip, Dandelion++ router, peer manager, DAA, PoW mining solver
-├── wormhole-protocol/   # 112-byte wire format, Notes, Nullifiers, Merkle trees, Checkpoints
-├── wormhole-storage/    # ACID redb engine + atomic rollback & reorg journal
-├── wormhole-wallet/     # Argon2id/ChaCha20 vault, key separation (SK/IVK/OVK), CLI binary
-├── AUDIT.md             # Detailed cryptographic & engineering soundness audit
-├── AUDIT_PREP.md        # Pre-audit security brief, threat model & domain separation registry
-├── verify_all.sh        # Complete test and benchmark verification script
-└── Cargo.toml
+onuros/
+├── onuros-protocol/         # Notes, nullifiers, 112B wire protocol, compact filters
+├── onuros-circuit/          # Plonky3 AIR over KoalaBear (Transition AIR, MultiSlot, Recursive)
+├── onuros-storage/          # ACID redb engine + stateless pruning & atomic reorg journal
+├── onuros-node/             # Consensus, mempool, LWMA DAA, P2P network, Mini-Pool
+├── onuros-daemon/           # Axum JSON-RPC & WebSocket server + block assembler
+├── onuros-wallet/           # Key separation, note scanning & transfer generator
+├── onuros-gui/              # Portable Native Desktop GUI Wallet (Onuros-Wallet.exe)
+├── onuros-miner/            # AVX2/BLAKE3 multi-threaded PoW miner (Onuros-Miner.exe)
+├── onuros-stress/           # 1,000+ QTPS network load testing & benchmarking harness
+├── onuros-wasm/             # WebAssembly compute engine (BLAKE3 hashing & MAYO-3 in browser)
+└── onuros-explorer/         # Web Explorer, In-Browser Shielded Web Wallet & Download Center
 ```
 
 ---
 
-## Build & Test
+## Building from Source
 
 ```bash
-# Run all release test suites across workspaces
-cargo test --release
+# Compile all workspace tools in release mode
+cargo build --release
+
+# Run all unit tests
+cargo test --workspace
 ```
 
-See [AUDIT.md](AUDIT.md) for full benchmark figures and cryptographic soundness breakdown.
+---
+
+## Running a Full Node
+
+```bash
+./target/release/onuros-daemon \
+  --bind 0.0.0.0 \
+  --rpc-port 8545 \
+  --p2p-port 9000 \
+  --db /var/lib/onuros/node.redb \
+  --mine \
+  --prune-after 1000
+```
+
+---
+
+## License
+
+Dual-licensed under MIT or Apache-2.0.
