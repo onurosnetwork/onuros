@@ -203,3 +203,10 @@ pub struct MiningSubmitResponse {
     pub status: String,
     pub block_hash: String,
 }
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct PruneStatusResponse {
+    pub pruned_height: u64,
+    pub current_tip: u64,
+    pub mode: String,
+}

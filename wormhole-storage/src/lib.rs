@@ -9,5 +9,5 @@ pub mod undo;
 pub use codec::{decode_block, decode_header, encode_block, encode_header, HEADER_SERIALIZED_BYTES};
 pub use schema::*;
 pub use state_tree::PersistentMerkleTree;
-pub use store::{StorageError, WormholeStore};
+pub use store::{PruneReport, StorageError, WormholeStore};
 pub use undo::BlockUndo;

@@ -39,6 +39,9 @@ pub const META_STATE_ROOT: &str = "state_root";
 /// Metadata key for total note count
 pub const META_NOTE_COUNT: &str = "note_count";
 
+/// Metadata key for latest pruned block height
+pub const META_PRUNED_HEIGHT: &str = "pruned_height";
+
 /// Encodes level and node index into a packed 64-bit key for the Merkle tree table.
 #[inline(always)]
 pub fn encode_node_key(level: u8, index: u64) -> u64 {

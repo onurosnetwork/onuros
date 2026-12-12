@@ -22,6 +22,7 @@ struct DaemonConfig {
     mine: bool,
     assemble_interval: u64,
     max_block_txs: usize,
+    prune_after: u64,
 }
 
 fn parse_cli_args(args: &[String]) -> DaemonConfig {
@@ -33,6 +34,7 @@ fn parse_cli_args(args: &[String]) -> DaemonConfig {
     let mut mine = false;
     let mut assemble_interval = 5u64;
     let mut max_block_txs = 5000usize;
+    let mut prune_after = 1000u64;
 
     let mut i = 1;
     while i < args.len() {
@@ -87,6 +89,12 @@ fn parse_cli_args(args: &[String]) -> DaemonConfig {
                     i += 1;
                 }
             }
+            "--prune-after" => {
+                if i + 1 < args.len() {
+                    prune_after = args[i + 1].parse().unwrap_or(prune_after);
+                    i += 1;
+                }
+            }
             arg if !arg.starts_with("--") => {
                 // Backward-compatible positional arguments: <RPC_PORT> <DB_PATH> <INTERVAL>
                 if i == 1 {
@@ -111,6 +119,7 @@ fn parse_cli_args(args: &[String]) -> DaemonConfig {
         mine,
         assemble_interval,
         max_block_txs,
+        prune_after,
     }
 }
 
@@ -268,6 +277,32 @@ async fn main() {
                     Ok(None) => {}
                     Err(e) => {
                         error!("Mining template assembler error: {}", e);
+                    }
+                }
+            }
+        });
+    }
+
+    // Background Stateless Storage Pruning Worker
+    if cfg.prune_after > 0 {
+        let store_for_prune = store.clone();
+        let keep_window = cfg.prune_after;
+        tokio::spawn(async move {
+            info!("Stateless storage pruning active: retaining last {} blocks (purging historical payloads)", keep_window);
+            let mut interval = tokio::time::interval(Duration::from_secs(60));
+            loop {
+                interval.tick().await;
+                match store_for_prune.prune_historical_data(keep_window) {
+                    Ok(report) => {
+                        if report.pruned_blocks_count > 0 {
+                            info!(
+                                "Storage pruned: purged {} historical blocks up to height #{} (reclaimed {} tx payloads)",
+                                report.pruned_blocks_count, report.cutoff_height, report.reclaimed_payloads
+                            );
+                        }
+                    }
+                    Err(e) => {
+                        error!("Storage pruning error: {}", e);
                     }
                 }
             }

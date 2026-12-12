@@ -54,6 +54,7 @@ pub fn create_router(state: AppState) -> Router {
         .route("/v1/chain/proof/{leaf_index}", get(get_merkle_proof_route))
         .route("/v1/chain/proof/commitment/{commitment_hex}", get(get_merkle_proof_by_commitment_route))
         .route("/v1/chain/checkpoint/verify", post(verify_checkpoint_route))
+        .route("/v1/chain/prune/status", get(get_prune_status))
         .route("/v1/wallet/notes/scan", post(scan_notes_for_address))
         .route("/v1/wallet/notes/fuzzy-scan", post(fuzzy_scan_route))
         .route("/v1/compliance/verify", post(verify_compliance_route))
@@ -528,6 +529,19 @@ async fn verify_checkpoint_route(
         "final_state_root": hex::encode(payload.final_state_root),
         "total_transactions": payload.total_transactions,
     })))
+}
+
+/// GET /v1/chain/prune/status
+async fn get_prune_status(
+    State(state): State<AppState>,
+) -> Result<Json<PruneStatusResponse>, (StatusCode, String)> {
+    let pruned_height = state.store.get_pruned_height().unwrap_or(0);
+    let current_tip = state.store.get_chain_tip().ok().flatten().map(|(h, _)| h).unwrap_or(0);
+    Ok(Json(PruneStatusResponse {
+        pruned_height,
+        current_tip,
+        mode: if pruned_height > 0 { "stateless_pruned".to_string() } else { "full_archival".to_string() },
+    }))
 }
 
 /// POST /v1/wallet/notes/scan

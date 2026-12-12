@@ -41,6 +41,15 @@ pub struct WormholeStore {
     state_tree: Arc<PersistentMerkleTree>,
 }
 
+/// Detailed summary report of a storage pruning operation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PruneReport {
+    pub cutoff_height: u64,
+    pub pruned_blocks_count: u64,
+    pub reclaimed_payloads: u64,
+    pub current_tip: u64,
+}
+
 impl WormholeStore {
     /// Opens or creates an ACID database at the specified directory path.
     pub fn open(path: impl AsRef<Path>) -> Result<Self, StorageError> {
@@ -414,6 +423,117 @@ impl WormholeStore {
         Ok(count)
     }
 
+    /// Returns the highest block height that has been pruned (or 0 if unpruned).
+    pub fn get_pruned_height(&self) -> Result<u64, StorageError> {
+        let read_tx = self.db.begin_read()?;
+        let meta_tab = read_tx.open_table(METADATA_TABLE)?;
+        let height = if let Some(entry) = meta_tab.get(META_PRUNED_HEIGHT)? {
+            let mut b = [0u8; 8];
+            b.copy_from_slice(entry.value());
+            u64::from_le_bytes(b)
+        } else {
+            0
+        };
+        Ok(height)
+    }
+
+    /// Prunes historical block transaction payloads, aggregate proofs, and undo journals
+    /// for blocks older than `tip - keep_blocks`.
+    ///
+    /// Preserves 100% of:
+    /// - Canonical 160-byte BlockHeaders
+    /// - Block hash index (height_by_hash)
+    /// - Unspent note commitments & Merkle tree nodes
+    /// - Historical state roots
+    /// - Nullifier spent set
+    pub fn prune_historical_data(&self, keep_blocks: u64) -> Result<PruneReport, StorageError> {
+        if keep_blocks == 0 {
+            return Ok(PruneReport {
+                cutoff_height: 0,
+                pruned_blocks_count: 0,
+                reclaimed_payloads: 0,
+                current_tip: 0,
+            });
+        }
+
+        let current_tip = match self.get_chain_tip()? {
+            Some((h, _)) => h,
+            None => return Ok(PruneReport {
+                cutoff_height: 0,
+                pruned_blocks_count: 0,
+                reclaimed_payloads: 0,
+                current_tip: 0,
+            }),
+        };
+
+        if current_tip <= keep_blocks {
+            return Ok(PruneReport {
+                cutoff_height: 0,
+                pruned_blocks_count: 0,
+                reclaimed_payloads: 0,
+                current_tip,
+            });
+        }
+
+        let cutoff_height = current_tip - keep_blocks;
+        let last_pruned = self.get_pruned_height()?;
+
+        if cutoff_height <= last_pruned {
+            return Ok(PruneReport {
+                cutoff_height,
+                pruned_blocks_count: 0,
+                reclaimed_payloads: 0,
+                current_tip,
+            });
+        }
+
+        let mut pruned_count = 0u64;
+        let mut reclaimed_payloads = 0u64;
+
+        let write_tx = self.db.begin_write()?;
+        {
+            let mut blocks_tab = write_tx.open_table(BLOCKS_TABLE)?;
+            let mut undo_tab = write_tx.open_table(UNDO_TABLE)?;
+            let mut meta_tab = write_tx.open_table(METADATA_TABLE)?;
+
+            for h in (last_pruned + 1)..=cutoff_height {
+                // 1. Read block into memory and drop read guard before mutating
+                let block_to_prune = if let Some(entry) = blocks_tab.get(h)? {
+                    decode_block(entry.value()).ok()
+                } else {
+                    None
+                };
+
+                if let Some(full_block) = block_to_prune {
+                    if !full_block.public_inputs.is_empty() || !full_block.aggregate_proof.is_empty() {
+                        reclaimed_payloads += full_block.public_inputs.len() as u64;
+                        let pruned_block = Block {
+                            header: full_block.header,
+                            public_inputs: Vec::new(),
+                            aggregate_proof: Vec::new(),
+                        };
+                        let encoded_pruned = encode_block(&pruned_block);
+                        blocks_tab.insert(h, encoded_pruned.as_slice())?;
+                    }
+                    pruned_count += 1;
+                }
+
+                // 2. Remove undo record since reorg beyond cutoff is forbidden by finality
+                let _ = undo_tab.remove(h)?;
+            }
+
+            meta_tab.insert(META_PRUNED_HEIGHT, &cutoff_height.to_le_bytes() as &[u8])?;
+        }
+        write_tx.commit()?;
+
+        Ok(PruneReport {
+            cutoff_height,
+            pruned_blocks_count: pruned_count,
+            reclaimed_payloads,
+            current_tip,
+        })
+    }
+
     /// Generates a 32-level membership proof directly from disk for the given leaf index.
     pub fn get_merkle_proof(&self, leaf_index: u64) -> Result<MerkleProof, StorageError> {
         let read_tx = self.db.begin_read()?;
@@ -540,5 +660,70 @@ mod tests {
 
         let err = store.commit_block(&hostile_block);
         assert!(matches!(err, Err(StorageError::DoubleSpend(1))));
+    }
+
+    #[test]
+    fn test_stateless_storage_pruning_lifecycle() {
+        let store = WormholeStore::open_ephemeral().expect("open ephemeral");
+        let initial_root = store.get_state_root().unwrap();
+
+        // 1. Commit 10 blocks with transaction payloads and proofs
+        let mut prev_hash = [0u8; 32];
+        let mut current_root = initial_root;
+        for h in 1..=10 {
+            let pi = WormholePublicInputs {
+                anchor: current_root,
+                nullifier: [h as u8; 32],
+                output_commitment: [(h + 100) as u8; 32],
+                fee: 1_000,
+                flags: 0,
+            };
+            let header = BlockHeader {
+                previous_hash: prev_hash,
+                height: h,
+                timestamp: 1700000000 + h * 5,
+                state_root: [0u8; 32],
+                transactions_count: 1,
+                aggregate_proof_hash: [h as u8; 32],
+                coinbase_commitment: [0u8; 32],
+                target_bits: 0x1f07ffff,
+                nonce: h,
+            };
+            let block = Block {
+                header: header.clone(),
+                public_inputs: vec![pi],
+                aggregate_proof: vec![0xEE; 1000],
+            };
+            store.commit_block(&block).expect("commit block");
+            prev_hash = header.hash();
+            current_root = store.get_state_root().unwrap();
+        }
+
+        assert_eq!(store.get_chain_tip().unwrap().unwrap().0, 10);
+        assert_eq!(store.get_pruned_height().unwrap(), 0);
+
+        // 2. Run pruning with keep_blocks = 3 (prunes blocks 1..=7)
+        let report = store.prune_historical_data(3).expect("prune");
+        assert_eq!(report.cutoff_height, 7);
+        assert_eq!(report.pruned_blocks_count, 7);
+        assert_eq!(report.reclaimed_payloads, 7);
+        assert_eq!(store.get_pruned_height().unwrap(), 7);
+
+        // 3. Verify pruned block #3: Canonical header preserved, heavy payload stripped
+        let b3 = store.get_block_by_height(3).unwrap().expect("b3");
+        assert_eq!(b3.header.height, 3);
+        assert_eq!(b3.header.nonce, 3);
+        assert_eq!(b3.public_inputs.len(), 0);
+        assert_eq!(b3.aggregate_proof.len(), 0);
+
+        // 4. Verify unpruned block #9: Full payload retained
+        let b9 = store.get_block_by_height(9).unwrap().expect("b9");
+        assert_eq!(b9.header.height, 9);
+        assert_eq!(b9.public_inputs.len(), 1);
+        assert_eq!(b9.aggregate_proof.len(), 1000);
+
+        // 5. Critical Invariant: Merkle membership proof for note from pruned block #3 is STILL 100% VALID!
+        let proof2 = store.get_merkle_proof(2).expect("proof 2");
+        assert!(proof2.verify(&[103u8; 32], &current_root));
     }
 }
