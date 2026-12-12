@@ -34,6 +34,7 @@ pub struct AppState {
     pub mini_pool: Arc<wormhole_node::MiniPoolCoordinator>,
     pub ws_sender: broadcast::Sender<WsNotification>,
     pub address_notes: Arc<parking_lot::RwLock<std::collections::HashMap<String, Vec<ScannedNoteDto>>>>,
+    pub faucet_rate_limiter: Arc<parking_lot::RwLock<std::collections::HashMap<String, u64>>>,
 }
 
 async fn cors_middleware(req: Request, next: Next) -> Response {
@@ -302,7 +303,24 @@ async fn claim_faucet(
     State(state): State<AppState>,
     Json(payload): Json<FaucetClaimRequest>,
 ) -> Result<Json<FaucetClaimResponse>, (StatusCode, String)> {
-    let amount_onrs = payload.amount.clamp(1, 1000);
+    // Anti-Spam Rate Limiting: Max 1 claim per address every 60 seconds
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs();
+    {
+        let mut limiter = state.faucet_rate_limiter.write();
+        if let Some(&last_claim) = limiter.get(&payload.address) {
+            if now < last_claim + 60 {
+                let wait_secs = (last_claim + 60) - now;
+                return Err((
+                    StatusCode::TOO_MANY_REQUESTS,
+                    format!("Faucet rate limit exceeded: Please wait {wait_secs} seconds before claiming again"),
+                ));
+            }
+        }
+        limiter.insert(payload.address.clone(), now);
+    }
+
+    // Maximum 50 ONRS per claim to prevent artificial supply inflation
+    let amount_onrs = payload.amount.clamp(1, 50);
     let amount_atomic = amount_onrs * wormhole_node::COIN;
 
     let recipient_addr = if payload.address.starts_with("ONRS_") && payload.address.len() == 69 {

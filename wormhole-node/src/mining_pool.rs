@@ -85,6 +85,9 @@ impl TemplateManager {
 /// ~16x easier than consensus block target, enabling CPU & in-browser workers to submit shares regularly.
 pub const POOL_SHARE_TARGET_BITS: u32 = 0x1f1fffff;
 
+/// Maximum number of active shares stored per round to prevent memory exhaustion / share flooding attacks (< 2 MB footprint).
+pub const MAX_POOL_ROUND_SHARES: usize = 20_000;
+
 /// Evaluates whether a candidate block header satisfies a specific share difficulty target.
 pub fn check_share_pow(header: &BlockHeader, share_target_bits: u32) -> bool {
     let hash = header.hash();
@@ -196,9 +199,12 @@ impl MiniPoolCoordinator {
             return Err("Share rejected: Proof of work does not meet minimum pool share difficulty");
         }
 
-        // Record share
+        // Record share (PPLNS sliding window: bound memory footprint to < 2 MB)
         {
             let mut shares_guard = self.shares.write();
+            if shares_guard.len() >= MAX_POOL_ROUND_SHARES {
+                shares_guard.remove(0);
+            }
             shares_guard.push(MinerShare {
                 miner_address,
                 nonce,

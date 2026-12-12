@@ -19,10 +19,30 @@ pub fn target_to_work(target_bits: u32) -> u128 {
     }
 }
 
+/// Maximum allowed reorganization depth in blocks (~8.3 minutes at 5.0-second block cadence).
+/// Reorganizations deeper than this threshold are strictly rejected to ensure finality and protect against 51% history rewrites.
+pub const MAX_REORG_DEPTH: u64 = 100;
+
 /// Evaluates competing chain branches and selects the canonical chain based on cumulative work.
 pub struct ForkChoiceSelector;
 
 impl ForkChoiceSelector {
+    /// Evaluates whether a candidate branch should replace the current active tip.
+    /// Rejects reorganizations deeper than `MAX_REORG_DEPTH`.
+    pub fn should_reorganize(
+        current_tip_height: u64,
+        fork_height: u64,
+        branch_current: &[BlockHeader],
+        branch_candidate: &[BlockHeader],
+    ) -> Result<bool, &'static str> {
+        let depth = current_tip_height.saturating_sub(fork_height);
+        if depth > MAX_REORG_DEPTH {
+            return Err("Deep reorganization rejected: Reorg depth exceeds consensus finality limit (MAX_REORG_DEPTH = 100)");
+        }
+
+        Ok(Self::is_heavier(branch_current, branch_candidate))
+    }
+
     /// Compares two competing branches. Returns true if `branch_b` has strictly more cumulative work than `branch_a`.
     pub fn is_heavier(branch_a: &[BlockHeader], branch_b: &[BlockHeader]) -> bool {
         let work_a: u128 = branch_a.iter().map(|h| target_to_work(h.target_bits)).sum();
@@ -89,6 +109,45 @@ mod tests {
         let work_hard = target_to_work(header_hard.target_bits);
 
         assert!(work_hard > work_easy, "Harder target must yield more cumulative work");
-        assert!(ForkChoiceSelector::is_heavier(&[header_easy], &[header_hard]));
+        assert!(ForkChoiceSelector::is_heavier(&[header_easy.clone()], &[header_hard.clone()]));
+    }
+
+    #[test]
+    fn test_deep_reorg_rejection_at_finality_horizon() {
+        let h_a = BlockHeader {
+            previous_hash: [0; 32],
+            height: 150,
+            timestamp: 1000,
+            state_root: [0; 32],
+            transactions_count: 0,
+            aggregate_proof_hash: [0; 32],
+            coinbase_commitment: [0u8; 32],
+            target_bits: 0x207fffff,
+            nonce: 0,
+        };
+        let h_b = BlockHeader {
+            previous_hash: [0; 32],
+            height: 150,
+            timestamp: 1000,
+            state_root: [0; 32],
+            transactions_count: 0,
+            aggregate_proof_hash: [0; 32],
+            coinbase_commitment: [0u8; 32],
+            target_bits: 0x1e07ffff,
+            nonce: 0,
+        };
+
+        // Reorg of 50 blocks (< 100) is permitted
+        let valid_reorg = ForkChoiceSelector::should_reorganize(150, 100, &[h_a.clone()], &[h_b.clone()]);
+        assert!(valid_reorg.is_ok());
+        assert!(valid_reorg.unwrap());
+
+        // Deep reorg of 101 blocks (> MAX_REORG_DEPTH 100) must be strictly rejected
+        let hostile_deep_reorg = ForkChoiceSelector::should_reorganize(150, 49, &[h_a], &[h_b]);
+        assert!(hostile_deep_reorg.is_err());
+        assert_eq!(
+            hostile_deep_reorg.unwrap_err(),
+            "Deep reorganization rejected: Reorg depth exceeds consensus finality limit (MAX_REORG_DEPTH = 100)"
+        );
     }
 }

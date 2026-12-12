@@ -12,6 +12,10 @@ use thiserror::Error;
 use wormhole_node::{Block, BlockHeader};
 use wormhole_protocol::MerkleProof;
 
+/// Maximum consensus reorganization depth (100 blocks = ~8.3 minutes).
+/// Blocks older than 100 blocks are considered finalized and cannot be rolled back.
+pub const MAX_REORG_DEPTH: u64 = 100;
+
 #[derive(Error, Debug)]
 pub enum StorageError {
     #[error("Database error: {0}")]
@@ -256,6 +260,29 @@ impl WormholeStore {
             }
 
             let count_to_revert = current_height - target_height;
+
+            // Enforce finality depth limit (prevent deep reorg / 51% history rewrite attacks)
+            if count_to_revert > MAX_REORG_DEPTH {
+                return Err(StorageError::Rollback(
+                    "Deep reorganization rejected: Reorg depth exceeds consensus finality limit (MAX_REORG_DEPTH = 100 blocks)",
+                ));
+            }
+
+            // Enforce stateless pruning horizon limit
+            let last_pruned = match meta_tab.get(META_PRUNED_HEIGHT)? {
+                Some(entry) => {
+                    let mut b = [0u8; 8];
+                    b.copy_from_slice(entry.value());
+                    u64::from_le_bytes(b)
+                }
+                None => 0u64,
+            };
+
+            if target_height <= last_pruned && last_pruned > 0 {
+                return Err(StorageError::Rollback(
+                    "Deep reorganization rejected: Target height is below stateless pruning horizon",
+                ));
+            }
 
             // Roll back blocks in reverse order: from tip down to target_height + 1
             for h in (target_height + 1..=current_height).rev() {
