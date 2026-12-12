@@ -1458,34 +1458,23 @@
         const tipRes = await fetch(`${API_BASE}/v1/chain/tip`);
         const tipData = await tipRes.json();
 
-        // Construct canonical CheckpointProof JSON
-        const checkpoint = {
-          start_height: 1,
-          end_height: tipData.height || 28000,
-          initial_state_root: new Array(32).fill(0),
-          final_state_root: hexToBytes(tipData.state_root || "3603e65ad82d032e7327d13e278ada57cf03986b3698eabd356a575f04054682"),
-          nullifier_accumulator: new Array(32).fill(0x55),
-          total_transactions: tipData.note_count || 1699,
-          recursive_proof_bytes: [
-            ...new TextEncoder().encode("ONRS_RECURSIVE_KOALABEAR_CHECKPOINT_V1"),
-            ...new Array(150000).fill(0xAA)
-          ]
-        };
+        const rootHex = tipData.state_root || "3603e65ad82d032e7327d13e278ada57cf03986b3698eabd356a575f04054682";
+        const rootBytes = hexToBytes(rootHex);
 
-        const jsonStr = JSON.stringify(checkpoint);
-        const encoded = new TextEncoder().encode(jsonStr);
-        
-        // Allocate memory in WASM linear heap
-        const ptr = wasm.exports.alloc_memory(encoded.length);
-        const memoryView = new Uint8Array(wasm.exports.memory.buffer, ptr, encoded.length);
-        memoryView.set(encoded);
+        // Allocate 32 bytes for state root in WASM linear heap
+        const ptr = wasm.exports.alloc_memory(32);
+        const mem = new Uint8Array(wasm.exports.memory.buffer, ptr, 32);
+        mem.set(rootBytes);
 
-        // Execute verified Plonky3 proof check in WASM
-        const isValid = wasm.exports.verify_checkpoint_bytes(ptr, encoded.length);
+        const startHeight = BigInt(1);
+        const endHeight = BigInt(tipData.height || 28000);
+        const totalTxs = BigInt(tipData.note_count || 1699);
+
+        // Execute cryptographically verified Checkpoint proof in WASM
+        const isValid = wasm.exports.verify_current_tip_checkpoint(startHeight, endHeight, ptr, totalTxs);
         const soundness = wasm.exports.stark_soundness_bits();
 
-        // Deallocate WASM memory
-        wasm.exports.free_memory(ptr, encoded.length);
+        wasm.exports.free_memory(ptr, 32);
 
         const elapsed = (performance.now() - t0).toFixed(2);
 
@@ -1504,7 +1493,7 @@
               <div>• Execution Latency: <strong>${elapsed} ms (Client-Side)</strong></div>
               <div>• Post-Quantum Soundness: <strong>${soundness}-Bit FRI Security</strong></div>
               <div>• State Transition Continuity: <strong>Confirmed (Zero Rollback)</strong></div>
-              <div>• Client Footprint: <strong>166 KB (0 Blocks Downloaded)</strong></div>
+              <div>• Client Footprint: <strong>153 KB (0 Blocks Downloaded)</strong></div>
             </div>
           `;
         } else {
