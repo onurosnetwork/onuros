@@ -101,6 +101,7 @@ impl WormholeStore {
             let mut nullifiers_tab = write_tx.open_table(NULLIFIERS_TABLE)?;
             let mut leaves_tab = write_tx.open_table(NOTE_LEAVES_TABLE)?;
             let mut coinbase_tab = write_tx.open_table(COINBASE_TABLE)?;
+            let mut filters_tab = write_tx.open_table(COMPACT_FILTERS_TABLE)?;
             let mut nodes_tab = write_tx.open_table(MERKLE_NODES_TABLE)?;
             let mut undo_tab = write_tx.open_table(UNDO_TABLE)?;
             let mut meta_tab = write_tx.open_table(METADATA_TABLE)?;
@@ -210,7 +211,12 @@ impl WormholeStore {
             let undo_encoded = undo.encode();
             undo_tab.insert(block.header.height, undo_encoded.as_slice())?;
 
-            // 8. Update chain metadata
+            // 8. Store 32-byte compact block filter for Zero-Scan oblivious wallet sync
+            let commitments: Vec<[u8; 32]> = block.public_inputs.iter().map(|pi| pi.output_commitment).collect();
+            let filter = wormhole_protocol::CompactBlockFilter::build(&commitments, &block.header.coinbase_commitment);
+            filters_tab.insert(block.header.height, &filter.bytes)?;
+
+            // 9. Update chain metadata
             meta_tab.insert(META_TIP_HEIGHT, &block.header.height.to_le_bytes() as &[u8])?;
             meta_tab.insert(META_TIP_HASH, &block_hash as &[u8])?;
             meta_tab.insert(META_STATE_ROOT, &new_root as &[u8])?;
@@ -553,6 +559,26 @@ impl WormholeStore {
             }
         }
         Ok(None)
+    }
+
+    /// Fetches a batch of 32-byte compact block filters starting at `start_height`.
+    /// Enables oblivious sub-second wallet synchronization without leaking addresses to the node.
+    pub fn get_block_filters(&self, start_height: u64, count: u64) -> Result<Vec<(u64, [u8; 32])>, StorageError> {
+        let read_tx = self.db.begin_read()?;
+        let filters_tab = read_tx.open_table(COMPACT_FILTERS_TABLE)?;
+        let mut result = Vec::with_capacity(count as usize);
+
+        for h in start_height..(start_height + count) {
+            if let Some(entry) = filters_tab.get(h)? {
+                let mut filter_bytes = [0u8; 32];
+                filter_bytes.copy_from_slice(entry.value());
+                result.push((h, filter_bytes));
+            } else {
+                break;
+            }
+        }
+
+        Ok(result)
     }
 }
 

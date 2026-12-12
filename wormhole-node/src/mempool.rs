@@ -81,9 +81,10 @@ impl Mempool {
         let nullifier = tx.public_inputs.nullifier;
         let fee = tx.public_inputs.fee;
         let is_faucet = (tx.public_inputs.flags & wormhole_protocol::FLAG_FAUCET_MINT) != 0;
+        let is_hash_for_gas = (tx.public_inputs.flags & wormhole_protocol::FLAG_HASH_FOR_GAS) != 0;
 
-        // 1. Fast pre-check (allow zero fee for faucet mints)
-        if !is_faucet {
+        // 1. Fast pre-check (allow zero fee for faucet mints and hash-for-gas)
+        if !is_faucet && !is_hash_for_gas {
             self.fast_preflight_check(&[nullifier], fee)?;
         } else {
             let pending_nullifiers = self.spent_nullifiers.read();

@@ -7,6 +7,7 @@ extern crate std;
 extern crate alloc;
 
 pub mod checkpoint;
+pub mod compact_filter;
 pub mod fuzzy_sync;
 pub mod innocence;
 pub mod merkle;
@@ -16,6 +17,7 @@ pub mod tiered_tx;
 pub mod transaction;
 
 pub use checkpoint::CheckpointProof;
+pub use compact_filter::{CompactBlockFilter, COMPACT_FILTER_BITS, COMPACT_FILTER_BYTES};
 pub use fuzzy_sync::{address_to_bucket, FuzzyNoteCandidate, FuzzySyncQuery};
 pub use innocence::{AuditorScope, InnocenceArtifact, InnocenceStatement, InnocenceWitness};
 pub use merkle::{hash_nodes, IncrementalMerkleTree, MerkleProof, MERKLE_DEPTH};
@@ -25,4 +27,7 @@ pub use tiered_tx::{
     derive_dummy_commitment, derive_dummy_nullifier, InputSlotWitness, OutputSlotWitness,
     TieredPublicInputs, TieredTransaction, TransactionTier, TIERED_TX_MAGIC,
 };
-pub use transaction::{WormholeTransaction, FAUCET_TREASURY_SEED, FLAG_FAUCET_MINT};
+pub use transaction::{
+    solve_hash_for_gas, verify_hash_for_gas, WormholeTransaction, FAUCET_TREASURY_SEED,
+    FLAG_FAUCET_MINT, FLAG_HASH_FOR_GAS, HASH_FOR_GAS_TARGET_BITS,
+};

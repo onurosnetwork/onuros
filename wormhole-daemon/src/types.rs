@@ -213,3 +213,16 @@ pub struct PruneStatusResponse {
     pub current_tip: u64,
     pub mode: String,
 }
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct CompactFilterDto {
+    pub height: u64,
+    pub filter_hex: String,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct BlockFiltersResponse {
+    pub start_height: u64,
+    pub count: usize,
+    pub filters: Vec<CompactFilterDto>,
+}

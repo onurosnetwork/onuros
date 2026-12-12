@@ -55,6 +55,7 @@ pub fn create_router(state: AppState) -> Router {
         .route("/v1/chain/proof/commitment/{commitment_hex}", get(get_merkle_proof_by_commitment_route))
         .route("/v1/chain/checkpoint/verify", post(verify_checkpoint_route))
         .route("/v1/chain/prune/status", get(get_prune_status))
+        .route("/v1/chain/filters", get(get_block_filters_route))
         .route("/v1/wallet/notes/scan", post(scan_notes_for_address))
         .route("/v1/wallet/notes/fuzzy-scan", post(fuzzy_scan_route))
         .route("/v1/compliance/verify", post(verify_compliance_route))
@@ -541,6 +542,41 @@ async fn get_prune_status(
         pruned_height,
         current_tip,
         mode: if pruned_height > 0 { "stateless_pruned".to_string() } else { "full_archival".to_string() },
+    }))
+}
+
+/// GET /v1/chain/filters?start={h}&count={N}
+async fn get_block_filters_route(
+    State(state): State<AppState>,
+    axum::extract::Query(params): axum::extract::Query<std::collections::HashMap<String, String>>,
+) -> Result<Json<BlockFiltersResponse>, (StatusCode, String)> {
+    let start_height = params
+        .get("start")
+        .and_then(|s| s.parse::<u64>().ok())
+        .unwrap_or(1);
+    let count = params
+        .get("count")
+        .and_then(|s| s.parse::<u64>().ok())
+        .unwrap_or(100)
+        .clamp(1, 1000);
+
+    let raw_filters = state
+        .store
+        .get_block_filters(start_height, count)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    let filters: Vec<CompactFilterDto> = raw_filters
+        .into_iter()
+        .map(|(h, bytes)| CompactFilterDto {
+            height: h,
+            filter_hex: hex::encode(bytes),
+        })
+        .collect();
+
+    Ok(Json(BlockFiltersResponse {
+        start_height,
+        count: filters.len(),
+        filters,
     }))
 }
 

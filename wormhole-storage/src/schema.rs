@@ -24,6 +24,9 @@ pub const MERKLE_NODES_TABLE: TableDefinition<u64, &[u8; 32]> = TableDefinition:
 /// Table storing per-block atomic rollback undo records: `u64 -> &[u8]` (height -> serialized BlockUndo)
 pub const UNDO_TABLE: TableDefinition<u64, &[u8]> = TableDefinition::new("undo_journal");
 
+/// Table storing 32-byte compact block filters for oblivious Zero-Scan wallet sync: `u64 -> &[u8; 32]`
+pub const COMPACT_FILTERS_TABLE: TableDefinition<u64, &[u8; 32]> = TableDefinition::new("compact_block_filters");
+
 /// Table storing chain metadata: `&str -> &[u8]`
 pub const METADATA_TABLE: TableDefinition<&str, &[u8]> = TableDefinition::new("chain_metadata");
 
