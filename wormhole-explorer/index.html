@@ -793,13 +793,14 @@
 
           <!-- WebWorker Telemetry -->
           <div id="browser-miner-telemetry" style="display: none; background: rgba(0,0,0,0.4); border: 1px solid rgba(255,255,255,0.06); border-radius: 8px; padding: 1rem; font-family: var(--mono); font-size: 0.85rem;">
-            <div style="display: flex; justify-content: space-between; margin-bottom: 0.5rem; color: #cbd5e1;">
+            <div style="display: flex; justify-content: space-between; margin-bottom: 0.5rem; color: #cbd5e1; flex-wrap: wrap; gap: 0.5rem;">
               <span>Status: <span id="worker-status" style="color: #86efac; font-weight: bold;">Initializing WASM...</span></span>
               <span>Hashrate: <span id="worker-hashrate" style="color: var(--accent-cyan); font-weight: bold;">0.00 MH/s</span></span>
             </div>
-            <div style="display: flex; justify-content: space-between; color: #94a3b8;">
+            <div style="display: flex; justify-content: space-between; color: #94a3b8; flex-wrap: wrap; gap: 0.5rem;">
               <span>Current Job: <span id="worker-job" style="color: #fff;">Waiting...</span></span>
-              <span>Blocks Found: <span id="worker-blocks-found" style="color: #fde047; font-weight: bold;">0</span> <span style="color: #fbbf24;">(0 ONRS)</span></span>
+              <span>Mini-Pool Shares: <span id="worker-shares" style="color: #86efac; font-weight: bold;">0</span></span>
+              <span>Blocks Solved: <span id="worker-blocks-found" style="color: #fde047; font-weight: bold;">0</span> <span id="worker-onrs-earned" style="color: #fbbf24;">(0 ONRS)</span></span>
             </div>
           </div>
         </div>
@@ -1564,12 +1565,14 @@
       }
     }
 
-    // --- WebWorker In-Browser Miner Logic ---
+    // --- WebWorker In-Browser Mini-Pool Miner Logic ---
     let minerWorker = null;
     let isMinerRunning = false;
     let blocksFound = 0;
+    let sharesAccepted = 0;
     let minerTimer = null;
-    let lastHashes = 0;
+    let hashesInWindow = 0;
+    let lastHashrateCheck = performance.now();
     let currentJob = null;
 
     async function fetchMiningJob(address) {
@@ -1582,26 +1585,6 @@
         console.warn("Failed to fetch mining job", e);
       }
       return null;
-    }
-
-    async function submitMiningSolution(address, jobId, nonce, blindingHex) {
-      try {
-        const payload = {
-          job_id: jobId,
-          nonce: parseInt(nonce), // Max JS safe int is enough since WASM solves < 2^53
-          miner_address: address,
-          coinbase_blinding_hex: blindingHex
-        };
-        const res = await fetch(`${API_BASE}/v1/mining/submit`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload)
-        });
-        return res.ok;
-      } catch (e) {
-        console.error("Submit solution failed", e);
-        return false;
-      }
     }
 
     function updateMinerUI() {
@@ -1646,51 +1629,74 @@
           minerWorker.onmessage = async (e) => {
             const data = e.data;
             if (data.type === 'PROGRESS') {
-              lastHashes += data.hashesDone;
-            } else if (data.type === 'FOUND') {
-              document.getElementById('worker-status').textContent = 'Submitting Block...';
-              document.getElementById('worker-status').style.color = '#fde047';
-              
+              hashesInWindow += data.hashesDone;
+            } else if (data.type === 'SHARE_FOUND') {
               if (currentJob) {
-                const accepted = await submitMiningSolution(address, data.job_id, data.nonce, currentJob.coinbase_blinding_hex);
-                if (accepted) {
-                  blocksFound++;
-                  document.getElementById('worker-blocks-found').textContent = blocksFound;
-                  document.getElementById('worker-blocks-found').nextElementSibling.textContent = `(${blocksFound * 50} ONRS)`;
-                  document.getElementById('worker-status').textContent = 'Block Accepted!';
-                } else {
-                  document.getElementById('worker-status').textContent = 'Stale Block Rejected';
-                  document.getElementById('worker-status').style.color = '#fca5a5';
+                try {
+                  const payload = {
+                    job_id: data.job_id,
+                    nonce: parseInt(data.nonce),
+                    miner_address: address,
+                    coinbase_blinding_hex: currentJob.coinbase_blinding_hex
+                  };
+                  const res = await fetch(`${API_BASE}/v1/mining/share`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                  });
+                  if (res.ok) {
+                    const resp = await res.json();
+                    if (resp.status === 'share_accepted') {
+                      sharesAccepted++;
+                      document.getElementById('worker-shares').textContent = sharesAccepted;
+                      document.getElementById('worker-status').textContent = `Share #${sharesAccepted} Accepted (+PPLNS)`;
+                      document.getElementById('worker-status').style.color = '#86efac';
+                    } else if (resp.block_solved) {
+                      blocksFound++;
+                      document.getElementById('worker-blocks-found').textContent = blocksFound;
+                      document.getElementById('worker-onrs-earned').textContent = `(${blocksFound * 50} ONRS)`;
+                      document.getElementById('worker-status').textContent = 'BLOCK SOLVED! (+50 ONRS)';
+                      document.getElementById('worker-status').style.color = '#fde047';
+                      fetchChainTip();
+                    }
+                  }
+                } catch (err) {
+                  console.error("Share submit error:", err);
                 }
               }
-              // Immediately fetch next job
-              await assignNextJob(address);
             }
           };
         }
 
-        // Job polling loop (every 5 seconds)
+        // Job assignment loop
         const assignNextJob = async (addr) => {
           if (!isMinerRunning) return;
           const job = await fetchMiningJob(addr);
           if (job && (!currentJob || job.job_id !== currentJob.job_id)) {
             currentJob = job;
-            document.getElementById('worker-job').textContent = `Block #${job.height} (Diff: 0x${job.target_bits.toString(16)})`;
-            document.getElementById('worker-status').textContent = 'Hashing...';
+            document.getElementById('worker-job').textContent = `Block #${job.height} (Pool Share Diff: 0x1f1fffff)`;
+            document.getElementById('worker-status').textContent = 'Hashing Mini-Pool Shares...';
             document.getElementById('worker-status').style.color = '#86efac';
-            minerWorker.postMessage({ command: 'START', job: job });
+            minerWorker.postMessage({ command: 'START', job: job, share_target_bits: 0x1f1fffff });
           }
         };
 
         await assignNextJob(address);
-        minerTimer = setInterval(() => assignNextJob(address), 5000);
+        minerTimer = setInterval(() => assignNextJob(address), 4000);
 
-        // Hashrate Telemetry Loop
+        // Accurate Real-Time Hashrate Telemetry (every 1s)
+        lastHashrateCheck = performance.now();
+        hashesInWindow = 0;
         setInterval(() => {
           if (!isMinerRunning) return;
-          const mhs = (lastHashes / 1_000_000).toFixed(2);
-          document.getElementById('worker-hashrate').textContent = `${mhs} MH/s`;
-          lastHashes = 0;
+          const now = performance.now();
+          const elapsedSecs = (now - lastHashrateCheck) / 1000;
+          if (elapsedSecs > 0.5) {
+            const mhs = ((hashesInWindow / elapsedSecs) / 1_000_000).toFixed(2);
+            document.getElementById('worker-hashrate').textContent = `${mhs} MH/s`;
+            hashesInWindow = 0;
+            lastHashrateCheck = now;
+          }
         }, 1000);
 
       } else {

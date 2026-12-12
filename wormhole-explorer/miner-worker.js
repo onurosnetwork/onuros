@@ -1,6 +1,7 @@
-// Dedicated WebWorker for high-performance in-browser mining using WASM
+// Dedicated WebWorker for high-performance in-browser mini-pool mining using WASM
 let wasmInstance = null;
 let isMining = false;
+let activeJobId = 0;
 
 function hexToBytes(hex) {
     const bytes = [];
@@ -34,59 +35,56 @@ self.onmessage = async (e) => {
     const data = e.data;
     if (data.command === 'START') {
         isMining = true;
+        activeJobId++;
+        const currentJobId = activeJobId;
         
         const wasm = await loadWasm();
         const headerHex = data.job.header_blob_hex;
-        const targetBits = data.job.target_bits;
         
-        if (!headerHex || headerHex.length !== 320) { // 160 bytes
+        // Use Mini-Pool share difficulty target (~16x easier than block target)
+        // This ensures the browser finds shares every 1-3 seconds and earns rewards!
+        const shareTargetBits = data.share_target_bits || 0x1f1fffff;
+        
+        if (!headerHex || headerHex.length !== 320) {
             return;
         }
 
         const headerBytes = hexToBytes(headerHex);
         
-        // Allocate 160 bytes in WASM memory
+        // Allocate 160 bytes in WASM heap
         const ptr = wasm.exports.alloc_memory(160);
         const mem = new Uint8Array(wasm.exports.memory.buffer, ptr, 160);
         mem.set(headerBytes);
         
-        let startNonce = BigInt(Math.floor(Math.random() * 4294967296)) * 4294967296n; // Random 64-bit start
-        const chunkIterations = 100000; // Hash 100k times before yielding to event loop
-        
-        let hashesDone = 0;
+        let startNonce = BigInt(Math.floor(Math.random() * 4294967296)) * 4294967296n;
+        const chunkIterations = 50000; // 50k hashes per chunk (~4ms in WASM)
 
         const mineLoop = () => {
-            if (!isMining) {
+            if (!isMining || currentJobId !== activeJobId) {
                 wasm.exports.free_memory(ptr, 160);
                 return;
             }
 
-            // Execute highly-optimized C/Rust BLAKE3 hashing loop natively inside WebAssembly
-            const winningNonce = wasm.exports.mine_pow_chunk(ptr, targetBits, startNonce, chunkIterations);
-            hashesDone += chunkIterations;
+            // Execute ultra-fast BLAKE3 hashing loop inside WebAssembly
+            const winningNonce = wasm.exports.mine_pow_chunk(ptr, shareTargetBits, startNonce, chunkIterations);
+            
+            // Post real-time hashrate telemetry every chunk
+            self.postMessage({ type: 'PROGRESS', hashesDone: chunkIterations });
 
             if (winningNonce !== 0n && winningNonce !== 0) {
-                // We found a block!
+                // Share or block found!
                 self.postMessage({
-                    type: 'FOUND',
+                    type: 'SHARE_FOUND',
                     nonce: winningNonce.toString(),
-                    hashesDone: hashesDone,
                     job_id: data.job.job_id
                 });
-                wasm.exports.free_memory(ptr, 160);
-                isMining = false; // Wait for next job
-                return;
+                // Continue from next nonce to find more shares
+                startNonce = winningNonce + 1n;
+            } else {
+                startNonce += BigInt(chunkIterations);
             }
 
-            startNonce += BigInt(chunkIterations);
-
-            // Report progress every 500k hashes
-            if (hashesDone % 500000 === 0) {
-                self.postMessage({ type: 'PROGRESS', hashesDone: hashesDone });
-                hashesDone = 0; // Reset counter for next interval
-            }
-
-            // Yield to browser event loop to prevent freezing the worker
+            // Yield briefly to event loop
             setTimeout(mineLoop, 0);
         };
 
@@ -94,5 +92,6 @@ self.onmessage = async (e) => {
 
     } else if (data.command === 'STOP') {
         isMining = false;
+        activeJobId++;
     }
 };
