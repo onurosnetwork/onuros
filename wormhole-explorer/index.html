@@ -1571,6 +1571,7 @@
     let blocksFound = 0;
     let sharesAccepted = 0;
     let minerTimer = null;
+    let hashrateTimer = null;
     let hashesInWindow = 0;
     let lastHashrateCheck = performance.now();
     let currentJob = null;
@@ -1620,53 +1621,68 @@
 
         isMinerRunning = true;
         updateMinerUI();
-        document.getElementById('worker-status').textContent = 'Fetching template...';
+        document.getElementById('worker-status').textContent = 'Initializing WASM Worker...';
         document.getElementById('worker-status').style.color = '#86efac';
 
-        // Spawn Worker
-        if (!minerWorker) {
-          minerWorker = new Worker('/miner-worker.js');
-          minerWorker.onmessage = async (e) => {
-            const data = e.data;
-            if (data.type === 'PROGRESS') {
-              hashesInWindow += data.hashesDone;
-            } else if (data.type === 'SHARE_FOUND') {
-              if (currentJob) {
-                try {
-                  const payload = {
-                    job_id: data.job_id,
-                    nonce: parseInt(data.nonce),
-                    miner_address: address,
-                    coinbase_blinding_hex: currentJob.coinbase_blinding_hex
-                  };
-                  const res = await fetch(`${API_BASE}/v1/mining/share`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(payload)
-                  });
-                  if (res.ok) {
-                    const resp = await res.json();
-                    if (resp.status === 'share_accepted') {
-                      sharesAccepted++;
-                      document.getElementById('worker-shares').textContent = sharesAccepted;
-                      document.getElementById('worker-status').textContent = `Share #${sharesAccepted} Accepted (+PPLNS)`;
-                      document.getElementById('worker-status').style.color = '#86efac';
-                    } else if (resp.block_solved) {
-                      blocksFound++;
-                      document.getElementById('worker-blocks-found').textContent = blocksFound;
-                      document.getElementById('worker-onrs-earned').textContent = `(${blocksFound * 50} ONRS)`;
-                      document.getElementById('worker-status').textContent = 'BLOCK SOLVED! (+50 ONRS)';
-                      document.getElementById('worker-status').style.color = '#fde047';
-                      fetchChainTip();
-                    }
+        // Spawn Worker with cache-busting timestamp to guarantee fresh script
+        if (minerWorker) {
+          minerWorker.terminate();
+          minerWorker = null;
+        }
+
+        minerWorker = new Worker('/miner-worker.js?v=' + Date.now());
+
+        minerWorker.onerror = (err) => {
+          console.error("Worker error:", err);
+          document.getElementById('worker-status').textContent = 'Worker Error: ' + (err.message || 'Script failed');
+          document.getElementById('worker-status').style.color = '#ef4444';
+        };
+
+        minerWorker.onmessage = async (e) => {
+          const data = e.data;
+          if (data.type === 'PROGRESS') {
+            hashesInWindow += data.hashesDone;
+          } else if (data.type === 'STATUS') {
+            document.getElementById('worker-status').textContent = data.message;
+          } else if (data.type === 'ERROR') {
+            document.getElementById('worker-status').textContent = data.message;
+            document.getElementById('worker-status').style.color = '#ef4444';
+          } else if (data.type === 'SHARE_FOUND') {
+            if (currentJob) {
+              try {
+                const payload = {
+                  job_id: data.job_id,
+                  nonce: parseInt(data.nonce),
+                  miner_address: address,
+                  coinbase_blinding_hex: currentJob.coinbase_blinding_hex
+                };
+                const res = await fetch(`${API_BASE}/v1/mining/share`, {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify(payload)
+                });
+                if (res.ok) {
+                  const resp = await res.json();
+                  if (resp.status === 'share_accepted') {
+                    sharesAccepted++;
+                    document.getElementById('worker-shares').textContent = sharesAccepted;
+                    document.getElementById('worker-status').textContent = `Share #${sharesAccepted} Accepted (+PPLNS)`;
+                    document.getElementById('worker-status').style.color = '#86efac';
+                  } else if (resp.block_solved) {
+                    blocksFound++;
+                    document.getElementById('worker-blocks-found').textContent = blocksFound;
+                    document.getElementById('worker-onrs-earned').textContent = `(${blocksFound * 50} ONRS)`;
+                    document.getElementById('worker-status').textContent = 'BLOCK SOLVED! (+50 ONRS)';
+                    document.getElementById('worker-status').style.color = '#fde047';
+                    fetchChainTip();
                   }
-                } catch (err) {
-                  console.error("Share submit error:", err);
                 }
+              } catch (err) {
+                console.error("Share submit error:", err);
               }
             }
-          };
-        }
+          }
+        };
 
         // Job assignment loop
         const assignNextJob = async (addr) => {
@@ -1675,23 +1691,23 @@
           if (job && (!currentJob || job.job_id !== currentJob.job_id)) {
             currentJob = job;
             document.getElementById('worker-job').textContent = `Block #${job.height} (Pool Share Diff: 0x1f1fffff)`;
-            document.getElementById('worker-status').textContent = 'Hashing Mini-Pool Shares...';
-            document.getElementById('worker-status').style.color = '#86efac';
             minerWorker.postMessage({ command: 'START', job: job, share_target_bits: 0x1f1fffff });
           }
         };
 
         await assignNextJob(address);
+        if (minerTimer) clearInterval(minerTimer);
         minerTimer = setInterval(() => assignNextJob(address), 4000);
 
         // Accurate Real-Time Hashrate Telemetry (every 1s)
         lastHashrateCheck = performance.now();
         hashesInWindow = 0;
-        setInterval(() => {
+        if (hashrateTimer) clearInterval(hashrateTimer);
+        hashrateTimer = setInterval(() => {
           if (!isMinerRunning) return;
           const now = performance.now();
           const elapsedSecs = (now - lastHashrateCheck) / 1000;
-          if (elapsedSecs > 0.5) {
+          if (elapsedSecs > 0.4) {
             const mhs = ((hashesInWindow / elapsedSecs) / 1_000_000).toFixed(2);
             document.getElementById('worker-hashrate').textContent = `${mhs} MH/s`;
             hashesInWindow = 0;
@@ -1702,9 +1718,11 @@
       } else {
         isMinerRunning = false;
         if (minerWorker) {
-          minerWorker.postMessage({ command: 'STOP' });
+          minerWorker.terminate();
+          minerWorker = null;
         }
         if (minerTimer) clearInterval(minerTimer);
+        if (hashrateTimer) clearInterval(hashrateTimer);
         updateMinerUI();
       }
     }

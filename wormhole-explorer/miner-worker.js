@@ -11,22 +11,32 @@ function hexToBytes(hex) {
     return bytes;
 }
 
-const importObject = new Proxy({}, {
-    get: () => new Proxy({}, {
-        get: () => () => 0
-    })
-});
+function createWasmImportObject() {
+    const makeModuleProxy = () => new Proxy({}, {
+        get: (target, prop) => {
+            if (prop === '__wbindgen_throw') {
+                return (ptr, len) => { throw new Error('WASM Exception'); };
+            }
+            return () => 0;
+        }
+    });
+
+    return new Proxy({}, {
+        get: (target, moduleName) => makeModuleProxy()
+    });
+}
 
 async function loadWasm() {
     if (wasmInstance) return wasmInstance;
+    const importObject = createWasmImportObject();
     try {
-        const res = await fetch('/wormhole_wasm.wasm');
+        const res = await fetch('/wormhole_wasm.wasm?v=2');
         const bytes = await res.arrayBuffer();
         const wasmModule = await WebAssembly.instantiate(bytes, importObject);
         wasmInstance = wasmModule.instance;
         return wasmInstance;
     } catch (e) {
-        console.error("WASM load error in worker:", e);
+        self.postMessage({ type: 'ERROR', message: 'WASM Load Error: ' + (e.message || e) });
         throw e;
     }
 }
@@ -37,15 +47,21 @@ self.onmessage = async (e) => {
         isMining = true;
         activeJobId++;
         const currentJobId = activeJobId;
+
+        self.postMessage({ type: 'STATUS', message: 'Loading WASM BLAKE3 Engine...' });
         
-        const wasm = await loadWasm();
+        let wasm;
+        try {
+            wasm = await loadWasm();
+        } catch (err) {
+            return;
+        }
+
         const headerHex = data.job.header_blob_hex;
-        
-        // Use Mini-Pool share difficulty target (~16x easier than block target)
-        // This ensures the browser finds shares every 1-3 seconds and earns rewards!
         const shareTargetBits = data.share_target_bits || 0x1f1fffff;
         
         if (!headerHex || headerHex.length !== 320) {
+            self.postMessage({ type: 'ERROR', message: 'Invalid 160-byte block header template' });
             return;
         }
 
@@ -57,7 +73,9 @@ self.onmessage = async (e) => {
         mem.set(headerBytes);
         
         let startNonce = BigInt(Math.floor(Math.random() * 4294967296)) * 4294967296n;
-        const chunkIterations = 50000; // 50k hashes per chunk (~4ms in WASM)
+        const chunkIterations = 100000; // 100k hashes per chunk (~8ms)
+
+        self.postMessage({ type: 'STATUS', message: 'Hashing Active' });
 
         const mineLoop = () => {
             if (!isMining || currentJobId !== activeJobId) {
@@ -65,27 +83,31 @@ self.onmessage = async (e) => {
                 return;
             }
 
-            // Execute ultra-fast BLAKE3 hashing loop inside WebAssembly
-            const winningNonce = wasm.exports.mine_pow_chunk(ptr, shareTargetBits, startNonce, chunkIterations);
-            
-            // Post real-time hashrate telemetry every chunk
-            self.postMessage({ type: 'PROGRESS', hashesDone: chunkIterations });
+            try {
+                // Execute ultra-fast BLAKE3 hashing loop inside WebAssembly
+                const winningNonce = wasm.exports.mine_pow_chunk(ptr, shareTargetBits, startNonce, chunkIterations);
+                
+                // Post real-time hashrate telemetry on every chunk
+                self.postMessage({ type: 'PROGRESS', hashesDone: chunkIterations });
 
-            if (winningNonce !== 0n && winningNonce !== 0) {
-                // Share or block found!
-                self.postMessage({
-                    type: 'SHARE_FOUND',
-                    nonce: winningNonce.toString(),
-                    job_id: data.job.job_id
-                });
-                // Continue from next nonce to find more shares
-                startNonce = winningNonce + 1n;
-            } else {
-                startNonce += BigInt(chunkIterations);
+                if (winningNonce !== 0n && winningNonce !== 0) {
+                    // Share or block found!
+                    self.postMessage({
+                        type: 'SHARE_FOUND',
+                        nonce: winningNonce.toString(),
+                        job_id: data.job.job_id
+                    });
+                    startNonce = winningNonce + 1n;
+                } else {
+                    startNonce += BigInt(chunkIterations);
+                }
+
+                // Immediate yield to worker event loop
+                setTimeout(mineLoop, 0);
+            } catch (loopErr) {
+                self.postMessage({ type: 'ERROR', message: 'Mining Loop Error: ' + loopErr.message });
+                wasm.exports.free_memory(ptr, 160);
             }
-
-            // Yield briefly to event loop
-            setTimeout(mineLoop, 0);
         };
 
         mineLoop();
@@ -93,5 +115,6 @@ self.onmessage = async (e) => {
     } else if (data.command === 'STOP') {
         isMining = false;
         activeJobId++;
+        self.postMessage({ type: 'STATUS', message: 'Miner Stopped' });
     }
 };
