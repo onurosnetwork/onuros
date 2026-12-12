@@ -129,3 +129,72 @@ pub extern "C" fn verify_current_tip_checkpoint(
         0
     }
 }
+
+/// Converts compact target bits into a 256-bit target threshold: `[u8; 32]`.
+fn bits_to_target(bits: u32) -> [u8; 32] {
+    let mut target = [0u8; 32];
+    let exponent = (bits >> 24) as usize;
+    let mantissa = bits & 0x007f_ffff;
+
+    if exponent <= 3 {
+        let val = mantissa >> (8 * (3 - exponent));
+        target[31] = (val & 0xFF) as u8;
+        target[30] = ((val >> 8) & 0xFF) as u8;
+        target[29] = ((val >> 16) & 0xFF) as u8;
+    } else if exponent <= 32 {
+        let offset = 32 - exponent;
+        target[offset] = ((mantissa >> 16) & 0xFF) as u8;
+        if offset + 1 < 32 {
+            target[offset + 1] = ((mantissa >> 8) & 0xFF) as u8;
+        }
+        if offset + 2 < 32 {
+            target[offset + 2] = (mantissa & 0xFF) as u8;
+        }
+    } else {
+        target = [0xFF; 32];
+    }
+    target
+}
+
+/// Accelerates PoW mining directly inside WebAssembly.
+/// Takes a pointer to a 160-byte block header, the target bits, the starting nonce, and the number of iterations.
+/// Returns the winning nonce if found, or 0 if not found.
+#[no_mangle]
+pub extern "C" fn mine_pow_chunk(
+    header_ptr: *mut u8,
+    target_bits: u32,
+    start_nonce: u64,
+    iterations: u32,
+) -> u64 {
+    if header_ptr.is_null() {
+        return 0;
+    }
+
+    let header = unsafe { std::slice::from_raw_parts_mut(header_ptr, 160) };
+    let target = bits_to_target(target_bits);
+    
+    let mut nonce = start_nonce;
+    // Skip 0 to use it as a "not found" sentinel
+    if nonce == 0 {
+        nonce = 1;
+    }
+
+    for _ in 0..iterations {
+        header[152..160].copy_from_slice(&nonce.to_le_bytes());
+        
+        let mut hasher = blake3::Hasher::new();
+        hasher.update(b"ONRS_BLOCK_HEADER_V1");
+        hasher.update(header);
+        
+        if hasher.finalize().as_bytes() <= &target {
+            return nonce;
+        }
+        
+        nonce = nonce.wrapping_add(1);
+        if nonce == 0 {
+            nonce = 1;
+        }
+    }
+    
+    0
+}

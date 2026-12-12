@@ -762,6 +762,43 @@
           </div>
         </div>
 
+        <!-- In-Browser WebWorker Miner Box -->
+        <div style="background: rgba(15, 23, 42, 0.9); border: 1px solid rgba(16, 185, 129, 0.3); border-radius: 12px; padding: 1.25rem; display: flex; flex-direction: column; gap: 1rem; position: relative; overflow: hidden;">
+          <div style="position: absolute; top: -50px; right: -50px; width: 150px; height: 150px; background: rgba(16, 185, 129, 0.1); filter: blur(50px); border-radius: 50%;"></div>
+          
+          <div>
+            <h4 style="font-size: 1.1rem; color: #fff; margin-bottom: 0.25rem; display: flex; align-items: center; gap: 0.5rem;">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#86efac" stroke-width="2"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+              One-Click In-Browser WASM Miner
+            </h4>
+            <p style="color: var(--text-muted); font-size: 0.85rem; max-width: 80%;">
+              Mine blocks natively in this browser tab using our 158 KB WebAssembly BLAKE3 compute engine. Earn 50 ONRS directly to your wallet for every block you find.
+            </p>
+          </div>
+
+          <div style="display: flex; flex-wrap: wrap; gap: 1rem; align-items: flex-end;">
+            <div class="form-group" style="flex: 1; min-width: 280px; margin: 0;">
+              <label style="color: #cbd5e1; font-weight: 600;">Your Payout Address (ONRS_...)</label>
+              <input type="text" id="browser-miner-address" placeholder="ONRS_d2216f22ea54e20fc..." style="width: 100%;">
+            </div>
+            <button id="btn-toggle-miner" class="btn" onclick="toggleBrowserMiner()" style="background: rgba(16, 185, 129, 0.2); border: 1px solid #10b981; color: #86efac; min-width: 140px; padding: 0.75rem;">
+              Start Mining
+            </button>
+          </div>
+
+          <!-- WebWorker Telemetry -->
+          <div id="browser-miner-telemetry" style="display: none; background: rgba(0,0,0,0.4); border: 1px solid rgba(255,255,255,0.06); border-radius: 8px; padding: 1rem; font-family: var(--mono); font-size: 0.85rem;">
+            <div style="display: flex; justify-content: space-between; margin-bottom: 0.5rem; color: #cbd5e1;">
+              <span>Status: <span id="worker-status" style="color: #86efac; font-weight: bold;">Initializing WASM...</span></span>
+              <span>Hashrate: <span id="worker-hashrate" style="color: var(--accent-cyan); font-weight: bold;">0.00 MH/s</span></span>
+            </div>
+            <div style="display: flex; justify-content: space-between; color: #94a3b8;">
+              <span>Current Job: <span id="worker-job" style="color: #fff;">Waiting...</span></span>
+              <span>Blocks Found: <span id="worker-blocks-found" style="color: #fde047; font-weight: bold;">0</span> <span style="color: #fbbf24;">(0 ONRS)</span></span>
+            </div>
+          </div>
+        </div>
+
         <!-- Coinbase Commitment Security Notice -->
         <div style="background: rgba(16, 185, 129, 0.05); border: 1px solid rgba(16, 185, 129, 0.2); border-radius: 8px; padding: 0.9rem; font-size: 0.83rem; color: #cbd5e1; line-height: 1.5;">
           <strong style="color: #86efac;">Coinbase Hash-Binding Security Guarantee:</strong> Onuros Wormhole binds the miner's shielded coinbase note commitment directly into the 160-byte <code>BlockHeader</code> before hashing. Intercepted nonces cannot be hijacked or stolen by man-in-the-middle attackers because changing the payout address alters the header hash and invalidates the PoW solution.
@@ -1519,6 +1556,145 @@
         resEl.style.color = '#fca5a5';
         resEl.style.border = '1px solid rgba(239, 68, 68, 0.3)';
         resEl.textContent = 'WASM STARK Verification Error: ' + err.message;
+      }
+    }
+
+    // --- WebWorker In-Browser Miner Logic ---
+    let minerWorker = null;
+    let isMinerRunning = false;
+    let blocksFound = 0;
+    let minerTimer = null;
+    let lastHashes = 0;
+    let currentJob = null;
+
+    async function fetchMiningJob(address) {
+      try {
+        const res = await fetch(`${API_BASE}/v1/mining/work?address=${address}`);
+        if (res.ok) {
+          return await res.json();
+        }
+      } catch (e) {
+        console.warn("Failed to fetch mining job", e);
+      }
+      return null;
+    }
+
+    async function submitMiningSolution(address, jobId, nonce, blindingHex) {
+      try {
+        const payload = {
+          job_id: jobId,
+          nonce: parseInt(nonce), // Max JS safe int is enough since WASM solves < 2^53
+          miner_address: address,
+          coinbase_blinding_hex: blindingHex
+        };
+        const res = await fetch(`${API_BASE}/v1/mining/submit`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        return res.ok;
+      } catch (e) {
+        console.error("Submit solution failed", e);
+        return false;
+      }
+    }
+
+    function updateMinerUI() {
+      const btn = document.getElementById('btn-toggle-miner');
+      const telemetry = document.getElementById('browser-miner-telemetry');
+      
+      if (isMinerRunning) {
+        btn.textContent = 'Stop Mining';
+        btn.style.background = 'rgba(239, 68, 68, 0.2)';
+        btn.style.borderColor = '#ef4444';
+        btn.style.color = '#fca5a5';
+        telemetry.style.display = 'block';
+      } else {
+        btn.textContent = 'Start Mining';
+        btn.style.background = 'rgba(16, 185, 129, 0.2)';
+        btn.style.borderColor = '#10b981';
+        btn.style.color = '#86efac';
+        document.getElementById('worker-status').textContent = 'Stopped';
+        document.getElementById('worker-status').style.color = 'var(--text-muted)';
+        document.getElementById('worker-hashrate').textContent = '0.00 MH/s';
+      }
+    }
+
+    async function toggleBrowserMiner() {
+      const addrInput = document.getElementById('browser-miner-address');
+      const address = addrInput.value.trim();
+      
+      if (!isMinerRunning) {
+        if (!address.startsWith('ONRS_') || address.length < 60) {
+          alert('Please enter a valid ONRS_ payout address to receive block rewards.');
+          return;
+        }
+
+        isMinerRunning = true;
+        updateMinerUI();
+        document.getElementById('worker-status').textContent = 'Fetching template...';
+        document.getElementById('worker-status').style.color = '#86efac';
+
+        // Spawn Worker
+        if (!minerWorker) {
+          minerWorker = new Worker('/miner-worker.js');
+          minerWorker.onmessage = async (e) => {
+            const data = e.data;
+            if (data.type === 'PROGRESS') {
+              lastHashes += data.hashesDone;
+            } else if (data.type === 'FOUND') {
+              document.getElementById('worker-status').textContent = 'Submitting Block...';
+              document.getElementById('worker-status').style.color = '#fde047';
+              
+              if (currentJob) {
+                const accepted = await submitMiningSolution(address, data.job_id, data.nonce, currentJob.coinbase_blinding_hex);
+                if (accepted) {
+                  blocksFound++;
+                  document.getElementById('worker-blocks-found').textContent = blocksFound;
+                  document.getElementById('worker-blocks-found').nextElementSibling.textContent = `(${blocksFound * 50} ONRS)`;
+                  document.getElementById('worker-status').textContent = 'Block Accepted!';
+                } else {
+                  document.getElementById('worker-status').textContent = 'Stale Block Rejected';
+                  document.getElementById('worker-status').style.color = '#fca5a5';
+                }
+              }
+              // Immediately fetch next job
+              await assignNextJob(address);
+            }
+          };
+        }
+
+        // Job polling loop (every 5 seconds)
+        const assignNextJob = async (addr) => {
+          if (!isMinerRunning) return;
+          const job = await fetchMiningJob(addr);
+          if (job && (!currentJob || job.job_id !== currentJob.job_id)) {
+            currentJob = job;
+            document.getElementById('worker-job').textContent = `Block #${job.height} (Diff: 0x${job.target_bits.toString(16)})`;
+            document.getElementById('worker-status').textContent = 'Hashing...';
+            document.getElementById('worker-status').style.color = '#86efac';
+            minerWorker.postMessage({ command: 'START', job: job });
+          }
+        };
+
+        await assignNextJob(address);
+        minerTimer = setInterval(() => assignNextJob(address), 5000);
+
+        // Hashrate Telemetry Loop
+        setInterval(() => {
+          if (!isMinerRunning) return;
+          const mhs = (lastHashes / 1_000_000).toFixed(2);
+          document.getElementById('worker-hashrate').textContent = `${mhs} MH/s`;
+          lastHashes = 0;
+        }, 1000);
+
+      } else {
+        isMinerRunning = false;
+        if (minerWorker) {
+          minerWorker.postMessage({ command: 'STOP' });
+        }
+        if (minerTimer) clearInterval(minerTimer);
+        updateMinerUI();
       }
     }
 
