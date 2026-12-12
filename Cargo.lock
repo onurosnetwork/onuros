@@ -2791,6 +2791,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "wormhole-stress"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "hex",
+ "mayo-core",
+ "rand 0.10.5",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tokio",
+ "wormhole-protocol",
+]
+
+[[package]]
 name = "wormhole-wallet"
 version = "0.1.0"
 dependencies = [

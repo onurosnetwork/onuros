@@ -80,9 +80,17 @@ impl Mempool {
     pub fn submit(&self, tx: WormholeTransaction) -> Result<(), &'static str> {
         let nullifier = tx.public_inputs.nullifier;
         let fee = tx.public_inputs.fee;
+        let is_faucet = (tx.public_inputs.flags & wormhole_protocol::FLAG_FAUCET_MINT) != 0;
 
-        // 1. Fast pre-check
-        self.fast_preflight_check(&[nullifier], fee)?;
+        // 1. Fast pre-check (allow zero fee for faucet mints)
+        if !is_faucet {
+            self.fast_preflight_check(&[nullifier], fee)?;
+        } else {
+            let pending_nullifiers = self.spent_nullifiers.read();
+            if pending_nullifiers.contains(&nullifier) {
+                return Err("Double spend rejected: Nullifier already reserved in mempool");
+            }
+        }
 
         // 2. Cryptographic and semantic verification
         tx.verify_integrity()?;
