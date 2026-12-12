@@ -1487,12 +1487,12 @@
       if (wasmInstance) return wasmInstance;
       const importObject = createWasmImportObject();
       try {
-        const wasmModule = await WebAssembly.instantiateStreaming(fetch('/wormhole_wasm.wasm'), importObject);
+        const wasmModule = await WebAssembly.instantiateStreaming(fetch('/wormhole_wasm.wasm?v=3'), importObject);
         wasmInstance = wasmModule.instance;
         return wasmInstance;
       } catch (err) {
         console.warn('WASM instantiateStreaming fallback:', err);
-        const res = await fetch('/wormhole_wasm.wasm');
+        const res = await fetch('/wormhole_wasm.wasm?v=3');
         const bytes = await res.arrayBuffer();
         const wasmModule = await WebAssembly.instantiate(bytes, importObject);
         wasmInstance = wasmModule.instance;

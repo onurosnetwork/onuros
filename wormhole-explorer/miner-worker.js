@@ -30,7 +30,7 @@ async function loadWasm() {
     if (wasmInstance) return wasmInstance;
     const importObject = createWasmImportObject();
     try {
-        const res = await fetch('/wormhole_wasm.wasm?v=2');
+        const res = await fetch('/wormhole_wasm.wasm?v=3');
         const bytes = await res.arrayBuffer();
         const wasmModule = await WebAssembly.instantiate(bytes, importObject);
         wasmInstance = wasmModule.instance;
