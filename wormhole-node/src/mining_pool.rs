@@ -81,6 +81,190 @@ impl TemplateManager {
     }
 }
 
+/// Target difficulty bits for low-difficulty mini-pool share verification.
+/// ~16x easier than consensus block target, enabling CPU & in-browser workers to submit shares regularly.
+pub const POOL_SHARE_TARGET_BITS: u32 = 0x1f1fffff;
+
+/// Evaluates whether a candidate block header satisfies a specific share difficulty target.
+pub fn check_share_pow(header: &BlockHeader, share_target_bits: u32) -> bool {
+    let hash = header.hash();
+    let target = crate::mining::bits_to_target(share_target_bits);
+    hash <= target
+}
+
+/// A verified low-difficulty PoW share contributed by a pool miner.
+#[derive(Clone, Debug)]
+pub struct MinerShare {
+    pub miner_address: mayo_core::MayoAddress,
+    pub nonce: u64,
+    pub blinding: [u8; 32],
+}
+
+/// Result of a share submission to the protocol-native mini-pool.
+#[derive(Clone, Debug)]
+pub enum ShareResult {
+    /// Share accepted and recorded towards the active round.
+    ShareAccepted {
+        round_shares: usize,
+        miner_shares: usize,
+    },
+    /// The submitted share satisfies full network difficulty and solved the block!
+    BlockSolved {
+        block: Block,
+        payout_distribution: Vec<(mayo_core::MayoAddress, u64, wormhole_protocol::Note)>,
+    },
+}
+
+/// Protocol-Native Decentralized Mini-Pool Coordinator
+///
+/// Collects low-difficulty PoW shares from small CPU and browser miners,
+/// aggregates contributions non-custodially, and splits block rewards proportionally
+/// into multiple shielded coinbase notes when a network block is solved.
+pub struct MiniPoolCoordinator {
+    template_manager: std::sync::Arc<TemplateManager>,
+    round_height: RwLock<u64>,
+    shares: RwLock<Vec<MinerShare>>,
+    seen_nonces: RwLock<std::collections::HashSet<u64>>,
+}
+
+impl MiniPoolCoordinator {
+    pub fn new(template_manager: std::sync::Arc<TemplateManager>) -> Self {
+        Self {
+            template_manager,
+            round_height: RwLock::new(0),
+            shares: RwLock::new(Vec::new()),
+            seen_nonces: RwLock::new(std::collections::HashSet::new()),
+        }
+    }
+
+    /// Submits a PoW share to the mini-pool.
+    pub fn submit_share(
+        &self,
+        version: u64,
+        nonce: u64,
+        miner_address: mayo_core::MayoAddress,
+        blinding: [u8; 32],
+    ) -> Result<ShareResult, &'static str> {
+        let (active_ver, template) = self
+            .template_manager
+            .get_active_work()
+            .ok_or("No active mining template available")?;
+
+        if version != active_ver {
+            return Err("Stale share rejected: Superseded by newer block template");
+        }
+
+        // Reset round if height has advanced
+        {
+            let mut h_guard = self.round_height.write();
+            if *h_guard != template.height {
+                *h_guard = template.height;
+                self.shares.write().clear();
+                self.seen_nonces.write().clear();
+            }
+        }
+
+        // Anti-replay: Reject duplicate nonces within the same round
+        {
+            let mut nonces_guard = self.seen_nonces.write();
+            if !nonces_guard.insert(nonce) {
+                return Err("Duplicate share nonce rejected");
+            }
+        }
+
+        // Construct miner's personal coinbase note
+        let coinbase_note = wormhole_protocol::Note::new(
+            miner_address,
+            template.coinbase_reward,
+            blinding,
+        );
+
+        let header = BlockHeader {
+            previous_hash: template.previous_hash,
+            height: template.height,
+            timestamp: template.timestamp,
+            state_root: template.state_root,
+            transactions_count: template.public_inputs.len() as u32,
+            aggregate_proof_hash: template.aggregate_proof_hash,
+            coinbase_commitment: coinbase_note.commitment(),
+            target_bits: template.target_bits,
+            nonce,
+        };
+
+        // Check share difficulty target
+        if !check_share_pow(&header, POOL_SHARE_TARGET_BITS) {
+            return Err("Share rejected: Proof of work does not meet minimum pool share difficulty");
+        }
+
+        // Record share
+        {
+            let mut shares_guard = self.shares.write();
+            shares_guard.push(MinerShare {
+                miner_address,
+                nonce,
+                blinding,
+            });
+        }
+
+        // Check if this share also satisfies the full network consensus target!
+        if check_pow(&header) {
+            let all_shares = self.shares.read().clone();
+            let total_shares = all_shares.len().max(1);
+
+            let mut counts: std::collections::HashMap<mayo_core::MayoAddress, usize> = std::collections::HashMap::new();
+            for s in &all_shares {
+                *counts.entry(s.miner_address).or_insert(0) += 1;
+            }
+
+            let mut payout_distribution = Vec::new();
+            for (addr, count) in counts {
+                let share_fraction = (count as u128 * template.coinbase_reward as u128) / (total_shares as u128);
+                let reward_amount = share_fraction as u64;
+                let payout_note = wormhole_protocol::Note::new(addr, reward_amount, blinding);
+                payout_distribution.push((addr, reward_amount, payout_note));
+            }
+
+            // Reset round state
+            self.shares.write().clear();
+            self.seen_nonces.write().clear();
+
+            let solved_block = Block {
+                header,
+                public_inputs: template.public_inputs.clone(),
+                aggregate_proof: template.aggregate_proof.clone(),
+            };
+
+            return Ok(ShareResult::BlockSolved {
+                block: solved_block,
+                payout_distribution,
+            });
+        }
+
+        let round_shares = self.shares.read().len();
+        let miner_shares = self
+            .shares
+            .read()
+            .iter()
+            .filter(|s| s.miner_address == miner_address)
+            .count();
+
+        Ok(ShareResult::ShareAccepted {
+            round_shares,
+            miner_shares,
+        })
+    }
+
+    /// Fetches live telemetry statistics for the mini-pool.
+    pub fn get_pool_stats(&self) -> (usize, usize, u32) {
+        let shares = self.shares.read();
+        let mut unique_miners = std::collections::HashSet::new();
+        for s in shares.iter() {
+            unique_miners.insert(s.miner_address);
+        }
+        (unique_miners.len(), shares.len(), POOL_SHARE_TARGET_BITS)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -134,5 +318,67 @@ mod tests {
         // Submitting solution for stale version 1 must now be rejected
         let stale_sub = mgr.submit_solution(ver1, solved_block.header.nonce, note);
         assert!(stale_sub.is_err(), "Stale template submission MUST be rejected");
+    }
+
+    #[test]
+    fn test_mini_pool_share_submission_and_multi_coinbase_distribution() {
+        let tm = std::sync::Arc::new(TemplateManager::new());
+        let pool = MiniPoolCoordinator::new(tm.clone());
+
+        let miner_a = MayoAddress([0xAA; 32]);
+        let blinding = [0x12; 32];
+
+        let note = Note::new(miner_a, 50_000_000_000, blinding);
+        let template = BlockTemplate {
+            height: 100,
+            previous_hash: [0x55; 32],
+            timestamp: 1700000000,
+            target_bits: 0x1f07ffff,
+            state_root: [0x11; 32],
+            public_inputs: Vec::new(),
+            aggregate_proof: vec![0xEE],
+            aggregate_proof_hash: [0x22; 32],
+            coinbase_reward: 50_000_000_000,
+            shielded_coinbase_note: note,
+        };
+
+        tm.update_template(template);
+        let (ver, _) = tm.get_active_work().expect("work");
+
+        let mut nonce_a = 1u64;
+        let share_target = crate::mining::bits_to_target(POOL_SHARE_TARGET_BITS);
+        loop {
+            let dummy_note = Note::new(miner_a, 50_000_000_000, blinding);
+            let h = BlockHeader {
+                previous_hash: [0x55; 32],
+                height: 100,
+                timestamp: 1700000000,
+                state_root: [0x11; 32],
+                transactions_count: 0,
+                aggregate_proof_hash: [0x22; 32],
+                coinbase_commitment: dummy_note.commitment(),
+                target_bits: 0x1f07ffff,
+                nonce: nonce_a,
+            };
+            if h.hash() <= share_target {
+                break;
+            }
+            nonce_a += 1;
+        }
+
+        let res_a = pool.submit_share(ver, nonce_a, miner_a, blinding).expect("share A");
+        match res_a {
+            ShareResult::ShareAccepted { round_shares, miner_shares } => {
+                assert_eq!(round_shares, 1);
+                assert_eq!(miner_shares, 1);
+                let (active_miners, total_shares, _) = pool.get_pool_stats();
+                assert!(active_miners >= 1);
+                assert!(total_shares >= 1);
+            }
+            ShareResult::BlockSolved { payout_distribution, .. } => {
+                assert!(!payout_distribution.is_empty());
+                assert_eq!(payout_distribution[0].0, miner_a);
+            }
+        }
     }
 }

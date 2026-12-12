@@ -137,12 +137,14 @@ async fn main() {
     let store = WormholeStore::open(Path::new(&cfg.db_path)).expect("Failed to open persistent storage");
     let mempool = Arc::new(Mempool::new());
     let template_manager = Arc::new(wormhole_node::TemplateManager::new());
+    let mini_pool = Arc::new(wormhole_node::MiniPoolCoordinator::new(template_manager.clone()));
     let (ws_sender, _) = broadcast::channel::<WsNotification>(1024);
 
     let state = AppState {
         store: store.clone(),
         mempool: mempool.clone(),
         template_manager: template_manager.clone(),
+        mini_pool: mini_pool.clone(),
         ws_sender: ws_sender.clone(),
         address_notes: Arc::new(parking_lot::RwLock::new(std::collections::HashMap::new())),
     };

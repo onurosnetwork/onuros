@@ -31,6 +31,7 @@ pub struct AppState {
     pub store: WormholeStore,
     pub mempool: Arc<Mempool>,
     pub template_manager: Arc<wormhole_node::TemplateManager>,
+    pub mini_pool: Arc<wormhole_node::MiniPoolCoordinator>,
     pub ws_sender: broadcast::Sender<WsNotification>,
     pub address_notes: Arc<parking_lot::RwLock<std::collections::HashMap<String, Vec<ScannedNoteDto>>>>,
 }
@@ -61,6 +62,8 @@ pub fn create_router(state: AppState) -> Router {
         .route("/v1/compliance/verify", post(verify_compliance_route))
         .route("/v1/mining/work", get(get_mining_work))
         .route("/v1/mining/submit", post(submit_mining_solution))
+        .route("/v1/mining/share", post(submit_pool_share))
+        .route("/v1/mining/pool/stats", get(get_pool_stats_route))
         .route("/v1/ws", get(websocket_handler))
         .layer(middleware::from_fn(cors_middleware))
         .layer(axum::extract::DefaultBodyLimit::max(4 * 1024 * 1024))
@@ -801,6 +804,111 @@ async fn submit_mining_solution(
     Ok(Json(MiningSubmitResponse {
         status: "accepted".to_string(),
         block_hash: block_hash_hex,
+    }))
+}
+
+/// POST /v1/mining/share
+async fn submit_pool_share(
+    State(state): State<AppState>,
+    Json(payload): Json<ShareSubmitRequest>,
+) -> Result<Json<ShareSubmitResponse>, (StatusCode, String)> {
+    let version = payload.job_id.parse::<u64>().map_err(|_| {
+        (StatusCode::BAD_REQUEST, "Invalid job ID".to_string())
+    })?;
+
+    let mut address_bytes = [0u8; 32];
+    if payload.miner_address.starts_with("ONRS_") && payload.miner_address.len() == 69 {
+        let decoded = hex::decode(&payload.miner_address[5..])
+            .map_err(|e| (StatusCode::BAD_REQUEST, format!("Invalid address hex: {e}")))?;
+        address_bytes.copy_from_slice(&decoded);
+    } else {
+        return Err((StatusCode::BAD_REQUEST, "Invalid miner address format".to_string()));
+    }
+    let miner_address = mayo_core::MayoAddress(address_bytes);
+
+    let blinding_bytes = hex::decode(&payload.coinbase_blinding_hex)
+        .map_err(|e| (StatusCode::BAD_REQUEST, format!("Invalid blinding hex: {e}")))?;
+    if blinding_bytes.len() != 32 {
+        return Err((StatusCode::BAD_REQUEST, "Blinding must be 32 bytes".to_string()));
+    }
+    let mut blinding = [0u8; 32];
+    blinding.copy_from_slice(&blinding_bytes);
+
+    // Submit share to mini-pool coordinator
+    let result = state
+        .mini_pool
+        .submit_share(version, payload.nonce, miner_address, blinding)
+        .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
+
+    match result {
+        wormhole_node::ShareResult::ShareAccepted { round_shares, miner_shares } => {
+            Ok(Json(ShareSubmitResponse {
+                status: "share_accepted".to_string(),
+                round_shares,
+                miner_shares,
+                block_solved: false,
+                block_hash: None,
+            }))
+        }
+        wormhole_node::ShareResult::BlockSolved { block, payout_distribution } => {
+            let block_hash_hex = hex::encode(block.header.hash());
+
+            // Commit block to storage
+            state.store.commit_block(&block)
+                .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to commit block: {e}")))?;
+
+            // Record each proportional coinbase payout for contributing miners
+            let now_ts = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs();
+            let current_leaf = state.store.get_note_count().unwrap_or(0);
+
+            {
+                let mut map = state.address_notes.write();
+                for (idx, (payout_addr, reward, note)) in payout_distribution.iter().enumerate() {
+                    let addr_str = format!("ONRS_{}", hex::encode(payout_addr.0));
+                    let list = map.entry(addr_str).or_default();
+                    let id = (list.len() + 1) as u64;
+                    list.push(ScannedNoteDto {
+                        id,
+                        value: *reward,
+                        commitment_hex: hex::encode(note.commitment()),
+                        tx_hash: block_hash_hex.clone(),
+                        timestamp: now_ts,
+                        blinding_hex: hex::encode(note.blinding),
+                        spending_secret_hex: "".to_string(),
+                        leaf_index: current_leaf.saturating_sub(payout_distribution.len() as u64 - idx as u64),
+                    });
+                }
+            }
+
+            // Broadcast new block
+            let block_dto = BlockResponse::from(&block);
+            let _ = state.ws_sender.send(WsNotification::NewBlock(block_dto));
+
+            // Refresh mining template
+            if let Ok(Some(new_template)) = BlockAssemblerService::new(state.store.clone(), state.mempool.clone(), state.ws_sender.clone()).produce_template(5000) {
+                state.template_manager.update_template(new_template);
+            }
+
+            Ok(Json(ShareSubmitResponse {
+                status: "block_solved".to_string(),
+                round_shares: payout_distribution.len(),
+                miner_shares: 1,
+                block_solved: true,
+                block_hash: Some(block_hash_hex),
+            }))
+        }
+    }
+}
+
+/// GET /v1/mining/pool/stats
+async fn get_pool_stats_route(
+    State(state): State<AppState>,
+) -> Result<Json<PoolStatsResponse>, (StatusCode, String)> {
+    let (active_miners, round_shares, share_target_bits) = state.mini_pool.get_pool_stats();
+    Ok(Json(PoolStatsResponse {
+        active_miners,
+        round_shares,
+        share_target_bits,
     }))
 }
 

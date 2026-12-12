@@ -19,5 +19,8 @@ pub use genesis::*;
 pub use light_client::LightClient;
 pub use mempool::Mempool;
 pub use mining::*;
-pub use mining_pool::TemplateManager;
+pub use mining_pool::{
+    check_share_pow, MinerShare, MiniPoolCoordinator, ShareResult, TemplateManager,
+    POOL_SHARE_TARGET_BITS,
+};
 pub use p2p::*;

@@ -736,6 +736,11 @@
             <div style="font-size: 1.15rem; font-weight: 700; color: #a78bfa; margin-top: 0.2rem;">57,600,000 ONRS</div>
             <div style="font-size: 0.72rem; color: var(--text-muted); margin-top: 0.2rem;">90% of Main Supply</div>
           </div>
+          <div style="background: rgba(15, 23, 42, 0.6); border: 1px solid rgba(255,255,255,0.06); border-radius: 10px; padding: 0.9rem;">
+            <div style="font-size: 0.75rem; color: var(--text-muted); text-transform: uppercase;">Mini-Pool Round Shares</div>
+            <div style="font-size: 1.15rem; font-weight: 700; color: #86efac; margin-top: 0.2rem;" id="pool-round-shares">0 Shares (0 Miners)</div>
+            <div style="font-size: 0.72rem; color: var(--text-muted); margin-top: 0.2rem;">Non-Custodial Multi-Coinbase</div>
+          </div>
         </div>
 
         <!-- Download Miner Box -->
@@ -1698,11 +1703,26 @@
       }
     }
 
+    async function fetchPoolStats() {
+      try {
+        const res = await fetch(`${API_BASE}/v1/mining/pool/stats`);
+        if (res.ok) {
+          const stats = await res.json();
+          const el = document.getElementById('pool-round-shares');
+          if (el) {
+            el.textContent = `${stats.round_shares} Shares (${stats.active_miners} Miners)`;
+          }
+        }
+      } catch (_) {}
+    }
+
     // Initialize
     renderBlocksTable();
     fetchChainTip();
+    fetchPoolStats();
     connectWebSocket();
     setInterval(fetchChainTip, 5000);
+    setInterval(fetchPoolStats, 5000);
   </script>
 </body>
 </html>

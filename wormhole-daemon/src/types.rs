@@ -226,3 +226,27 @@ pub struct BlockFiltersResponse {
     pub count: usize,
     pub filters: Vec<CompactFilterDto>,
 }
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct ShareSubmitRequest {
+    pub job_id: String,
+    pub nonce: u64,
+    pub miner_address: String,
+    pub coinbase_blinding_hex: String,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct ShareSubmitResponse {
+    pub status: String,
+    pub round_shares: usize,
+    pub miner_shares: usize,
+    pub block_solved: bool,
+    pub block_hash: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct PoolStatsResponse {
+    pub active_miners: usize,
+    pub round_shares: usize,
+    pub share_target_bits: u32,
+}
