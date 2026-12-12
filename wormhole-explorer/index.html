@@ -717,21 +717,20 @@
               </div>
             </div>
 
-            <!-- Hash-for-Gas Toggle -->
-            <div style="margin-top: 1rem; background: rgba(0, 242, 254, 0.05); border: 1px solid rgba(0, 242, 254, 0.2); border-radius: 8px; padding: 0.85rem; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem;">
+            <!-- Mandatory Anti-Spam Network Fee Banner -->
+            <div style="margin-top: 1rem; background: rgba(16, 185, 129, 0.08); border: 1px solid rgba(16, 185, 129, 0.25); border-radius: 8px; padding: 0.85rem; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem;">
               <div>
-                <div style="font-size: 0.85rem; font-weight: 700; color: var(--accent-cyan); display: flex; align-items: center; gap: 0.4rem;">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
-                  Hash-for-Gas (Zero-Token Network Fee)
+                <div style="font-size: 0.85rem; font-weight: 700; color: #86efac; display: flex; align-items: center; gap: 0.4rem;">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#86efac" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                  Mandatory Anti-DDoS Network Fee: 0.001 ONRS
                 </div>
                 <div style="font-size: 0.75rem; color: var(--text-muted); margin-top: 0.2rem;">
-                  Pays for admission using in-browser micro-PoW (~15ms in WebAssembly). Deducts 0 ONRS from your balance!
+                  To protect the network against mempool exhaustion &amp; spam attacks, every transfer includes a 0.001 ONRS fee paid to block miners.
                 </div>
               </div>
-              <label style="display: flex; align-items: center; gap: 0.5rem; cursor: pointer; color: #fff; font-size: 0.85rem;">
-                <input type="checkbox" id="wallet-send-gasless" checked style="width: 18px; height: 18px; accent-color: var(--accent-cyan);">
-                Enable Zero-Fee Transfer
-              </label>
+              <div style="font-family: var(--mono); font-size: 0.88rem; font-weight: 800; color: #86efac; background: rgba(0,0,0,0.3); padding: 0.25rem 0.6rem; border-radius: 6px;">
+                0.001 ONRS
+              </div>
             </div>
 
             <button class="btn" onclick="handleSendTransfer()" id="btn-send-transfer" style="margin-top: 1.25rem; width: 100%; padding: 0.75rem; font-size: 0.95rem;">
@@ -2178,7 +2177,6 @@
       if (!sessionKeypair) return;
       const recipient = document.getElementById('wallet-send-recipient').value.trim();
       const amountVal = parseFloat(document.getElementById('wallet-send-amount').value);
-      const isGasless = document.getElementById('wallet-send-gasless').checked;
       const statusEl = document.getElementById('wallet-send-status');
 
       if (!recipient.startsWith('ONRS_') || recipient.length < 60) {
@@ -2190,19 +2188,19 @@
         return;
       }
 
+      const feeAtomic = 100000; // 0.001 ONRS mandatory anti-DDoS fee
       const amountAtomic = Math.floor(amountVal * 100000000);
-      const fundingNote = sessionNotes.find(n => n.value >= amountAtomic);
+      const totalRequired = amountAtomic + feeAtomic;
+      const fundingNote = sessionNotes.find(n => n.value >= totalRequired);
       if (!fundingNote) {
-        alert(`Insufficient balance. You need a single note with at least ${amountVal} ONRS.`);
+        alert(`Insufficient balance. You need a note with at least ${(totalRequired / 100000000).toFixed(4)} ONRS (including the 0.001 ONRS network anti-DDoS fee).`);
         return;
       }
 
       statusEl.style.display = 'block';
       statusEl.style.background = 'rgba(0, 242, 254, 0.1)';
       statusEl.style.color = 'var(--accent-cyan)';
-      statusEl.textContent = isGasless
-        ? 'Solving Hash-for-Gas micro-PoW & signing with MAYO-3 in WebAssembly...'
-        : 'Signing shielded transfer with MAYO-3 in WebAssembly...';
+      statusEl.textContent = 'Signing shielded transfer with post-quantum MAYO-3 in WebAssembly...';
 
       try {
         const proofRes = await fetch(`${API_BASE}/v1/chain/proof/leaf/${fundingNote.leaf_index || 0}`);
@@ -2222,7 +2220,7 @@
           merkle_siblings_hex: proofData.siblings || new Array(32).fill("00".repeat(32)),
           recipient_address: recipient,
           amount: amountAtomic,
-          is_gasless: isGasless
+          is_gasless: false
         };
 
         const jsonStr = JSON.stringify(transferReq);
@@ -2250,7 +2248,7 @@
           const txRes = await submitRes.json();
           statusEl.style.background = 'rgba(16, 185, 129, 0.15)';
           statusEl.style.color = '#86efac';
-          statusEl.innerHTML = `<strong>✓ Shielded Transfer Broadcasted!</strong><br>Tx Hash: ${txRes.tx_hash}<br>Fee: 0 ONRS (Hash-for-Gas micro-PoW Verified)`;
+          statusEl.innerHTML = `<strong>✓ Shielded Transfer Broadcasted!</strong><br>Tx Hash: ${txRes.tx_hash}<br>Network Fee Paid: 0.001 ONRS (Anti-Spam Security)`;
           handleSyncWalletFilters();
         } else {
           const errText = await submitRes.text();

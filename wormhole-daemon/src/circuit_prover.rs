@@ -133,12 +133,12 @@ mod tests {
         let sender = MayoKeyPair::generate(&mut rng).expect("sender");
         let recip = MayoKeyPair::generate(&mut rng).expect("recip");
 
-        let input_note = Note::new(sender.public_key.address(), 100_000, [0x11; 32]);
+        let input_note = Note::new(sender.public_key.address(), 1_000_000, [0x11; 32]);
         let leaf = tree.append(input_note.commitment());
         let root = tree.root();
         let proof = tree.prove(leaf).expect("proof");
 
-        let out_note = Note::new(recip.public_key.address(), 90_000, [0x22; 32]);
+        let out_note = Note::new(recip.public_key.address(), 900_000, [0x22; 32]);
         let tx = WormholeTransaction::create(
             &sender,
             [0x33; 32],
@@ -146,7 +146,7 @@ mod tests {
             proof,
             root,
             out_note,
-            10_000,
+            wormhole_protocol::MINIMUM_TX_FEE,
             &mut rng,
         )
         .expect("tx");

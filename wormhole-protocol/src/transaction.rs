@@ -10,9 +10,11 @@ use zeroize::{Zeroize, ZeroizeOnDrop};
 /// Flag indicating an authorized on-chain Faucet Mint transaction.
 pub const FLAG_FAUCET_MINT: u64 = 0x01;
 
-/// Flag indicating a Hash-for-Gas transaction where admission fee is paid with micro-PoW.
-/// The 64-bit `fee` field holds the solved `gas_nonce` (0 bytes added bloat).
+/// Flag indicating an authorized micro-PoW rate-limited transaction.
 pub const FLAG_HASH_FOR_GAS: u64 = 0x02;
+
+/// Minimum mandatory transaction fee (0.001 ONRS = 100,000 atomic units) required to protect against spam & mempool DDoS attacks.
+pub const MINIMUM_TX_FEE: u64 = 100_000;
 
 /// Default difficulty target for Hash-for-Gas micro-PoW (~15,000 to 40,000 BLAKE3 iterations).
 /// Solvable in ~10-25 milliseconds on consumer CPU/mobile devices without noticeable lag.
@@ -325,25 +327,18 @@ impl WormholeTransaction {
             return Err("Public output commitment does not match output note");
         }
 
-        // Rule 5: Balance conservation and gas check
-        if (self.public_inputs.flags & FLAG_HASH_FOR_GAS) != 0 {
-            // Hash-for-Gas: Verify micro-PoW hash satisfies difficulty target
-            if !verify_hash_for_gas(&self.public_inputs) {
-                return Err("Hash-for-Gas verification failed: Micro-PoW hash exceeds difficulty target");
-            }
-            // In Hash-for-Gas, input equals output (0 token fee deducted from balance)
-            if self.input_note.value != self.output_note.value {
-                return Err("Balance conservation violation: Hash-for-Gas requires input == output (0 token fee)");
-            }
-        } else {
-            let expected_input = self
-                .output_note
-                .value
-                .checked_add(self.public_inputs.fee)
-                .ok_or("Fee overflow")?;
-            if self.input_note.value != expected_input {
-                return Err("Balance conservation violation: input != output + fee");
-            }
+        // Rule 5: Balance conservation and mandatory anti-spam network fee
+        if self.public_inputs.fee < MINIMUM_TX_FEE {
+            return Err("Transaction fee below mandatory protocol minimum: at least 0.001 ONRS (100,000 atomic units) required to prevent spam attacks");
+        }
+
+        let expected_input = self
+            .output_note
+            .value
+            .checked_add(self.public_inputs.fee)
+            .ok_or("Fee overflow")?;
+        if self.input_note.value != expected_input {
+            return Err("Balance conservation violation: input != output + fee");
         }
 
         // Rule 6: MAYO-3 signature verification
@@ -386,16 +381,16 @@ mod tests {
         // 2. Setup state tree with sender's input note
         let mut tree = IncrementalMerkleTree::new();
         let spending_secret = [0x55; 32];
-        let input_note = Note::new(sender_addr, 100_000, [0x11; 32]);
+        let input_note = Note::new(sender_addr, 1_000_000, [0x11; 32]);
         let input_cm = input_note.commitment();
         let leaf_idx = tree.append(input_cm);
 
         let anchor = tree.root();
         let proof = tree.prove(leaf_idx).expect("merkle proof");
 
-        // 3. Create output note (90,000 sent to recipient, 10,000 fee)
-        let output_note = Note::new(recipient_addr, 90_000, [0x22; 32]);
-        let fee = 10_000;
+        // 3. Create output note (900,000 sent to recipient, 100,000 fee = 0.001 ONRS)
+        let output_note = Note::new(recipient_addr, 900_000, [0x22; 32]);
+        let fee = MINIMUM_TX_FEE;
 
         // 4. Build and sign transaction
         let tx = WormholeTransaction::create(
@@ -415,17 +410,17 @@ mod tests {
 
         // 6. Hostile check: Tamper with output amount
         let mut hostile_tx = tx.clone();
-        hostile_tx.output_note.value = 95_000; // balance cheat
+        hostile_tx.output_note.value = 950_000; // balance cheat
         assert!(hostile_tx.verify_integrity().is_err());
 
-        // 7. Hostile check: Tamper with fee
+        // 7. Hostile check: Tamper with fee below minimum
         let mut hostile_tx2 = tx.clone();
-        hostile_tx2.public_inputs.fee = 5_000;
+        hostile_tx2.public_inputs.fee = 50_000; // Below MINIMUM_TX_FEE
         assert!(hostile_tx2.verify_integrity().is_err());
     }
 
     #[test]
-    fn test_hash_for_gas_zero_token_fee_lifecycle() {
+    fn test_mandatory_anti_spam_fee_rejection() {
         let mut rng = rand::rng();
 
         let sender_kp = MayoKeyPair::generate(&mut rng).expect("sender keygen");
@@ -439,28 +434,38 @@ mod tests {
         let anchor = tree.root();
         let proof = tree.prove(leaf_idx).expect("merkle proof");
 
-        // Zero token fee: recipient receives full 500,000 ONRS!
+        // Hostile spam transaction attempting 0 fee
         let output_note = Note::new(recipient_kp.public_key.address(), 500_000, [0x44; 32]);
 
-        // Build and solve micro-PoW
-        let gasless_tx = WormholeTransaction::create_hash_for_gas(
+        let zero_fee_tx = WormholeTransaction::create(
             &sender_kp,
             spending_secret,
             input_note.clone(),
-            proof,
+            proof.clone(),
             anchor,
             output_note.clone(),
+            0, // 0 fee!
             &mut rng,
         )
-        .expect("gasless tx creation");
+        .expect("tx creation");
 
-        // 1. Verify transaction integrity (validates micro-PoW and 0 token fee)
-        assert_eq!(gasless_tx.public_inputs.flags, FLAG_HASH_FOR_GAS);
-        assert!(gasless_tx.verify_integrity().is_ok());
+        // Must be rejected by consensus rules
+        assert!(zero_fee_tx.verify_integrity().is_err());
 
-        // 2. Hostile check: Invalidate micro-PoW by tampering with gas_nonce
-        let mut invalid_pow_tx = gasless_tx.clone();
-        invalid_pow_tx.public_inputs.fee ^= 0xFF;
-        assert!(invalid_pow_tx.verify_integrity().is_err());
+        // Compliant transaction paying 0.001 ONRS minimum fee
+        let compliant_out = Note::new(recipient_kp.public_key.address(), 400_000, [0x44; 32]);
+        let compliant_tx = WormholeTransaction::create(
+            &sender_kp,
+            spending_secret,
+            input_note,
+            proof,
+            anchor,
+            compliant_out,
+            MINIMUM_TX_FEE,
+            &mut rng,
+        )
+        .expect("tx creation");
+
+        assert!(compliant_tx.verify_integrity().is_ok());
     }
 }

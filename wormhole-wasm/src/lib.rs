@@ -370,35 +370,33 @@ pub extern "C" fn wasm_wallet_create_transfer(json_ptr: *const u8, json_len: usi
         siblings,
     };
 
+    let fee = wormhole_protocol::MINIMUM_TX_FEE; // 100,000 atomic units = 0.001 ONRS mandatory anti-DDoS fee
+    let required_input = match req.amount.checked_add(fee) {
+        Some(sum) => sum,
+        None => return string_to_ptr("{\"error\":\"Amount overflow\"}".to_string()),
+    };
+    if req.input_value < required_input {
+        return string_to_ptr(format!(
+            "{{\"error\":\"Insufficient input note balance (have {} ONRS, need {} ONRS + 0.001 ONRS network fee)\"}}",
+            req.input_value as f64 / 100_000_000.0,
+            req.amount as f64 / 100_000_000.0
+        ));
+    }
+
     let mut rng = rand::rng();
 
-    let tx = if req.is_gasless {
-        match wormhole_protocol::WormholeTransaction::create_hash_for_gas(
-            &keypair,
-            spending_secret,
-            input_note,
-            merkle_proof,
-            anchor,
-            output_note.clone(),
-            &mut rng,
-        ) {
-            Ok(t) => t,
-            Err(e) => return string_to_ptr(format!("{{\"error\":\"Hash-for-Gas error: {}\"}}", e)),
-        }
-    } else {
-        match wormhole_protocol::WormholeTransaction::create(
-            &keypair,
-            spending_secret,
-            input_note,
-            merkle_proof,
-            anchor,
-            output_note.clone(),
-            0,
-            &mut rng,
-        ) {
-            Ok(t) => t,
-            Err(e) => return string_to_ptr(format!("{{\"error\":\"Transfer error: {}\"}}", e)),
-        }
+    let tx = match wormhole_protocol::WormholeTransaction::create(
+        &keypair,
+        spending_secret,
+        input_note,
+        merkle_proof,
+        anchor,
+        output_note.clone(),
+        fee,
+        &mut rng,
+    ) {
+        Ok(t) => t,
+        Err(e) => return string_to_ptr(format!("{{\"error\":\"Transfer error: {}\"}}", e)),
     };
 
     let submit_payload = serde_json::json!({

@@ -145,6 +145,9 @@ impl BlockAssemblerService {
             .unwrap_or_default();
         let target_bits = wormhole_node::calculate_next_target_bits(&recent_headers);
 
+        let total_fees: u64 = valid_txs.iter().map(|tx| tx.public_inputs.fee).sum();
+        let block_reward = (50 * wormhole_node::COIN).saturating_add(total_fees);
+
         Ok(Some(wormhole_node::BlockTemplate {
             height: next_height,
             previous_hash,
@@ -154,10 +157,10 @@ impl BlockAssemblerService {
             public_inputs,
             aggregate_proof,
             aggregate_proof_hash,
-            coinbase_reward: 50 * wormhole_node::COIN, // 50 ONRS
+            coinbase_reward: block_reward,
             shielded_coinbase_note: wormhole_protocol::Note::new(
                 mayo_core::MayoAddress([0; 32]), // Dummy owner
-                50 * wormhole_node::COIN,
+                block_reward,
                 [0; 32], // Dummy blinding
             ),
         }))

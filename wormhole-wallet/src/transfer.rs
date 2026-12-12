@@ -88,19 +88,25 @@ pub fn create_gasless_transfer<R: CryptoRng + Rng>(
         .get_merkle_proof(tracked.leaf_index)
         .map_err(|_| "Failed to fetch Merkle proof from storage")?;
 
-    // 3. Form output note for recipient with full value (0 token fee)
+    // 3. Form output note for recipient, deducting mandatory network anti-spam fee (0.001 ONRS)
+    let fee = wormhole_protocol::MINIMUM_TX_FEE;
+    if input_note.value <= fee {
+        return Err("Insufficient balance: Note value must exceed minimum network fee (0.001 ONRS)");
+    }
+    let output_val = input_note.value - fee;
     let mut out_blinding = [0u8; 32];
     rng.fill(&mut out_blinding);
-    let output_note = Note::new(recipient, input_note.value, out_blinding);
+    let output_note = Note::new(recipient, output_val, out_blinding);
 
-    // 4. Build and sign Hash-for-Gas transaction (micro-PoW solved automatically)
-    let tx = WormholeTransaction::create_hash_for_gas(
+    // 4. Build and sign transaction with mandatory network fee
+    let tx = WormholeTransaction::create(
         &account.keypair,
         spending_secret,
         input_note,
         merkle_proof,
         anchor,
         output_note,
+        fee,
         rng,
     )?;
 

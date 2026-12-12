@@ -80,24 +80,25 @@ mod tests {
         let balance = wallet_state.sync_with_store(&store, my_address).expect("sync");
         assert_eq!(balance, 1_000_000);
 
-        // 5. Send 950,000 ONRS to Alice (with 50,000 fee)
+        // 5. Send 900,000 ONRS to Alice (with 100,000 minimum fee)
         let alice_kp = MayoKeyPair::generate(&mut rng).expect("alice keypair");
         let alice_address = alice_kp.public_key.address();
 
+        let fee = wormhole_protocol::MINIMUM_TX_FEE;
         let tx = create_transfer(
             &account,
             &wallet_state,
             &store,
             alice_address,
-            950_000,
-            50_000,
+            900_000,
+            fee,
             &mut rng,
         )
         .expect("create transfer");
 
         // 6. Verify created transaction
-        assert_eq!(tx.public_inputs.fee, 50_000);
-        assert_eq!(tx.output_note.value, 950_000);
+        assert_eq!(tx.public_inputs.fee, fee);
+        assert_eq!(tx.output_note.value, 900_000);
         assert_eq!(tx.output_note.owner, alice_address);
         assert!(tx.verify_integrity().is_ok());
 
@@ -162,19 +163,19 @@ mod tests {
         let bob_kp = MayoKeyPair::generate(&mut rng).expect("bob keypair");
         let bob_address = bob_kp.public_key.address();
 
-        // Create Zero-Token Hash-for-Gas transfer
-        let gasless_tx = create_gasless_transfer(
+        // Create transfer paying mandatory network anti-spam fee
+        let tx = create_gasless_transfer(
             &account,
             &wallet_state,
             &store,
             bob_address,
-            500_000,
+            400_000,
             &mut rng,
         )
-        .expect("create gasless transfer");
+        .expect("create transfer");
 
-        assert_eq!(gasless_tx.public_inputs.flags, wormhole_protocol::FLAG_HASH_FOR_GAS);
-        assert_eq!(gasless_tx.output_note.value, 500_000); // 0 fee deducted!
-        assert!(gasless_tx.verify_integrity().is_ok());
+        assert_eq!(tx.public_inputs.fee, wormhole_protocol::MINIMUM_TX_FEE);
+        assert_eq!(tx.output_note.value, 400_000); // 100,000 fee deducted
+        assert!(tx.verify_integrity().is_ok());
     }
 }

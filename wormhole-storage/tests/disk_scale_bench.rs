@@ -54,6 +54,7 @@ fn bench_disk_storage_scale() {
             aggregate_proof_hash: [0xEE; 32],
             target_bits: 0x1f07ffff,
             nonce: 0,
+            coinbase_commitment: [0u8; 32],
         };
 
         let block = Block {

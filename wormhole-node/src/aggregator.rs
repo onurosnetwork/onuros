@@ -139,7 +139,8 @@ mod tests {
         let proof = tree.prove(leaf_idx).expect("proof");
 
         // 2. Build transaction
-        let out_note = Note::new(recipient.public_key.address(), 490_000, [0x02; 32]);
+        let fee = wormhole_protocol::MINIMUM_TX_FEE;
+        let out_note = Note::new(recipient.public_key.address(), 400_000, [0x02; 32]);
         let tx = WormholeTransaction::create(
             &sender,
             [0x11; 32],
@@ -147,7 +148,7 @@ mod tests {
             proof,
             anchor,
             out_note,
-            10_000,
+            fee,
             &mut rng,
         )
         .expect("tx");

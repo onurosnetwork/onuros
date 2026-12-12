@@ -29,5 +29,5 @@ pub use tiered_tx::{
 };
 pub use transaction::{
     solve_hash_for_gas, verify_hash_for_gas, WormholeTransaction, FAUCET_TREASURY_SEED,
-    FLAG_FAUCET_MINT, FLAG_HASH_FOR_GAS, HASH_FOR_GAS_TARGET_BITS,
+    FLAG_FAUCET_MINT, FLAG_HASH_FOR_GAS, HASH_FOR_GAS_TARGET_BITS, MINIMUM_TX_FEE,
 };

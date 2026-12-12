@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use wormhole_protocol::WormholeTransaction;
 
 pub const DEFAULT_MAX_MEMPOOL_CAPACITY: usize = 10_000;
-pub const MIN_FEE_ATOMIC_ONRS: u64 = 10;
+pub const MIN_FEE_ATOMIC_ONRS: u64 = wormhole_protocol::MINIMUM_TX_FEE; // 100,000 atomic units = 0.001 ONRS minimum anti-DDoS fee
 
 /// Bounded in-memory mempool with fast pre-checks, fee-priority eviction, and nullifier reservation.
 pub struct Mempool {
@@ -81,10 +81,9 @@ impl Mempool {
         let nullifier = tx.public_inputs.nullifier;
         let fee = tx.public_inputs.fee;
         let is_faucet = (tx.public_inputs.flags & wormhole_protocol::FLAG_FAUCET_MINT) != 0;
-        let is_hash_for_gas = (tx.public_inputs.flags & wormhole_protocol::FLAG_HASH_FOR_GAS) != 0;
 
-        // 1. Fast pre-check (allow zero fee for faucet mints and hash-for-gas)
-        if !is_faucet && !is_hash_for_gas {
+        // 1. Fast pre-check (Faucet mints are exempt; all user transactions must pay >= MIN_FEE_ATOMIC_ONRS)
+        if !is_faucet {
             self.fast_preflight_check(&[nullifier], fee)?;
         } else {
             let pending_nullifiers = self.spent_nullifiers.read();
@@ -219,22 +218,22 @@ mod tests {
     #[test]
     fn test_mempool_fast_preflight_and_eviction() {
         let mempool = Mempool::new_with_capacity(2);
-        let tx1 = dummy_tx(100_000, 50);
-        let tx2 = dummy_tx(100_000, 100);
+        let tx1 = dummy_tx(1_000_000, 100_000);
+        let tx2 = dummy_tx(1_000_000, 200_000);
 
         mempool.submit(tx1.clone()).expect("submit 1");
         mempool.submit(tx2.clone()).expect("submit 2");
         assert_eq!(mempool.size(), 2);
 
         // Submitting duplicate nullifier fails fast
-        assert!(mempool.fast_preflight_check(&[tx1.public_inputs.nullifier], 200).is_err());
+        assert!(mempool.fast_preflight_check(&[tx1.public_inputs.nullifier], 300_000).is_err());
 
-        // Low fee transaction rejected when full
-        let tx_low = dummy_tx(100_000, 20);
+        // Low fee transaction rejected when full (fee <= lowest_fee 100,000)
+        let tx_low = dummy_tx(1_000_000, 100_000);
         assert!(mempool.submit(tx_low).is_err());
 
-        // High fee transaction evicts lowest fee (tx1 with fee 50)
-        let tx3 = dummy_tx(100_000, 500);
+        // High fee transaction evicts lowest fee (tx1 with fee 100,000)
+        let tx3 = dummy_tx(1_000_000, 500_000);
         assert!(mempool.submit(tx3).is_ok());
         assert_eq!(mempool.size(), 2);
     }
