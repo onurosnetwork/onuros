@@ -131,17 +131,32 @@ fn handle_create_transfer(body: &[u8]) -> Result<Vec<u8>, String> {
         siblings,
     };
 
-    let tx = wormhole_protocol::WormholeTransaction::create(
-        &keypair,
-        spending_secret,
-        input_note,
-        merkle_proof,
-        anchor,
-        output_note,
-        params.fee,
-        &mut rng,
-    )
-    .map_err(|e| format!("Transaction creation error: {e}"))?;
+    let tx = if params.fee == 0 {
+        // Build Hash-for-Gas zero-fee transaction
+        wormhole_protocol::WormholeTransaction::create_hash_for_gas(
+            &keypair,
+            spending_secret,
+            input_note,
+            merkle_proof,
+            anchor,
+            output_note,
+            &mut rng,
+        )
+        .map_err(|e| format!("Hash-for-Gas creation error: {e}"))?
+    } else {
+        // Standard fee-paying transaction
+        wormhole_protocol::WormholeTransaction::create(
+            &keypair,
+            spending_secret,
+            input_note,
+            merkle_proof,
+            anchor,
+            output_note,
+            params.fee,
+            &mut rng,
+        )
+        .map_err(|e| format!("Transaction creation error: {e}"))?
+    };
 
     let tx_submit_req = serde_json::json!({
         "public_inputs_hex": hex::encode(tx.public_inputs.to_bytes()),
