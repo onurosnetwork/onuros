@@ -63,7 +63,7 @@ fn parse_cli_args(args: &[String]) -> DaemonConfig {
                     i += 1;
                 }
             }
-            "--peer" => {
+            "--peer" | "--seed" | "--connect" => {
                 if i + 1 < args.len() {
                     for p in args[i + 1].split(',') {
                         let trimmed = p.trim();
