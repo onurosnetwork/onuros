@@ -1399,53 +1399,31 @@
     }
 
     function switchTab(tab) {
-      document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
-      document.getElementById('tab-blocks').style.display = 'none';
-      document.getElementById('tab-wallet').style.display = 'none';
-      document.getElementById('tab-downloads').style.display = 'none';
-      document.getElementById('tab-docs').style.display = 'none';
-      document.getElementById('tab-tps').style.display = 'none';
-      document.getElementById('tab-mining').style.display = 'none';
-      document.getElementById('tab-innocence').style.display = 'none';
-      document.getElementById('tab-faucet').style.display = 'none';
-      document.getElementById('tab-genesis').style.display = 'none';
-      document.getElementById('tab-light').style.display = 'none';
+      const allTabs = ['blocks', 'wallet', 'downloads', 'docs', 'tps', 'mining', 'innocence', 'faucet', 'genesis', 'light'];
+      allTabs.forEach(t => {
+        const el = document.getElementById('tab-' + t);
+        if (el) el.style.display = 'none';
+      });
 
-      const target = window.event ? window.event.target : null;
+      const activeEl = document.getElementById('tab-' + tab);
+      if (activeEl) {
+        activeEl.style.display = (tab === 'blocks') ? 'block' : 'flex';
+      }
 
-      if (tab === 'blocks') {
-        document.getElementById('tab-blocks').style.display = 'block';
-        if (target && target.classList && target.classList.contains('tab-btn')) target.classList.add('active');
-      } else if (tab === 'wallet') {
-        document.getElementById('tab-wallet').style.display = 'flex';
-        if (target && target.classList && target.classList.contains('tab-btn')) target.classList.add('active');
+      document.querySelectorAll('.tab-btn').forEach(btn => {
+        btn.classList.remove('active');
+        const oc = btn.getAttribute('onclick') || '';
+        if (oc.includes(`'${tab}'`)) {
+          btn.classList.add('active');
+        }
+      });
+
+      if (tab === 'wallet') {
         initWalletUI();
-      } else if (tab === 'downloads') {
-        document.getElementById('tab-downloads').style.display = 'flex';
-        if (target && target.classList && target.classList.contains('tab-btn')) target.classList.add('active');
-      } else if (tab === 'docs') {
-        document.getElementById('tab-docs').style.display = 'flex';
-        if (target && target.classList && target.classList.contains('tab-btn')) target.classList.add('active');
-      } else if (tab === 'tps') {
-        document.getElementById('tab-tps').style.display = 'flex';
-        if (target && target.classList && target.classList.contains('tab-btn')) target.classList.add('active');
-      } else if (tab === 'mining') {
-        document.getElementById('tab-mining').style.display = 'flex';
-        if (target && target.classList && target.classList.contains('tab-btn')) target.classList.add('active');
       } else if (tab === 'innocence') {
-        document.getElementById('tab-innocence').style.display = 'flex';
-        if (target && target.classList && target.classList.contains('tab-btn')) target.classList.add('active');
         loadSampleInnocenceArtifact();
-      } else if (tab === 'faucet') {
-        document.getElementById('tab-faucet').style.display = 'flex';
-        if (target && target.classList && target.classList.contains('tab-btn')) target.classList.add('active');
       } else if (tab === 'genesis') {
-        document.getElementById('tab-genesis').style.display = 'flex';
-        if (target && target.classList && target.classList.contains('tab-btn')) target.classList.add('active');
         fetchGenesisAudit();
-      } else if (tab === 'light') {
-        document.getElementById('tab-light').style.display = 'flex';
-        if (target && target.classList && target.classList.contains('tab-btn')) target.classList.add('active');
       }
     }
 
@@ -1705,25 +1683,33 @@
 
     function renderBlocksTable() {
       const tbody = document.getElementById('blocks-tbody');
-      if (blockHistory.length === 0) {
+      if (!tbody) return;
+      if (!Array.isArray(blockHistory) || blockHistory.length === 0) {
         tbody.innerHTML = `<tr><td colspan="5" style="text-align: center; color: var(--text-muted); padding: 3rem;">Loading recent blocks from canonical chain...</td></tr>`;
         return;
       }
 
-      tbody.innerHTML = blockHistory.map((b, idx) => `
-        <tr onclick="inspectBlock(${idx})">
-          <td><span class="height-link">#${b.height}</span></td>
-          <td><span class="hash-badge">${b.previous_hash.substring(0, 16)}...</span></td>
-          <td>${b.transactions_count} txs</td>
-          <td>
-            <span class="stark-pill">
-              <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
-              STARK Validated
-            </span>
-          </td>
-          <td style="color: var(--text-muted);">${new Date(b.timestamp * 1000).toLocaleTimeString()}</td>
-        </tr>
-      `).join('');
+      const validBlocks = blockHistory.filter(b => b && (b.height !== undefined));
+      tbody.innerHTML = validBlocks.map((b, idx) => {
+        const hashStr = b.tip_hash || b.hash || b.previous_hash || '0000000000000000';
+        const shortHash = hashStr.length >= 16 ? hashStr.substring(0, 16) : hashStr;
+        const timeStr = b.timestamp ? new Date(b.timestamp * 1000).toLocaleTimeString() : 'Just now';
+        const txs = b.transactions_count || 0;
+        return `
+          <tr onclick="inspectBlock(${idx})" style="cursor: pointer;">
+            <td><span class="height-link">#${b.height}</span></td>
+            <td><span class="hash-badge">${shortHash}...</span></td>
+            <td>${txs} txs</td>
+            <td>
+              <span class="stark-pill">
+                <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
+                STARK Validated
+              </span>
+            </td>
+            <td style="color: var(--text-muted);">${timeStr}</td>
+          </tr>
+        `;
+      }).join('');
     }
 
     function inspectBlock(idx) {
