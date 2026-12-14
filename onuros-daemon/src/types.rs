@@ -64,6 +64,31 @@ pub struct ChainTipResponse {
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct NetworkStatsResponse {
+    pub current_height: u64,
+    pub tip_hash: String,
+    pub state_root: String,
+    pub note_count: u64,
+    pub last_epoch: u64,
+    pub average_block_time_secs: f64,
+    pub target_block_time_secs: f64,
+    pub current_target_bits: u32,
+    pub estimated_network_hashrate_mhs: f64,
+    pub active_pool_miners: usize,
+    pub active_round_shares: usize,
+    pub mempool_pending_txs: usize,
+    pub mempool_max_capacity: usize,
+    pub mandatory_minimum_fee_onrs: f64,
+    pub finality_reorg_depth_cap: u64,
+    pub coinbase_maturity_window: u64,
+    pub stateless_pruned_height: u64,
+    pub devnet_orphan_rate_pct: f64,
+    pub in_circuit_proving_time_ms: f64,
+    pub client_verification_time_ms: f64,
+    pub consensus_version: String,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct BlockResponse {
     pub height: u64,
     pub previous_hash: String,
