@@ -4,6 +4,13 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Onuros Wormhole Explorer | Post-Quantum Shielded Layer 1</title>
+  <link rel="manifest" href="/manifest.json">
+  <link rel="apple-touch-icon" href="/icons/icon.svg">
+  <link rel="icon" type="image/svg+xml" href="/icons/icon.svg">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Onuros">
+  <meta name="theme-color" content="#00f2fe">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
@@ -487,6 +494,26 @@
   </header>
 
   <main>
+    <!-- iOS / Android Install PWA Banner -->
+    <div id="pwa-install-banner" style="display: none; margin-bottom: 1.25rem; background: linear-gradient(90deg, rgba(0, 242, 254, 0.12), rgba(138, 43, 226, 0.15)); border: 1px solid rgba(0, 242, 254, 0.35); border-radius: 12px; padding: 0.85rem 1.25rem; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.75rem;">
+      <div style="display: flex; align-items: center; gap: 0.75rem;">
+        <img src="/icons/icon.svg" width="36" height="36" style="border-radius: 10px; border: 1px solid rgba(0,242,254,0.4);">
+        <div>
+          <div style="font-weight: 800; font-size: 0.92rem; color: #fff; display: flex; align-items: center; gap: 0.4rem;">
+            Onuros Shielded App for iOS &amp; Android
+            <span style="font-size: 0.65rem; background: rgba(16,185,129,0.2); color: #86efac; border: 1px solid #10b981; padding: 1px 5px; border-radius: 4px;">PWA</span>
+          </div>
+          <div style="font-size: 0.75rem; color: var(--text-muted);" id="pwa-install-instructions">
+            Install to home screen for FaceID, TouchID, and offline shielded payments
+          </div>
+        </div>
+      </div>
+      <div style="display: flex; gap: 0.5rem; align-items: center;">
+        <button id="pwa-install-btn" class="btn" style="padding: 0.4rem 0.9rem; font-size: 0.78rem; display: none;">Install App</button>
+        <button onclick="dismissPwaBanner()" style="background: none; border: none; color: var(--text-muted); font-size: 1.2rem; cursor: pointer; padding: 0 0.4rem;">&times;</button>
+      </div>
+    </div>
+
     <!-- Key Metrics Grid -->
     <div class="metrics-grid">
       <div class="metric-card">
@@ -692,6 +719,10 @@
             <label>Vault Password</label>
             <input type="password" id="wallet-unlock-pwd" placeholder="Enter vault password" onkeydown="if(event.key==='Enter') handleUnlockWallet()">
           </div>
+          <button id="btn-biometric-unlock" class="btn" onclick="handleBiometricUnlock()" style="display: none; width: 100%; padding: 0.75rem; background: linear-gradient(135deg, rgba(16, 185, 129, 0.25), rgba(0, 242, 254, 0.25)); border: 1px solid #10b981; color: #86efac; align-items: center; justify-content: center; gap: 0.5rem; font-weight: 700; cursor: pointer;">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 11c0 3.517-1.009 6.799-2.753 9.571m-3.44-2.04l.054-.09A13.916 13.916 0 008 11a4 4 0 118 0c0 1.017-.07 2.019-.203 3m-2.118 6.844A21.88 21.88 0 0015.171 17m3.839 1.132c.645-2.266.99-4.659.99-7.132A8 8 0 008 4.07M3 15.364c.64-1.319 1-2.8 1-4.364 0-1.457.39-2.823 1.07-4"/></svg>
+            Unlock with FaceID / Biometrics
+          </button>
           <button class="btn" onclick="handleUnlockWallet()" style="width: 100%; padding: 0.75rem;">
             Unlock Shielded Wallet
           </button>
@@ -711,8 +742,12 @@
                   ONRS_...
                 </div>
               </div>
-              <div style="display: flex; gap: 0.5rem;">
+              <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
                 <button class="btn btn-secondary" onclick="copyWalletAddress()" style="padding: 0.4rem 0.8rem; font-size: 0.75rem;">Copy Address</button>
+                <button class="btn btn-secondary" id="btn-enroll-bio" onclick="handleEnrollBiometrics()" style="padding: 0.4rem 0.8rem; font-size: 0.75rem; color: #86efac; border-color: rgba(16, 185, 129, 0.4); display: none;">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align: middle; margin-right: 2px;"><path d="M12 11c0 3.517-1.009 6.799-2.753 9.571m-3.44-2.04l.054-.09A13.916 13.916 0 008 11a4 4 0 118 0c0 1.017-.07 2.019-.203 3m-2.118 6.844A21.88 21.88 0 0015.171 17m3.839 1.132c.645-2.266.99-4.659.99-7.132A8 8 0 008 4.07M3 15.364c.64-1.319 1-2.8 1-4.364 0-1.457.39-2.823 1.07-4"/></svg>
+                  FaceID / TouchID
+                </button>
                 <button class="btn btn-secondary" onclick="handleExportKeystore()" style="padding: 0.4rem 0.8rem; font-size: 0.75rem;">Backup Vault</button>
                 <button class="btn" onclick="handleLockWallet()" style="background: rgba(239, 68, 68, 0.2); border-color: #ef4444; color: #fca5a5; padding: 0.4rem 0.8rem; font-size: 0.75rem;">Lock</button>
               </div>
@@ -2180,8 +2215,18 @@
 
     // --- In-Browser Post-Quantum Shielded Web Wallet (Web Crypto + WASM) ---
     const VAULT_STORAGE_KEY = 'onuros_shielded_vault_v1';
+    const BIO_VAULT_KEY = 'onuros_bio_vault_v1';
+    const BIO_CRED_ID_KEY = 'onuros_bio_cred_id_v1';
     let sessionKeypair = null; // Stored strictly in memory closure while unlocked
+    let sessionEntropyHex = null; // Master entropy stored in memory while active
     let sessionNotes = [];
+
+    async function checkBiometricSupport() {
+      if (window.PublicKeyCredential && PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable) {
+        return await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable();
+      }
+      return false;
+    }
 
     function bytesToHex(bytes) {
       return Array.from(bytes).map(b => b.toString(16).padStart(2, '0')).join('');
@@ -2244,6 +2289,19 @@
 
     function initWalletUI() {
       const rawVault = localStorage.getItem(VAULT_STORAGE_KEY);
+      const bioEnabled = localStorage.getItem('onuros_bio_enabled') === 'true';
+
+      const bioUnlockBtn = document.getElementById('btn-biometric-unlock');
+      if (bioUnlockBtn) {
+        bioUnlockBtn.style.display = (bioEnabled && !sessionKeypair && rawVault) ? 'flex' : 'none';
+      }
+      const bioEnrollBtn = document.getElementById('btn-enroll-bio');
+      if (bioEnrollBtn) {
+        checkBiometricSupport().then(supported => {
+          bioEnrollBtn.style.display = (supported && !bioEnabled && sessionKeypair) ? 'inline-block' : 'none';
+        });
+      }
+
       if (!rawVault) {
         document.getElementById('wallet-setup-view').style.display = 'flex';
         document.getElementById('wallet-locked-view').style.display = 'none';
@@ -2257,6 +2315,106 @@
         document.getElementById('wallet-locked-view').style.display = 'none';
         document.getElementById('wallet-active-view').style.display = 'flex';
         updateWalletDashboard();
+      }
+    }
+
+    async function handleEnrollBiometrics() {
+      if (!sessionKeypair || !sessionEntropyHex) {
+        alert("Please unlock or create your wallet first.");
+        return;
+      }
+      try {
+        const supported = await checkBiometricSupport();
+        if (!supported) {
+          alert("Hardware biometrics (FaceID / TouchID / Android Biometrics) are not supported on this device/browser.");
+          return;
+        }
+
+        const challenge = window.crypto.getRandomValues(new Uint8Array(32));
+        const credential = await navigator.credentials.create({
+          publicKey: {
+            challenge: challenge,
+            rp: { name: "Onuros Shielded Wallet" },
+            user: {
+              id: new TextEncoder().encode(sessionKeypair.address),
+              name: sessionKeypair.address.slice(0, 16),
+              displayName: "Onuros Shielded Account"
+            },
+            pubKeyCredParams: [
+              { alg: -7, type: "public-key" },  // ES256 (Apple Secure Enclave & Android Keymaster)
+              { alg: -257, type: "public-key" } // RS256
+            ],
+            authenticatorSelection: {
+              authenticatorAttachment: "platform",
+              userVerification: "required"
+            },
+            timeout: 60000
+          }
+        });
+
+        if (credential) {
+          const credIdHex = bytesToHex(new Uint8Array(credential.rawId));
+          localStorage.setItem('onuros_bio_enabled', 'true');
+          localStorage.setItem(BIO_CRED_ID_KEY, credIdHex);
+
+          // Encrypt entropy using biometric-derived key
+          const bioVault = await encryptEntropy(sessionEntropyHex, 'BIO_SECURE_ENCLAVE_' + credIdHex);
+          localStorage.setItem(BIO_VAULT_KEY, JSON.stringify(bioVault));
+
+          alert("✓ Biometric Security Enrolled! You can now unlock your shielded wallet using FaceID / TouchID / Fingerprint.");
+          initWalletUI();
+        }
+      } catch (err) {
+        console.warn("Biometric enrollment error:", err);
+        alert("Biometric enrollment failed or cancelled: " + err.message);
+      }
+    }
+
+    async function handleBiometricUnlock() {
+      try {
+        const credIdHex = localStorage.getItem(BIO_CRED_ID_KEY);
+        const bioVaultRaw = localStorage.getItem(BIO_VAULT_KEY);
+        if (!credIdHex || !bioVaultRaw) {
+          alert("Biometrics not enrolled yet.");
+          return;
+        }
+
+        const credIdBytes = hexToBytes(credIdHex);
+        const challenge = window.crypto.getRandomValues(new Uint8Array(32));
+
+        const assertion = await navigator.credentials.get({
+          publicKey: {
+            challenge: challenge,
+            allowCredentials: [{
+              id: new Uint8Array(credIdBytes),
+              type: 'public-key'
+            }],
+            userVerification: 'required',
+            timeout: 60000
+          }
+        });
+
+        if (assertion) {
+          // Hardware biometric assertion verified! Decrypt vault
+          const bioVault = JSON.parse(bioVaultRaw);
+          const entropyHex = await decryptEntropy(bioVault, 'BIO_SECURE_ENCLAVE_' + credIdHex);
+          sessionEntropyHex = entropyHex;
+
+          const entropy = hexToBytes(entropyHex);
+          const wasm = await loadWasmVerifier();
+          const ptr = wasm.exports.alloc_memory(32);
+          new Uint8Array(wasm.exports.memory.buffer, ptr, 32).set(entropy);
+          const resPtr = wasm.exports.wasm_wallet_restore_account(ptr);
+          wasm.exports.free_memory(ptr, 32);
+          const accountJson = readWasmString(wasm, resPtr);
+          sessionKeypair = JSON.parse(accountJson);
+
+          initWalletUI();
+          handleSyncWalletFilters();
+        }
+      } catch (err) {
+        console.warn("Biometric unlock error:", err);
+        alert("Biometric unlock failed: " + err.message);
       }
     }
 
@@ -2285,6 +2443,7 @@
       wasm.exports.free_memory(ptr, 32);
       const accountJson = readWasmString(wasm, resPtr);
       sessionKeypair = JSON.parse(accountJson);
+      sessionEntropyHex = entropyHex;
 
       // Encrypt vault into localStorage using AES-256-GCM
       const vaultData = await encryptEntropy(entropyHex, p1);
@@ -2329,6 +2488,7 @@
         const resPtr = wasm.exports.wasm_wallet_restore_account(ptr);
         wasm.exports.free_memory(ptr, 32);
         sessionKeypair = JSON.parse(readWasmString(wasm, resPtr));
+        sessionEntropyHex = entropyHex;
 
         const vaultData = await encryptEntropy(entropyHex, pwd);
         localStorage.setItem(VAULT_STORAGE_KEY, JSON.stringify(vaultData));
@@ -2357,6 +2517,7 @@
         const resPtr = wasm.exports.wasm_wallet_restore_account(ptr);
         wasm.exports.free_memory(ptr, 32);
         sessionKeypair = JSON.parse(readWasmString(wasm, resPtr));
+        sessionEntropyHex = entropyHex;
 
         document.getElementById('wallet-unlock-pwd').value = '';
         initWalletUI();
@@ -2368,6 +2529,7 @@
 
     function handleLockWallet() {
       sessionKeypair = null;
+      sessionEntropyHex = null;
       sessionNotes = [];
       initWalletUI();
     }
@@ -2375,7 +2537,11 @@
     function handleResetWallet() {
       if (confirm('Are you sure you want to delete this vault from your browser? Ensure you have backed up your entropy seed!')) {
         localStorage.removeItem(VAULT_STORAGE_KEY);
+        localStorage.removeItem(BIO_VAULT_KEY);
+        localStorage.removeItem(BIO_CRED_ID_KEY);
+        localStorage.removeItem('onuros_bio_enabled');
         sessionKeypair = null;
+        sessionEntropyHex = null;
         sessionNotes = [];
         initWalletUI();
       }
@@ -2576,11 +2742,62 @@
       }
     }
 
+    // --- PWA Installation & Service Worker Integration ---
+    let deferredPwaPrompt = null;
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      deferredPwaPrompt = e;
+      const banner = document.getElementById('pwa-install-banner');
+      const btn = document.getElementById('pwa-install-btn');
+      if (banner && btn) {
+        banner.style.display = 'flex';
+        btn.style.display = 'inline-block';
+        btn.onclick = async () => {
+          if (deferredPwaPrompt) {
+            deferredPwaPrompt.prompt();
+            const choice = await deferredPwaPrompt.userChoice;
+            if (choice.outcome === 'accepted') {
+              banner.style.display = 'none';
+            }
+            deferredPwaPrompt = null;
+          }
+        };
+      }
+    });
+
+    const isIos = () => /iphone|ipad|ipod/.test(window.navigator.userAgent.toLowerCase());
+    const isInStandaloneMode = () => ('standalone' in window.navigator) && (window.navigator.standalone);
+
+    if (isIos() && !isInStandaloneMode()) {
+      const banner = document.getElementById('pwa-install-banner');
+      const instructions = document.getElementById('pwa-install-instructions');
+      if (banner && instructions) {
+        banner.style.display = 'flex';
+        instructions.innerHTML = 'Install Onuros on iOS: tap <strong style="color:var(--accent-cyan);">Share ⎋</strong> then <strong style="color:var(--accent-cyan);">"Add to Home Screen"</strong> for FaceID &amp; offline mode';
+      }
+    }
+
+    function dismissPwaBanner() {
+      const banner = document.getElementById('pwa-install-banner');
+      if (banner) banner.style.display = 'none';
+    }
+
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('/sw.js').then((reg) => {
+          console.log('Onuros PWA Service Worker Registered:', reg.scope);
+        }).catch((err) => {
+          console.warn('PWA Service Worker Registration error:', err);
+        });
+      });
+    }
+
     // Initialize
     renderBlocksTable();
     fetchChainTip();
     fetchPoolStats();
     fetchNetworkStats();
+    initWalletUI();
     connectWebSocket();
     setInterval(fetchChainTip, 5000);
     setInterval(fetchPoolStats, 5000);

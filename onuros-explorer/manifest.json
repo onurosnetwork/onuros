@@ -1,0 +1,20 @@
+{
+  "name": "Onuros Shielded Wallet",
+  "short_name": "Onuros",
+  "description": "Post-Quantum Shielded Mobile Web Wallet with FaceID & TouchID Biometric Security",
+  "start_url": "/?tab=wallet",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0a0f1d",
+  "theme_color": "#00f2fe",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/icons/icon.svg",
+      "sizes": "192x192 512x512",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ],
+  "categories": ["finance", "utilities"]
+}
