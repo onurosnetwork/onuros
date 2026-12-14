@@ -31,7 +31,7 @@ If you discover a potential vulnerability in Onuros Core, consensus rules, crypt
 * **Side-Channel Protections:**
   * Constant-time equality checks using `subtle::ConstantTimeEq` across all polynomial evaluations and signature checks to prevent timing attacks.
   * Explicit memory zeroization via `zeroize::ZeroizeOnDrop` ensuring private keys and intermediate polynomial coefficients are scrubbed from RAM immediately after use.
-* **Known Answer Tests (KAT):** Validated against the official NIST Round 3 known-answer test vectors.
+* **Known Answer Tests (KAT):** Relies on the upstream pq-mayo (v0.6.0) crate for cryptographic routines and NIST Round 3 compatibility.
 
 ### 2. Zero-Knowledge STARKs & In-Circuit Formal Bounds
 * **Proof System:** Transparent, recursive Plonky3 STARKs over the **KoalaBear prime field** ($p = 2^{31} - 2^{24} + 1 = 2,130,706,433$).
@@ -64,3 +64,4 @@ For production environments, we recommend verifying cryptographic checksums or b
    ```bash
    curl -sSf https://onuros.com/install.sh | less
    ```
+
