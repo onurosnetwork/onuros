@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::broadcast;
 use tracing::{error, info};
-use onuros_daemon::{create_router, AppState, BlockAssemblerService, BlockResponse, WsNotification};
+use onuros_daemon::{create_router, AppState, BlockAssemblerService, BlockResponse, StratumServer, WsNotification};
 use onuros_node::{
     spawn_outbound_peer_worker, start_p2p_listener, Mempool, NetworkService,
 };
@@ -16,6 +16,7 @@ use onuros_storage::{decode_block, encode_block, WormholeStore};
 struct DaemonConfig {
     rpc_port: u16,
     p2p_port: u16,
+    stratum_port: u16,
     bind_ip: String,
     db_path: String,
     peers: Vec<String>,
@@ -28,6 +29,7 @@ struct DaemonConfig {
 fn parse_cli_args(args: &[String]) -> DaemonConfig {
     let mut rpc_port = 8545;
     let mut p2p_port = 9000;
+    let mut stratum_port = 3333;
     let mut bind_ip = "0.0.0.0".to_string();
     let mut db_path = "onuros_node.redb".to_string();
     let mut peers = Vec::new();
@@ -39,6 +41,12 @@ fn parse_cli_args(args: &[String]) -> DaemonConfig {
     let mut i = 1;
     while i < args.len() {
         match args[i].as_str() {
+            "--stratum-port" => {
+                if i + 1 < args.len() {
+                    stratum_port = args[i + 1].parse().unwrap_or(stratum_port);
+                    i += 1;
+                }
+            }
             "--rpc-port" => {
                 if i + 1 < args.len() {
                     rpc_port = args[i + 1].parse().unwrap_or(rpc_port);
@@ -113,6 +121,7 @@ fn parse_cli_args(args: &[String]) -> DaemonConfig {
     DaemonConfig {
         rpc_port,
         p2p_port,
+        stratum_port,
         bind_ip,
         db_path,
         peers,
@@ -250,6 +259,21 @@ async fn main() {
         );
         info!("Spawned outbound P2P worker for peer {}", peer);
     }
+
+    // Stratum v1/v2 TCP Mining Bridge on Port 3333
+    let stratum_bind = format!("{}:{}", cfg.bind_ip, cfg.stratum_port);
+    let stratum_server = Arc::new(StratumServer::new(
+        &stratum_bind,
+        template_manager.clone(),
+        mini_pool.clone(),
+        store.clone(),
+        ws_sender.clone(),
+    ));
+    let stratum_task = stratum_server.clone();
+    tokio::spawn(async move {
+        stratum_task.start().await;
+    });
+    info!("Stratum TCP Mining Bridge active on {}", stratum_bind);
 
     // Background template generator & 24/7 consensus solver with Mini-Pool distribution
     if cfg.mine {
