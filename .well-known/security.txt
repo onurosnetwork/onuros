@@ -4,3 +4,5 @@ Preferred-Languages: en
 Canonical: https://onuros.com/.well-known/security.txt
 Policy: https://github.com/onurosnetwork/onuros/blob/main/SECURITY.md
 Hiring: https://onuros.com/careers
+
+Encryption: https://onuros.com/pgp-key.asc

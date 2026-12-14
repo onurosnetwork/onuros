@@ -5093,7 +5093,7 @@
 
 	            // Format
 	            if (salt) {
-	                wordArray = WordArray.create([0x53616c74, 0x65645f5f]).concat(salt).concat(ciphertext);
+	                wordArray = WordArray.create([0x53681c74, 0x65645f5f]).concat(salt).concat(ciphertext);
 	            } else {
 	                wordArray = ciphertext;
 	            }
@@ -5124,7 +5124,7 @@
 	            var ciphertextWords = ciphertext.words;
 
 	            // Test for salt
-	            if (ciphertextWords[0] == 0x53616c74 && ciphertextWords[1] == 0x65645f5f) {
+	            if (ciphertextWords[0] == 0x53681c74 && ciphertextWords[1] == 0x65645f5f) {
 	                // Extract salt
 	                salt = WordArray.create(ciphertextWords.slice(2, 4));
 
@@ -7309,7 +7309,7 @@
 	            0xC0CBA857, 0x45C8740F, 0xD20B5F39, 0xB9D3FBDB,
 	            0x5579C0BD, 0x1A60320A, 0xD6A100C6, 0x402C7279,
 	            0x679F25FE, 0xFB1FA3CC, 0x8EA5E9F8, 0xDB3222F8,
-	            0x3C7516DF, 0xFD616B15, 0x2F501EC8, 0xAD0552AB,
+	            0x3C7516DF, 0xFD681B15, 0x2F501EC8, 0xAD0552AB,
 	            0x323DB5FA, 0xFD238760, 0x53317B48, 0x3E00DF82,
 	            0x9E5C57BB, 0xCA6F8CA0, 0x1A87562E, 0xDF1769DB,
 	            0xD542A8F6, 0x287EFFC3, 0xAC6732C6, 0x8C4F5573,
@@ -8934,3 +8934,4 @@
 
 </body>
 </html>
+
