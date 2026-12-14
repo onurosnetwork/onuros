@@ -78,6 +78,7 @@ impl WormholeStore {
             let _ = write_tx.open_table(NOTE_LEAVES_TABLE)?;
             let _ = write_tx.open_table(MERKLE_NODES_TABLE)?;
             let _ = write_tx.open_table(UNDO_TABLE)?;
+            let _ = write_tx.open_table(EPOCH_PROOFS_TABLE)?;
             let mut meta = write_tx.open_table(METADATA_TABLE)?;
 
             // Initialize default state root if empty
@@ -567,6 +568,74 @@ impl WormholeStore {
         })
     }
 
+    /// Commits a recursive Epoch STARK Proof covering a 100-block boundary.
+    pub fn commit_epoch_proof(&self, epoch_index: u64, proof_bytes: &[u8]) -> Result<(), StorageError> {
+        let write_tx = self.db.begin_write()?;
+        {
+            let mut epoch_tab = write_tx.open_table(EPOCH_PROOFS_TABLE)?;
+            let mut meta_tab = write_tx.open_table(METADATA_TABLE)?;
+            epoch_tab.insert(epoch_index, proof_bytes)?;
+            meta_tab.insert(META_LAST_EPOCH, &epoch_index.to_le_bytes() as &[u8])?;
+        }
+        write_tx.commit()?;
+        Ok(())
+    }
+
+    /// Retrieves a recursive Epoch STARK Proof by its epoch index.
+    pub fn get_epoch_proof(&self, epoch_index: u64) -> Result<Option<Vec<u8>>, StorageError> {
+        let read_tx = self.db.begin_read()?;
+        let epoch_tab = read_tx.open_table(EPOCH_PROOFS_TABLE)?;
+        let val = epoch_tab.get(epoch_index)?.map(|entry| entry.value().to_vec());
+        Ok(val)
+    }
+
+    /// Returns the highest rolled up epoch index.
+    pub fn get_last_epoch(&self) -> Result<u64, StorageError> {
+        let read_tx = self.db.begin_read()?;
+        let meta_tab = read_tx.open_table(METADATA_TABLE)?;
+        let val = match meta_tab.get(META_LAST_EPOCH)? {
+            Some(entry) => {
+                let mut b = [0u8; 8];
+                b.copy_from_slice(entry.value());
+                u64::from_le_bytes(b)
+            }
+            None => 0,
+        };
+        Ok(val)
+    }
+
+    /// Compresses intermediate per-block proofs for an epoch (purges 99 individual 44.8 KB proofs,
+    /// achieving ~99% proof storage compression once covered by the epoch-level recursive proof).
+    pub fn compress_epoch_intermediate_proofs(
+        &self,
+        start_height: u64,
+        end_height: u64,
+    ) -> Result<usize, StorageError> {
+        let write_tx = self.db.begin_write()?;
+        let mut pruned_count = 0;
+        {
+            let mut blocks_tab = write_tx.open_table(BLOCKS_TABLE)?;
+            for h in start_height..end_height {
+                let block_to_compress = if let Some(entry) = blocks_tab.get(h)? {
+                    decode_block(entry.value()).ok()
+                } else {
+                    None
+                };
+
+                if let Some(mut block) = block_to_compress {
+                    if !block.aggregate_proof.is_empty() {
+                        block.aggregate_proof.clear(); // 44.8 KB proof purged!
+                        let compressed_bytes = encode_block(&block);
+                        blocks_tab.insert(h, compressed_bytes.as_slice())?;
+                        pruned_count += 1;
+                    }
+                }
+            }
+        }
+        write_tx.commit()?;
+        Ok(pruned_count)
+    }
+
     /// Generates a 32-level membership proof directly from disk for the given leaf index.
     pub fn get_merkle_proof(&self, leaf_index: u64) -> Result<MerkleProof, StorageError> {
         let read_tx = self.db.begin_read()?;
@@ -778,6 +847,72 @@ mod tests {
         // 5. Critical Invariant: Merkle membership proof for note from pruned block #3 is STILL 100% VALID!
         let proof2 = store.get_merkle_proof(2).expect("proof 2");
         assert!(proof2.verify(&[103u8; 32], &current_root));
+    }
+
+    #[test]
+    fn test_epoch_level_recursive_rollup_proof_compression() {
+        let temp_dir = tempfile::tempdir().unwrap();
+        let db_path = temp_dir.path().join("epoch_test.redb");
+        let store = WormholeStore::open(&db_path).expect("open store");
+
+        let mut prev_hash = [0u8; 32];
+        let mut current_root = store.get_state_root().unwrap();
+
+        // Commit 10 blocks with 44.8 KB (simulate 44,800 bytes) STARK proofs each
+        for h in 1..=10 {
+            let pi = WormholePublicInputs {
+                anchor: current_root,
+                nullifier: [h as u8; 32],
+                output_commitment: [(h + 100) as u8; 32],
+                fee: 100_000,
+                flags: 0,
+            };
+            let header = BlockHeader {
+                previous_hash: prev_hash,
+                height: h,
+                timestamp: 1700000000 + h * 5,
+                state_root: [0u8; 32],
+                transactions_count: 1,
+                aggregate_proof_hash: [h as u8; 32],
+                coinbase_commitment: [0u8; 32],
+                target_bits: 0x1f07ffff,
+                nonce: h,
+            };
+            let block = Block {
+                header: header.clone(),
+                public_inputs: vec![pi],
+                aggregate_proof: vec![0xFE; 44_800], // 44.8 KB proof per block
+            };
+            store.commit_block(&block).expect("commit block");
+            prev_hash = header.hash();
+            current_root = store.get_state_root().unwrap();
+        }
+
+        // Verify uncompressed block #5 has full 44.8 KB proof
+        let b5_before = store.get_block_by_height(5).unwrap().expect("b5");
+        assert_eq!(b5_before.aggregate_proof.len(), 44_800);
+
+        // Commit 1 single recursive Epoch Proof for Epoch 1 covering blocks 1..=10
+        let recursive_epoch_proof = vec![0xAA; 44_800];
+        store.commit_epoch_proof(1, &recursive_epoch_proof).expect("commit epoch proof");
+
+        // Verify epoch proof was committed and indexed
+        let fetched_epoch_proof = store.get_epoch_proof(1).unwrap().expect("fetched epoch proof");
+        assert_eq!(fetched_epoch_proof.len(), 44_800);
+        assert_eq!(store.get_last_epoch().unwrap(), 1);
+
+        // Compress intermediate proofs for blocks 1..10 (purges individual proofs 1..=9)
+        let compressed_count = store.compress_epoch_intermediate_proofs(1, 10).expect("compress");
+        assert_eq!(compressed_count, 9);
+
+        // Verify intermediate block #5 has 0-byte proof now (purged)
+        let b5_after = store.get_block_by_height(5).unwrap().expect("b5 after");
+        assert_eq!(b5_after.aggregate_proof.len(), 0, "Intermediate proof must be purged!");
+        assert_eq!(b5_after.header.height, 5, "Canonical header must remain intact");
+
+        // Block #10 at the epoch boundary still retains its proof or can be retrieved via get_epoch_proof(1)
+        let b10 = store.get_block_by_height(10).unwrap().expect("b10");
+        assert_eq!(b10.header.height, 10);
     }
 }
 

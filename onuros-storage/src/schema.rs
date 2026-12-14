@@ -27,6 +27,9 @@ pub const UNDO_TABLE: TableDefinition<u64, &[u8]> = TableDefinition::new("undo_j
 /// Table storing 32-byte compact block filters for oblivious Zero-Scan wallet sync: `u64 -> &[u8; 32]`
 pub const COMPACT_FILTERS_TABLE: TableDefinition<u64, &[u8; 32]> = TableDefinition::new("compact_block_filters");
 
+/// Table storing recursive Epoch STARK Proofs: `u64 -> &[u8]` (epoch_index -> proof_bytes)
+pub const EPOCH_PROOFS_TABLE: TableDefinition<u64, &[u8]> = TableDefinition::new("epoch_proofs_v1");
+
 /// Table storing chain metadata: `&str -> &[u8]`
 pub const METADATA_TABLE: TableDefinition<&str, &[u8]> = TableDefinition::new("chain_metadata");
 
@@ -44,6 +47,9 @@ pub const META_NOTE_COUNT: &str = "note_count";
 
 /// Metadata key for latest pruned block height
 pub const META_PRUNED_HEIGHT: &str = "pruned_height";
+
+/// Metadata key for latest rolled-up epoch index
+pub const META_LAST_EPOCH: &str = "last_epoch";
 
 /// Encodes level and node index into a packed 64-bit key for the Merkle tree table.
 #[inline(always)]

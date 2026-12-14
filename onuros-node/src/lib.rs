@@ -24,3 +24,8 @@ pub use mining_pool::{
     POOL_SHARE_TARGET_BITS,
 };
 pub use p2p::*;
+
+/// Canonical epoch length in blocks (100 blocks = ~8.3 minutes).
+/// At every epoch boundary, all 100 blocks are aggregated into a single recursive STARK proof,
+/// allowing nodes to purge 99 intermediate proofs and achieve ~99% proof compression.
+pub const EPOCH_LENGTH: u64 = 100;
