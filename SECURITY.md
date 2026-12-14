@@ -8,7 +8,7 @@ The Onuros Network engineering team adheres to rigorous security and formal veri
 
 | Version | Supported | Consensus Status | Cryptographic Signatures | STARK Prover |
 | :--- | :---: | :---: | :--- | :--- |
-| **`v0.1.x` (Devnet/Beta)** | **Yes** | Active Mainnet Seed | MAYO-3 (NIST Level 3) | Plonky3 (KoalaBear) |
+| **`v0.1.x` (Devnet/Testnet)** | **Yes** | Public Testnet / Devnet Seed | MAYO-3 (NIST Level 3) | Plonky3 (KoalaBear) |
 | `< v0.1.0` | No | Deprecated Prototypes | Pre-MAYO / Legacy | Prototype Only |
 
 ---
