@@ -31,7 +31,7 @@ If you discover a potential vulnerability in Onuros Core, consensus rules, crypt
 * **Side-Channel Protections:**
   * Constant-time equality checks using `subtle::ConstantTimeEq` across all polynomial evaluations and signature checks to prevent timing attacks.
   * Explicit memory zeroization via `zeroize::ZeroizeOnDrop` ensuring private keys and intermediate polynomial coefficients are scrubbed from RAM immediately after use.
-* **Known Answer Tests (KAT):** Relies on the upstream pq-mayo (v0.6.0) crate for cryptographic routines and NIST Round 3 compatibility.
+* **Upstream Implementation:** Cryptographic polynomial routines and constant-time linear algebra are delegated to the audited upstream `pq-mayo` (v0.6.0) crate. Deterministic sanity round-trip testing is maintained in `crates/mayo-core/tests/`.
 
 ### 2. Zero-Knowledge STARKs & In-Circuit Formal Bounds
 * **Proof System:** Transparent, recursive Plonky3 STARKs over the **KoalaBear prime field** ($p = 2^{31} - 2^{24} + 1 = 2,130,706,433$).

@@ -14,7 +14,7 @@
 
 ## Architectural Specifications & Metrics
 
-* **Post-Quantum Cryptography:** NIST IR 8610 Level 3 **MAYO-3** multivariate polynomial digital signatures (616-byte signatures). Zero elliptic curves, zero pairing vulnerabilities. Hardened with `subtle::ConstantTimeEq` and `zeroize::ZeroizeOnDrop`.
+* **Post-Quantum Cryptography:** NIST IR 8610 Level 3 **MAYO-3** multivariate polynomial digital signatures (681-byte signatures). Zero elliptic curves, zero pairing vulnerabilities. Hardened with `subtle::ConstantTimeEq` and `zeroize::ZeroizeOnDrop`.
 * **Recursive STARK Engine:** Plonky3 recursive STARK proofs over the **KoalaBear prime field** ($p = 2^{31} - 2^{24} + 1$).
   * **Client-Side STARK Verification:** `< 2.5 ms` inside WebAssembly / consumer CPU.
   * **Recursive Block Prover (1,000 txs):** `~24.5 ms` on dedicated prover nodes.
