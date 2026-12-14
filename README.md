@@ -3,7 +3,7 @@
 > **The Post-Quantum Private Layer-1 Blockchain with 5.0s STARK Finality, MAYO-3 Cryptography & Sub-Second Zero-Scan Synchronization**
 
 [![License](https://img.shields.io/badge/license-MIT%2FApache--2.0-blue.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/tests-44%20passing-brightgreen.svg)]()
+[![CI Test Suite](https://github.com/onurosnetwork/onuros-core/actions/workflows/ci.yml/badge.svg)](https://github.com/onurosnetwork/onuros-core/actions/workflows/ci.yml)
 [![Consensus](https://img.shields.io/badge/consensus-LWMA%20PoW%20(5.0s)-cyan.svg)]()
 [![Post--Quantum](https://img.shields.io/badge/quantum--safe-MAYO--3%20Level%203-purple.svg)]()
 [![Live Explorer](https://img.shields.io/badge/live-explorer.onuros.com-brightgreen.svg)](https://explorer.onuros.com)
@@ -24,6 +24,8 @@
   * **Consensus Finality Horizon:** `100 blocks` (~8.3 minutes, `MAX_REORG_DEPTH = 100`), permanently preventing 51% history rewrites.
   * **Coinbase Maturity:** `60 blocks` (~5 minutes) required before mined notes can be spent.
 * **160-Byte Block Headers:** Canonical v2 headers binding state root, aggregate STARK hash, and miner coinbase commitment.
+* **Bitcoin-Style Halving Emission & 25.2M Hard Cap:** Initial block reward of **`0.50 ONRS`** halving cleanly every 4 years (`25,228,800 blocks` at 5.0s cadence) across 26 eras (~104 years) to an exact mathematical hard cap of **`25,228,800 ONRS`**.
+* **100% Pure Fair Launch:** Exactly **0.00% Premine**, 0% Presale, and 0% Foundation Tax. Genesis contains zero spendable coins. Mining begins under identical public difficulty at Block 1.
 * **Stateless Storage Growth:** **Precisely `1.26 GB/year`** for full stateless consensus nodes ($1.01\text{ GB}$ headers + $0.20\text{ GB}$ compact filters + $0.05\text{ GB}$ indices). Purges historical undo records older than 1,000 blocks (`--prune-after 1000`).
 * **BIP 157/158 Compact Block Filters:** 32-byte server-side GCS filters enabling sub-second, zero-query-leakage wallet balance synchronization.
 * **Economic Anti-Spam Security:** Mandatory minimum fee of `0.001 ONRS` (100,000 atomic units) with 100% of fees distributed to block miners.
@@ -111,4 +113,5 @@ Dual-licensed under either of:
 * MIT License ([LICENSE-MIT](LICENSE-MIT))
 
 at your option.
+
 
