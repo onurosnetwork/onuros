@@ -319,7 +319,7 @@ fn test_tamper_duplicate_nullifiers_rejected_in_batch() {
     let recip = MayoKeyPair::generate(&mut rng).expect("recip");
 
     let note = Note::new(sender.public_key.address(), 500_000, [0x01; 32]);
-    let leaf = tree.append(note.commitment());
+    let leaf = tree.append(note.commitment()).expect("append note");
     let root = tree.root();
     let proof = tree.prove(leaf).expect("proof");
 
