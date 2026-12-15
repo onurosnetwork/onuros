@@ -1,4 +1,6 @@
 use std::net::SocketAddr;
+
+// // This exercises storage/fork-choice fixtures only; it does not prove live consensus safety.
 use std::sync::Arc;
 use std::time::Duration;
 use tempfile::tempdir;
@@ -63,7 +65,7 @@ async fn spawn_test_node(port: u16) -> TestNodeInstance {
 }
 
 #[tokio::test]
-async fn test_four_node_live_tcp_testbed_and_deep_nested_reorg() {
+async fn test_storage_reorg_fork_choice_and_template_staleness_with_test_fixtures() {
     // 1. Spawn 4 independent node instances over real localhost TCP sockets
     let node1 = spawn_test_node(19545).await;
     let node2 = spawn_test_node(19546).await;
