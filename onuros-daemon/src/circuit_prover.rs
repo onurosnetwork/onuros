@@ -114,11 +114,26 @@ mod tests {
         // Validate batch constraints
         assert!(CircuitProver::validate_batch_air_constraints(&[tx.clone()]).is_ok());
 
-        // Assemble proof
-        let proof_bytes = CircuitProver::assemble_aggregate_stark_proof(1, &[tx.clone()]).expect("proof");
-        assert_eq!(proof_bytes.len(), 150_000);
-        let magic_len = AGGREGATE_PROOF_MAGIC.len();
-        assert_eq!(&proof_bytes[0..magic_len], AGGREGATE_PROOF_MAGIC);
+        // The old implementation emitted a hash-shaped placeholder, not a STARK proof.
+        // Production block creation must remain disabled until a real prover is integrated.
+        assert!(CircuitProver::assemble_aggregate_stark_proof(1, &[tx.clone()]).is_err());
+
+        let fake_block = Block {
+            header: onuros_node::BlockHeader {
+                previous_hash: [0; 32],
+                height: 1,
+                timestamp: 1,
+                state_root: [0; 32],
+                transactions_count: 1,
+                aggregate_proof_hash: [0; 32],
+                coinbase_commitment: [0; 32],
+                target_bits: 0,
+                nonce: 0,
+            },
+            public_inputs: vec![tx.public_inputs],
+            aggregate_proof: [AGGREGATE_PROOF_MAGIC, &[0u8; 32]].concat(),
+        };
+        assert!(CircuitProver::verify_block_stark_proof(&fake_block).is_err());
     }
 }
 
