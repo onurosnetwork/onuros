@@ -245,7 +245,7 @@ impl StratumServer {
                         }
                         Ok(ShareResult::BlockSolved {
                             block: solved_block,
-                            payout_distribution: distribution,
+                            payout_distribution: _distribution,
                         }) => {
                             warn!(
                                 "Stratum worker {} found a candidate nonce for block #{}; consensus acceptance is disabled.",
