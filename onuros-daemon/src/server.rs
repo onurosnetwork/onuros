@@ -62,26 +62,30 @@ async fn cors_middleware(req: Request, next: Next) -> Response {
     response
 }
 
+async fn secure_feature_unavailable() -> (StatusCode, &'static str) {
+    (StatusCode::SERVICE_UNAVAILABLE, "This endpoint is disabled until production transaction/proof validation is implemented")
+}
+
 pub fn create_router(state: AppState) -> Router {
     Router::new()
-        .route("/v1/tx/submit", post(submit_transaction))
-        .route("/v1/tx/tiered/submit", post(submit_tiered_transaction))
-        .route("/v1/faucet/claim", post(claim_faucet))
+        .route("/v1/tx/submit", post(secure_feature_unavailable))
+        .route("/v1/tx/tiered/submit", post(secure_feature_unavailable))
+        .route("/v1/faucet/claim", post(secure_feature_unavailable))
         .route("/v1/chain/tip", get(get_chain_tip))
         .route("/v1/chain/genesis", get(get_genesis_info))
         .route("/v1/chain/block/{height}", get(get_block_by_height))
         .route("/v1/chain/proof/{leaf_index}", get(get_merkle_proof_route))
         .route("/v1/chain/proof/commitment/{commitment_hex}", get(get_merkle_proof_by_commitment_route))
-        .route("/v1/chain/checkpoint/verify", post(verify_checkpoint_route))
+        .route("/v1/chain/checkpoint/verify", post(secure_feature_unavailable))
         .route("/v1/chain/epoch/{epoch_index}", get(get_epoch_proof_route))
         .route("/v1/chain/prune/status", get(get_prune_status))
         .route("/v1/chain/filters", get(get_block_filters_route))
-        .route("/v1/wallet/notes/scan", post(scan_notes_for_address))
-        .route("/v1/wallet/notes/fuzzy-scan", post(fuzzy_scan_route))
-        .route("/v1/compliance/verify", post(verify_compliance_route))
-        .route("/v1/mining/work", get(get_mining_work))
-        .route("/v1/mining/submit", post(submit_mining_solution))
-        .route("/v1/mining/share", post(submit_pool_share))
+        .route("/v1/wallet/notes/scan", post(secure_feature_unavailable))
+        .route("/v1/wallet/notes/fuzzy-scan", post(secure_feature_unavailable))
+        .route("/v1/compliance/verify", post(secure_feature_unavailable))
+        .route("/v1/mining/work", get(secure_feature_unavailable))
+        .route("/v1/mining/submit", post(secure_feature_unavailable))
+        .route("/v1/mining/share", post(secure_feature_unavailable))
         .route("/v1/mining/pool/stats", get(get_pool_stats_route))
         .route("/v1/network/stats", get(get_network_stats_route))
         .route("/v1/ws", get(websocket_handler))
