@@ -29,7 +29,6 @@ tempfile = "3.10"
 default = ["std"]
 std = [
     "onuros-protocol/std",
-    "onuros-circuit/std",
     "mayo-core/std",
     "blake3/std",
     "hex/std",
