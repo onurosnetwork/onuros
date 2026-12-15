@@ -8230,7 +8230,7 @@
         const tip = await res.json();
         statusEl.style.background = 'rgba(16, 185, 129, 0.15)';
         statusEl.style.color = '#86EFAC';
-        statusEl.innerHTML = `✓ Connected! Height: #${tip.height} | Latency: ${rtt} ms`;
+        statusEl.textContent = `✓ Connected! Height: #${tip.height} | Latency: ${rtt} ms`;
       } else {
         throw new Error(`HTTP ${res.status}`);
       }
