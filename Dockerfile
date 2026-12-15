@@ -8,7 +8,7 @@ RUN cargo build --release --locked -p onuros-daemon
 FROM debian:bookworm-slim AS runtime
 RUN useradd --system --uid 10001 --home-dir /app onuros \
     && mkdir -p /data \
-    && chown -R onuros:onomos /data
+    && chown -R onuros:onuros /data
 COPY --from=builder /src/target/release/onuros-daemon /usr/local/bin/onuros-daemon
 USER onuros
 VOLUME ["/data"]
