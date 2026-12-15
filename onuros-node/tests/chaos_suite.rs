@@ -90,7 +90,7 @@ fn test_network_partition_reorg_and_mempool_nullifier_resurrection() {
         public_inputs: vec![pi_a],
         aggregate_proof: vec![0x1A; 50],
     };
-    store_a.commit_block(&block_1a).expect("commit 1A");
+    store_a.commit_block_for_tests(&block_1a).expect("commit 1A");
     assert!(store_a.is_nullifier_spent(&[0xAA; 32]).unwrap());
 
     // Node B mines a longer competing branch: 1B, 2B, 3B (3 blocks)
@@ -113,7 +113,7 @@ fn test_network_partition_reorg_and_mempool_nullifier_resurrection() {
             aggregate_proof: vec![0x2B; 50],
         };
         prev_hash = b.header.hash();
-        store_b.commit_block(&b).expect("commit B");
+        store_b.commit_block_for_tests(&b).expect("commit B");
         branch_b_blocks.push(b);
     }
 
@@ -136,7 +136,7 @@ fn test_network_partition_reorg_and_mempool_nullifier_resurrection() {
 
     // Node A commits the heavier Branch B
     for b in &branch_b_blocks {
-        store_a.commit_block(b).expect("commit branch B block to A");
+        store_a.commit_block_for_tests(b).expect("commit branch B block to A");
     }
 
     assert_eq!(store_a.get_chain_tip().unwrap().unwrap().0, 3);
@@ -176,7 +176,7 @@ fn test_redb_crash_and_restart_recovery() {
                 aggregate_proof: vec![0xCA; 100],
             };
             last_hash = block.header.hash();
-            store.commit_block(&block).expect("commit");
+            store.commit_block_for_tests(&block).expect("commit");
         }
         assert_eq!(store.get_chain_tip().unwrap().unwrap().0, 3);
         // Explicitly drop store handle to simulate sudden node process termination/crash
