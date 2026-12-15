@@ -21,29 +21,33 @@ pub const MINIMUM_TX_FEE: u64 = 100_000;
 pub const HASH_FOR_GAS_TARGET_BITS: u32 = 0x1f0fffff;
 
 /// Computes the 256-bit target threshold from compact bits.
-pub fn bits_to_target_threshold(bits: u32) -> [u8; 32] {
-    let mut target = [0u8; 32];
+pub fn bits_to_target_threshold(bits: u32) -> Option<[u8; 32]> {
     let exponent = (bits >> 24) as usize;
+    let sign_bit_set = (bits & 0x0080_0000) != 0;
     let mantissa = bits & 0x007f_ffff;
 
+    if sign_bit_set || mantissa == 0 || exponent == 0 || exponent > 32 {
+        return None;
+    }
+
+    let mut target = [0u8; 32];
     if exponent <= 3 {
         let val = mantissa >> (8 * (3 - exponent));
         target[31] = (val & 0xFF) as u8;
         target[30] = ((val >> 8) & 0xFF) as u8;
         target[29] = ((val >> 16) & 0xFF) as u8;
-    } else if exponent <= 32 {
+    } else {
         let offset = 32 - exponent;
         target[offset] = ((mantissa >> 16) & 0xFF) as u8;
-        if offset + 1 < 32 {
-            target[offset + 1] = ((mantissa >> 8) & 0xFF) as u8;
-        }
-        if offset + 2 < 32 {
-            target[offset + 2] = (mantissa & 0xFF) as u8;
-        }
-    } else {
-        target = [0xFF; 32];
+        target[offset + 1] = ((mantissa >> 8) & 0xFF) as u8;
+        target[offset + 2] = (mantissa & 0xFF) as u8;
     }
-    target
+
+    if target.iter().all(|byte| *byte == 0) {
+        None
+    } else {
+        Some(target)
+    }
 }
 
 /// Verifies whether a transaction's micro-PoW gas_nonce satisfies the Hash-for-Gas difficulty threshold.
@@ -58,7 +62,9 @@ pub fn verify_hash_for_gas(public_inputs: &WormholePublicInputs) -> bool {
     hasher.update(&public_inputs.output_commitment);
     hasher.update(&public_inputs.fee.to_le_bytes());
     let hash = hasher.finalize();
-    let target = bits_to_target_threshold(HASH_FOR_GAS_TARGET_BITS);
+    let Some(target) = bits_to_target_threshold(HASH_FOR_GAS_TARGET_BITS) else {
+        return false;
+    };
     hash.as_bytes() <= &target
 }
 
@@ -68,7 +74,8 @@ pub fn solve_hash_for_gas(
     nullifier: &[u8; 32],
     output_commitment: &[u8; 32],
 ) -> u64 {
-    let target = bits_to_target_threshold(HASH_FOR_GAS_TARGET_BITS);
+    let target = bits_to_target_threshold(HASH_FOR_GAS_TARGET_BITS)
+        .expect("HASH_FOR_GAS_TARGET_BITS must remain a valid compact target");
     let mut nonce = 0u64;
     loop {
         let mut hasher = blake3::Hasher::new();
