@@ -36,6 +36,8 @@ pub enum StorageError {
     InconsistentState(&'static str),
     #[error("Rollback error: {0}")]
     Rollback(&'static str),
+    #[error("Block validation unavailable: {0}")]
+    ValidationUnavailable(&'static str),
 }
 
 /// Thread-safe handle to the persistent Wormhole blockchain database.
@@ -97,8 +99,24 @@ impl WormholeStore {
         })
     }
 
-    /// Atomically commits a new canonical block and updates all state indices in a single ACID transaction.
-    pub fn commit_block(&self, block: &Block) -> Result<(), StorageError> {
+    /// Raw blocks are never committed. No production proof verifier currently
+    /// constructs an unforgeable validated-block token for this storage layer.
+    pub fn commit_block(&self, _block: &Block) -> Result<(), StorageError> {
+        Err(StorageError::ValidationUnavailable(
+            "raw block commits are disabled until a complete consensus verifier exists",
+        ))
+    }
+
+    /// Test-only storage primitive. It performs persistence/index updates but does
+    /// not validate consensus, transaction semantics, signatures, or proof bytes.
+    #[cfg(feature = "test-utils")]
+    #[doc(hidden)]
+    pub fn commit_block_for_tests(&self, block: &Block) -> Result<(), StorageError> {
+        self.commit_block_inner(block)
+    }
+
+    /// Internal persistence implementation. Never expose directly to production callers.
+    fn commit_block_inner(&self, block: &Block) -> Result<(), StorageError> {
         let write_tx = self.db.begin_write()?;
         {
             let mut blocks_tab = write_tx.open_table(BLOCKS_TABLE)?;
