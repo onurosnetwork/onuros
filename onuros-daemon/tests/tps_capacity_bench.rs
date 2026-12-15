@@ -18,7 +18,10 @@ use onuros_node::Mempool;
 use onuros_protocol::{IncrementalMerkleTree, Note, WormholeTransaction};
 use onuros_storage::{decode_block, encode_block, WormholeStore};
 
+// This legacy benchmark assumes a real aggregate STARK prover/verifier. The current
+// implementation was a placeholder, so do not report its timings as consensus TPS.
 #[test]
+#[ignore = "Re-enable only after a real STARK prover/verifier and canonical block validator are implemented"]
 fn bench_two_node_5s_block_capacity_and_tps() {
     let mut rng = rand::rng();
 
