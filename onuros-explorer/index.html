@@ -605,7 +605,7 @@
           <button class="tab-btn" onclick="switchTab('mining')">Mining &amp; Hashrate</button>
           <button class="tab-btn" onclick="switchTab('innocence')">Proof of Innocence</button>
           <button class="tab-btn" onclick="switchTab('faucet')">Shielded Faucet</button>
-          <button class="tab-btn" onclick="switchTab('genesis')">Genesis Vesting Audit</button>
+          <button class="tab-btn" onclick="switchTab('genesis')">Genesis &amp; Halving Audit</button>
           <button class="tab-btn" onclick="switchTab('light')">Light-Client Sync</button>
         </div>
       </div>
@@ -1300,30 +1300,30 @@
         <div id="faucet-result" style="display: none; padding: 1rem; border-radius: 8px; font-family: var(--mono); font-size: 0.85rem;"></div>
       </div>
 
-      <!-- Genesis Vesting View -->
+      <!-- Genesis Fair Launch & Halving View -->
       <div id="tab-genesis" class="faucet-box" style="display: none; flex-direction: column; gap: 1.25rem;">
         <div>
-          <h3 style="font-size: 1.2rem; margin-bottom: 0.5rem;">Genesis Allocation &amp; Consensus Timelock Audit</h3>
-          <p style="color: var(--text-muted); font-size: 0.88rem;">
-            64,000,000 ONRS Main Supply. 10% Team Pre-Mine (6,400,000 ONRS) locked into 10 distinct MAYO-3 addresses with mathematical consensus timelocks enforced by Plonky3 STARK spend circuits.
+          <h3 style="font-size: 1.2rem; margin-bottom: 0.5rem;">Genesis Consensus &amp; Halving Emission Audit</h3>
+          <p style="color: var(--text-muted); font-size: 0.88rem;" id="genesis-fair-launch-def">
+            No premine, no presale, no instamine, no foundation tax; 100% of the 25,228,800 ONRS supply is mined publicly by proof-of-work validators across 26 halving eras.
           </p>
         </div>
 
         <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1rem; width: 100%;">
-          <div style="background: rgba(0,242,254,0.06); border: 1px solid rgba(0,242,254,0.2); border-radius: 10px; padding: 1rem;">
+          <div style="background: rgba(16,185,129,0.06); border: 1px solid rgba(16,185,129,0.25); border-radius: 10px; padding: 1rem;">
             <div style="font-size: 0.75rem; color: var(--text-muted);">TEAM PRE-MINE</div>
-            <div style="font-size: 1.3rem; font-weight: 800; font-family: var(--mono); color: var(--accent-cyan);">6,400,000 ONRS</div>
-            <div style="font-size: 0.75rem; color: #86efac;">10.0% of Main Supply (10 Wallets)</div>
+            <div style="font-size: 1.3rem; font-weight: 800; font-family: var(--mono); color: #86efac;" id="genesis-premine-val">0.00 ONRS</div>
+            <div style="font-size: 0.75rem; color: #86efac;">0.00% Pre-mine (Pure Fair Launch)</div>
           </div>
-          <div style="background: rgba(16,185,129,0.06); border: 1px solid rgba(16,185,129,0.2); border-radius: 10px; padding: 1rem;">
-            <div style="font-size: 0.75rem; color: var(--text-muted);">POW MINED SUPPLY</div>
-            <div style="font-size: 1.3rem; font-weight: 800; font-family: var(--mono); color: var(--accent-green);">57,600,000 ONRS</div>
-            <div style="font-size: 0.75rem; color: var(--text-muted);">90.0% Mined over 25 Years</div>
+          <div style="background: rgba(0,242,254,0.06); border: 1px solid rgba(0,242,254,0.25); border-radius: 10px; padding: 1rem;">
+            <div style="font-size: 0.75rem; color: var(--text-muted);">MAXIMUM HARD CAP</div>
+            <div style="font-size: 1.3rem; font-weight: 800; font-family: var(--mono); color: var(--accent-cyan);" id="genesis-cap-val">25,228,800 ONRS</div>
+            <div style="font-size: 0.75rem; color: var(--text-muted);">100.0% Publicly Mined over ~104 Years</div>
           </div>
-          <div style="background: rgba(138,43,226,0.06); border: 1px solid rgba(138,43,226,0.2); border-radius: 10px; padding: 1rem;">
-            <div style="font-size: 0.75rem; color: var(--text-muted);">VESTING CADENCE</div>
-            <div style="font-size: 1.1rem; font-weight: 800; font-family: var(--mono); color: #c084fc;">6-Mo Cliff + Annual</div>
-            <div style="font-size: 0.75rem; color: var(--text-muted);">Consensus Enforced MTP</div>
+          <div style="background: rgba(138,43,226,0.06); border: 1px solid rgba(138,43,226,0.25); border-radius: 10px; padding: 1rem;">
+            <div style="font-size: 0.75rem; color: var(--text-muted);">HALVING INTERVAL</div>
+            <div style="font-size: 1.1rem; font-weight: 800; font-family: var(--mono); color: #c084fc;">25,228,800 Blocks</div>
+            <div style="font-size: 0.75rem; color: var(--text-muted);">Exact 4-Year Era (365 days)</div>
           </div>
         </div>
 
@@ -1331,16 +1331,16 @@
           <table style="width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: 0.8rem;">
             <thead>
               <tr style="border-bottom: 1px solid rgba(255,255,255,0.1); text-align: left;">
-                <th style="padding: 0.6rem;">#</th>
-                <th style="padding: 0.6rem;">Vesting Month</th>
-                <th style="padding: 0.6rem;">Allocation</th>
-                <th style="padding: 0.6rem;">Status</th>
-                <th style="padding: 0.6rem;">Address</th>
-                <th style="padding: 0.6rem;">Note Commitment</th>
+                <th style="padding: 0.6rem;">Era</th>
+                <th style="padding: 0.6rem;">Years</th>
+                <th style="padding: 0.6rem;">Block Reward</th>
+                <th style="padding: 0.6rem;">Era Subsidy Mined</th>
+                <th style="padding: 0.6rem;">Cumulative Supply</th>
+                <th style="padding: 0.6rem;">% Total Cap</th>
               </tr>
             </thead>
             <tbody id="genesis-table-body">
-              <tr><td colspan="6" style="padding: 1.5rem; text-align: center; color: var(--text-muted);">Loading consensus allocations...</td></tr>
+              <tr><td colspan="6" style="padding: 1.5rem; text-align: center; color: var(--text-muted);">Loading halving schedule...</td></tr>
             </tbody>
           </table>
         </div>
@@ -1601,26 +1601,65 @@
       }
     }
 
+    function calculateCirculatingSupply(height) {
+      const HALVING_INTERVAL = 25228800;
+      let total = 0;
+      let remainingBlocks = height;
+      let eraReward = 0.50;
+
+      for (let era = 0; era < 26; era++) {
+        if (remainingBlocks <= 0) break;
+        const blocksInEra = Math.min(remainingBlocks, HALVING_INTERVAL);
+        total += blocksInEra * eraReward;
+        remainingBlocks -= blocksInEra;
+        eraReward /= 2;
+      }
+      return total.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ONRS';
+    }
+
     async function fetchGenesisAudit() {
       const tbody = document.getElementById('genesis-table-body');
       try {
         const resp = await fetch(API_BASE + '/v1/chain/genesis');
         if (resp.ok) {
           const data = await resp.json();
-          tbody.innerHTML = data.allocations.map(a => `
-            <tr style="border-bottom: 1px solid rgba(255,255,255,0.05);">
-              <td style="padding: 0.75rem 0.6rem; color: var(--accent-cyan); font-weight: 700;">Wallet ${a.index}</td>
-              <td style="padding: 0.75rem 0.6rem; font-weight: 700;">Month ${a.unlock_month}</td>
-              <td style="padding: 0.75rem 0.6rem; color: #fff;">${Number(a.amount_onrs).toLocaleString()} ONRS</td>
-              <td style="padding: 0.75rem 0.6rem;">
-                <span style="background: rgba(239,68,68,0.15); color: #fca5a5; padding: 0.2rem 0.5rem; border-radius: 4px; font-size: 0.72rem;">
-                  🔒 LOCKED (${Math.ceil(a.time_until_unlock_secs / 86400)} days)
-                </span>
-              </td>
-              <td style="padding: 0.75rem 0.6rem; color: var(--text-muted);">${a.address.substring(0, 16)}...${a.address.slice(-6)}</td>
-              <td style="padding: 0.75rem 0.6rem; color: var(--text-muted);">${a.note_commitment_hex.substring(0, 16)}...</td>
-            </tr>
-          `).join('');
+          const defEl = document.getElementById('genesis-fair-launch-def');
+          if (defEl && data.fair_launch_definition) defEl.textContent = data.fair_launch_definition;
+
+          const premineEl = document.getElementById('genesis-premine-val');
+          if (premineEl) premineEl.textContent = (data.team_premine_total_onrs || 0).toLocaleString() + ' ONRS';
+
+          const capEl = document.getElementById('genesis-cap-val');
+          if (capEl) capEl.textContent = (data.total_main_supply_onrs || 25228800).toLocaleString() + ' ONRS';
+
+          // Build 26-era halving schedule dynamically
+          const HALVING_INTERVAL = data.halving_interval_blocks || 25228800;
+          let cumulative = 0;
+          let eraReward = data.initial_reward_onrs || 0.50;
+          let rows = [];
+
+          for (let era = 0; era < 26; era++) {
+            const eraMined = HALVING_INTERVAL * eraReward;
+            cumulative += eraMined;
+            const pct = ((cumulative / 25228800) * 100).toFixed(2);
+            const startYear = era * 4;
+            const endYear = (era + 1) * 4;
+
+            rows.push(`
+              <tr style="border-bottom: 1px solid rgba(255,255,255,0.05);">
+                <td style="padding: 0.75rem 0.6rem; color: var(--accent-cyan); font-weight: 700;">Era ${era}</td>
+                <td style="padding: 0.75rem 0.6rem; font-weight: 600;">Years ${startYear} – ${endYear}</td>
+                <td style="padding: 0.75rem 0.6rem; color: #86efac; font-weight: 700;">${eraReward.toFixed(5)} ONRS</td>
+                <td style="padding: 0.75rem 0.6rem; color: #fff;">${Math.round(eraMined).toLocaleString()} ONRS</td>
+                <td style="padding: 0.75rem 0.6rem; color: #c084fc;">${Math.round(cumulative).toLocaleString()} ONRS</td>
+                <td style="padding: 0.75rem 0.6rem; color: #86efac;">${pct}%</td>
+              </tr>
+            `);
+
+            eraReward /= 2;
+          }
+
+          tbody.innerHTML = rows.join('');
         }
       } catch (err) {
         tbody.innerHTML = `<tr><td colspan="6" style="padding: 1rem; color: #fca5a5; text-align: center;">Failed to load genesis allocations: ${err.message}</td></tr>`;
@@ -1686,9 +1725,8 @@
           document.getElementById('val-hash-short').textContent = data.tip_hash.substring(0, 12) + '...';
           document.getElementById('light-state-root').value = data.state_root;
 
-          const circulating = ((data.height * 50) + 1_000_000).toLocaleString();
           const circEl = document.getElementById('val-circulating-supply');
-          if (circEl) circEl.textContent = circulating + ' ONRS';
+          if (circEl) circEl.textContent = calculateCirculatingSupply(data.height);
 
           if (blockHistory.length > 0 && blockHistory[0].target_bits) {
             const hashrateEl = document.getElementById('val-global-hashrate');
@@ -1727,9 +1765,8 @@
               if (hashrateEl) hashrateEl.textContent = calculateHashrateFromBits(block.target_bits);
             }
 
-            const circulating = ((block.height * 50) + 1_000_000).toLocaleString();
             const circEl = document.getElementById('val-circulating-supply');
-            if (circEl) circEl.textContent = circulating + ' ONRS';
+            if (circEl) circEl.textContent = calculateCirculatingSupply(block.height);
           }
         } catch (e) {
           console.error('WS parse error:', e);
