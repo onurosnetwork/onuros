@@ -1,7 +1,8 @@
-//! Plonky3 AIR for Wormhole State Transitions with Strict 29-bit Range Checks
+//! Experimental Plonky3 AIR for balance and 29-bit range subrelations only.
 //!
-//! Enforces exact balance conservation and proves each value < 2^29 < p/2,
-//! preventing finite-field wrap-around inflation attacks modulo KoalaBear prime p.
+//! It does not prove Merkle membership, note ownership, nullifier derivation,
+//! output openings, BLAKE3 semantics, canonical state transition, or full
+//! transaction authorization. It must not be used as a transaction-validity proof.
 
 use p3_air::{Air, AirBuilder, BaseAir, WindowAccess};
 use p3_field::PrimeCharacteristicRing;
