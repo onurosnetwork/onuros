@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use tempfile::tempdir;
 use tokio::sync::broadcast;
-use onuros_circuit::stark_engine::{prove_checkpoint_recursive, verify_checkpoint_recursive};
+use onuros_circuit::stark_engine::prove_checkpoint_recursive;
 use onuros_daemon::WsNotification;
 use onuros_node::block::{Block, BlockHeader};
 use onuros_node::mining::INITIAL_TARGET_BITS;
@@ -85,20 +85,19 @@ async fn test_multi_node_dos_pressure_recursive_sync_and_receipt_verification() 
     // 3. RECURSIVE CHECKPOINT PROOF (Heights 1 -> 5)
     // =========================================================================
     let _tip1_root = store1.get_state_root().unwrap();
-    let intermediate = vec![([1u8; 32], [2u8; 32]), ([2u8; 32], [5u8; 32])];
-    let checkpoint = prove_checkpoint_recursive(
+    let checkpoint_result = prove_checkpoint_recursive(
         1,
         5,
         [1u8; 32],
-        &intermediate,
+        &[],
         [5u8; 32],
         [0xAA; 32],
         5,
-    )
-    .expect("generate recursive checkpoint proof");
+    );
 
-    // Verify checkpoint proof cryptographically
-    assert!(verify_checkpoint_recursive(&checkpoint).is_ok());
+    // The current recursion AIR does not verify child proofs. Checkpoint creation
+    // must remain unavailable rather than minting a statement-hash placeholder.
+    assert!(checkpoint_result.is_err());
 
     // =========================================================================
     // 4. LIVE TCP P2P SYNC (Node 2 catches up to Node 1)

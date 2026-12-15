@@ -143,6 +143,9 @@ impl TieredPublicInputs {
             cursor += 32;
         }
 
+        if cursor >= bytes.len() {
+            return Err("Missing commitment count");
+        }
         let cm_count = bytes[cursor] as usize;
         cursor += 1;
         if cm_count != tier.output_slots() {
@@ -170,6 +173,10 @@ impl TieredPublicInputs {
         let mut flags_b = [0u8; 8];
         flags_b.copy_from_slice(&bytes[cursor..cursor + 8]);
         let flags = u64::from_le_bytes(flags_b);
+        cursor += 8;
+        if cursor != bytes.len() {
+            return Err("Trailing bytes in tiered public inputs");
+        }
 
         Ok(Self {
             tier,
@@ -415,6 +422,39 @@ impl TieredTransaction {
 mod tests {
     use super::*;
     use crate::merkle::IncrementalMerkleTree;
+
+    #[test]
+    fn decoder_rejects_missing_commitment_count_without_panicking() {
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(&TIERED_TX_MAGIC);
+        bytes.push(TransactionTier::Standard2x2 as u8);
+        bytes.extend_from_slice(&[0u8; 32]);
+        bytes.push(2);
+        bytes.extend_from_slice(&[0u8; 64]);
+        assert_eq!(TieredPublicInputs::decode(&bytes), Err("Missing commitment count"));
+    }
+
+    #[test]
+    fn decoder_rejects_trailing_bytes() {
+        let mut rng = rand::rng();
+        let sender = MayoKeyPair::generate(&mut rng).expect("sender");
+        let mut tree = IncrementalMerkleTree::new();
+        let note = Note::new(sender.public_key.address(), 1, [1; 32]);
+        let index = tree.append(note.commitment());
+        let proof = tree.prove(index).expect("proof");
+        let tx = TieredTransaction::create(
+            TransactionTier::Standard2x2,
+            &sender,
+            vec![(note, [7; 32], proof)],
+            vec![(Note::new(sender.public_key.address(), 0, [2; 32]), [0; 64])],
+            tree.root(),
+            1,
+            &mut rng,
+        ).expect("transaction");
+        let mut bytes = tx.public_inputs.encode();
+        bytes.push(0);
+        assert_eq!(TieredPublicInputs::decode(&bytes), Err("Trailing bytes in tiered public inputs"));
+    }
 
     #[test]
     fn test_standard_tier_2x2_lifecycle() {

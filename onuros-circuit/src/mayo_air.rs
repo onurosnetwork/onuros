@@ -1,4 +1,6 @@
-//! Plonky3 AIR for MAYO-3 Multivariate Quadratic Evaluation with Strict 4-bit Nibble Checks
+//! Experimental nibble/arithmetic AIR. This is NOT a MAYO-3 signature-verification circuit.
+//! It does not load the MAYO public-key matrices, reconstruct the signed message relation,
+//! or prove that the supplied terms came from a valid MAYO signature.
 
 use p3_air::{Air, AirBuilder, BaseAir, WindowAccess};
 use p3_field::PrimeCharacteristicRing;

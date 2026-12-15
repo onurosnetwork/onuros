@@ -255,10 +255,10 @@ fn test_edge_case_domain_separation_uniqueness() {
 }
 
 #[test]
-fn test_tamper_checkpoint_initial_root_mismatch_fails() {
+fn test_checkpoint_proof_generation_fails_closed_without_serialized_recursive_proof() {
     let initial_root = [0x11; 32];
     let final_root = [0x99; 32];
-    let checkpoint = onuros_circuit::stark_engine::prove_checkpoint_recursive(
+    let result = onuros_circuit::stark_engine::prove_checkpoint_recursive(
         1,
         10,
         initial_root,
@@ -266,28 +266,9 @@ fn test_tamper_checkpoint_initial_root_mismatch_fails() {
         final_root,
         [0xAA; 32],
         100,
-    )
-    .expect("create checkpoint");
-
-    // Valid passes
-    assert!(onuros_circuit::stark_engine::verify_checkpoint_recursive(&checkpoint).is_ok());
-
-    // Tamper with initial state root
-    let mut tampered = checkpoint.clone();
-    tampered.initial_state_root = [0x12; 32];
-    assert!(onuros_circuit::stark_engine::verify_checkpoint_recursive(&tampered).is_err());
-
-    // Tamper with final state root
-    let mut tampered2 = checkpoint.clone();
-    tampered2.final_state_root = [0x98; 32];
-    assert!(onuros_circuit::stark_engine::verify_checkpoint_recursive(&tampered2).is_err());
-
-    // Tamper with nullifier accumulator
-    let mut tampered3 = checkpoint;
-    tampered3.nullifier_accumulator = [0xAB; 32];
-    assert!(onuros_circuit::stark_engine::verify_checkpoint_recursive(&tampered3).is_err());
+    );
+    assert!(result.is_err());
 }
-
 #[test]
 fn test_tamper_duplicate_nullifiers_rejected_in_batch() {
     let mut rng = rand::rng();
@@ -333,7 +314,10 @@ fn test_tamper_duplicate_nullifiers_rejected_in_batch() {
     assert!(has_duplicate);
 }
 
+// This benchmark measures an experimental balance/range AIR, not a complete private
+// transaction proof. Keep it out of routine consensus/performance reporting.
 #[test]
+#[ignore = "Experimental unbound AIR benchmark; not a canonical transaction proof"]
 fn test_benchmark_wall_clock_stark_scaling() {
     let mut rng = rand::rng();
     let mut tree = IncrementalMerkleTree::new();

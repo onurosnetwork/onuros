@@ -252,15 +252,15 @@ impl StratumServer {
                                 worker_name, solved_block.header.height, distribution.len()
                             );
 
-                            let _ = self.store.commit_block(&solved_block);
-                            let _ = self.ws_sender.send(WsNotification::NewBlock(
-                                crate::types::BlockResponse::from(&solved_block),
-                            ));
+                            // A solved share is not a validated canonical block. The
+                            // aggregate proof is currently a placeholder, so never commit or
+                            // acknowledge it as a successful block submission.
+                            warn!("Rejecting solved Stratum block: consensus proof verification is unavailable");
 
                             let res = StratumResponse {
                                 id: req.id,
-                                result: Some(serde_json::json!(true)),
-                                error: None,
+                                result: Some(serde_json::json!(false)),
+                                error: Some(serde_json::json!([20, "Consensus proof verification is unavailable".to_string(), null])),
                             };
                             if let Ok(mut json) = serde_json::to_string(&res) {
                                 json.push('\n');

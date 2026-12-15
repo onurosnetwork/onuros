@@ -26,7 +26,7 @@ pub fn reconstruct_bits<AB: AirBuilder>(bits: &[AB::Var]) -> AB::Expr {
         })
 }
 
-/// AIR for Wormhole State Transitions (Balance & Range Proofs)
+/// Experimental balance/range AIR; not a complete transaction validity circuit.
 pub struct WormholeTransitionAir;
 
 impl<F> BaseAir<F> for WormholeTransitionAir {

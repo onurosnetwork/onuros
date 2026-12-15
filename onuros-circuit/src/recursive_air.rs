@@ -1,7 +1,8 @@
-//! Plonky3 AIR for In-Circuit Recursive STARK Proof Aggregation over KoalaBear
+//! Experimental state-continuity AIR over KoalaBear.
 //!
-//! Verifies child STARK proof claims, out-of-domain quotient evaluations,
-//! and state continuity (Root_1_final == Root_2_initial) inside an outer STARK circuit.
+//! This AIR does NOT verify child STARK proofs or their FRI/PCS openings. Its trace
+//! contains prover-supplied root limbs and a placeholder quotient column. It must not
+//! be described or used as recursive proof verification.
 
 use p3_air::{Air, AirBuilder, BaseAir, WindowAccess};
 use p3_field::PrimeCharacteristicRing;

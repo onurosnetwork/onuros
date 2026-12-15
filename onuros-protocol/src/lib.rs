@@ -3,7 +3,6 @@
 #[cfg(feature = "std")]
 extern crate std;
 
-#[cfg(not(feature = "std"))]
 extern crate alloc;
 
 pub mod checkpoint;
@@ -13,6 +12,7 @@ pub mod innocence;
 pub mod merkle;
 pub mod note;
 pub mod public_inputs;
+pub mod proof_statement;
 pub mod tiered_tx;
 pub mod transaction;
 
@@ -23,6 +23,7 @@ pub use innocence::{AuditorScope, InnocenceArtifact, InnocenceStatement, Innocen
 pub use merkle::{hash_nodes, IncrementalMerkleTree, MerkleProof, MERKLE_DEPTH};
 pub use note::Note;
 pub use public_inputs::{WormholePublicInputs, WORMHOLE_PUBLIC_INPUT_BYTES};
+pub use proof_statement::{PrivateTxStatementV2, PROOF_STATEMENT_V2_MAGIC, PROOF_STATEMENT_V2_VERSION};
 pub use tiered_tx::{
     derive_dummy_commitment, derive_dummy_nullifier, InputSlotWitness, OutputSlotWitness,
     TieredPublicInputs, TieredTransaction, TransactionTier, TIERED_TX_MAGIC,
