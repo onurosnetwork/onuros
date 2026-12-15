@@ -205,7 +205,7 @@ mod tests {
             ],
             aggregate_proof: vec![0],
         };
-        store.commit_block(&block).expect("commit block");
+        store.commit_block_for_tests(&block).expect("commit block");
 
         let mut wallet_state = WalletState::new();
         wallet_state.add_note(TrackedNote::new(30_000, [0x01; 32], [0x11; 32], 0));
