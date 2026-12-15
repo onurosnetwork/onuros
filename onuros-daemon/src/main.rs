@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::broadcast;
 use tracing::{error, info, warn};
-use onuros_daemon::{create_router, AppState, BlockAssemblerService, BlockResponse, StratumServer, WsNotification};
+use onuros_daemon::{create_router, AppState, WsNotification};
 use onuros_node::{
     spawn_outbound_peer_worker, start_p2p_listener, Mempool, NetworkService,
 };
@@ -228,142 +228,17 @@ async fn main() {
         info!("Spawned outbound P2P worker for peer {}", peer);
     }
 
-    // Stratum v1/v2 TCP Mining Bridge on Port 3333
-    let stratum_bind = format!("{}:{}", cfg.bind_ip, cfg.stratum_port);
-    let stratum_server = Arc::new(StratumServer::new(
-        &stratum_bind,
-        template_manager.clone(),
-        mini_pool.clone(),
-        store.clone(),
-        ws_sender.clone(),
-    ));
-    let stratum_task = stratum_server.clone();
-    tokio::spawn(async move {
-        stratum_task.start().await;
-    });
-    info!("Stratum TCP Mining Bridge active on {}", stratum_bind);
-
-    // Background template generator & 24/7 consensus solver with Mini-Pool distribution
+    // Mining is intentionally disabled: no genuine aggregate proof prover,
+    // independent block verifier, or validated storage admission path exists.
     if cfg.mine {
-        let assembler = Arc::new(BlockAssemblerService::new(store.clone(), mempool.clone(), ws_sender.clone()));
-        let tm_for_assembler = template_manager.clone();
-        let mini_pool_for_assembler = mini_pool.clone();
-        let store_for_mine = store.clone();
-        let network_for_mine = network.clone();
-        let ws_sender_for_mine = ws_sender.clone();
-        let address_notes_for_mine = state.address_notes.clone();
-
-        tokio::spawn(async move {
-            info!(
-                "Mining node active: assembling block templates & consensus solver every {}s (capacity: max {} txs/block)",
-                cfg.assemble_interval,
-                cfg.max_block_txs
-            );
-            // Generate initial template immediately
-            if let Ok(Some(template)) = assembler.produce_template(cfg.max_block_txs) {
-                tm_for_assembler.update_template(template);
-            }
-            
-            loop {
-                // Wait for the assemble interval to give external, browser, and GPU miners opportunity to mine
-                tokio::time::sleep(Duration::from_secs(cfg.assemble_interval)).await;
-
-                let tip = store_for_mine.get_chain_tip().ok().flatten().map(|(h, _)| h).unwrap_or(0);
-                match assembler.produce_template(cfg.max_block_txs) {
-                    Ok(Some(mut template)) => {
-                        // Check if mini-pool has active shares from community/browser miners
-                        let pool_shares = mini_pool_for_assembler.get_round_shares_count();
-                        let mut distribution = Vec::new();
-
-                        if pool_shares > 0 {
-                            let mut blinding = [0u8; 32];
-                            rand::fill(&mut blinding);
-                            distribution = mini_pool_for_assembler.resolve_round_distribution(template.coinbase_reward, blinding);
-                            if let Some((_, _, first_note)) = distribution.first() {
-                                template.shielded_coinbase_note = first_note.clone();
-                            }
-                        }
-
-                        // Publish fresh template for next round
-                        tm_for_assembler.update_template(template.clone());
-
-                        // If block has not yet been solved by external miner, solve it as heartbeat
-                        if template.height > tip {
-                            if let Some(solved_block) = template.mine_solution(0, 50_000_000) {
-                                let current_tip = store_for_mine.get_chain_tip().ok().flatten().map(|(h, _)| h).unwrap_or(0);
-                                if solved_block.header.height > current_tip {
-                                    if let Ok(()) = store_for_mine.commit_block(&solved_block) {
-                                        info!(
-                                            "Consensus block #{} mined ({} txs, PoW nonce: {}, pool distributions: {})",
-                                            solved_block.header.height,
-                                            solved_block.header.transactions_count,
-                                            solved_block.header.nonce,
-                                            distribution.len()
-                                        );
-
-                                        // Credit mini-pool miners with their earned shielded notes
-                                        if !distribution.is_empty() {
-                                            let now_ts = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs();
-                                            let current_leaf = store_for_mine.get_note_count().unwrap_or(0);
-                                            let mut map = address_notes_for_mine.write();
-                                            for (idx, (payout_addr, reward, note)) in distribution.iter().enumerate() {
-                                                let addr_str = format!("ONRS_{}", hex::encode(payout_addr.0));
-                                                let list = map.entry(addr_str).or_default();
-                                                let id = (list.len() + 1) as u64;
-                                                list.push(onuros_daemon::ScannedNoteDto {
-                                                    id,
-                                                    value: *reward,
-                                                    commitment_hex: hex::encode(note.commitment()),
-                                                    tx_hash: hex::encode(solved_block.header.hash()),
-                                                    timestamp: now_ts,
-                                                    blinding_hex: hex::encode(note.blinding),
-                                                    spending_secret_hex: "".to_string(),
-                                                    leaf_index: current_leaf.saturating_sub(distribution.len() as u64 - idx as u64),
-                                                });
-                                            }
-                                        }
-
-                                        // Automatic Epoch-Level Recursive STARK Rollup (every 100 blocks)
-                                        let h = solved_block.header.height;
-                                        if h > 0 && h % onuros_node::EPOCH_LENGTH == 0 {
-                                            let epoch_idx = h / onuros_node::EPOCH_LENGTH;
-                                            let start_h = h.saturating_sub(onuros_node::EPOCH_LENGTH);
-                                            let init_root = store_for_mine.get_block_by_height(start_h)
-                                                .ok()
-                                                .flatten()
-                                                .map(|b| b.header.state_root)
-                                                .unwrap_or([0u8; 32]);
-                                            let final_root = solved_block.header.state_root;
-                                            let mut proof_bytes = Vec::with_capacity(128);
-                                            proof_bytes.extend_from_slice(b"ONRS_EPOCH_STARK_V1");
-                                            proof_bytes.extend_from_slice(&epoch_idx.to_le_bytes());
-                                            proof_bytes.extend_from_slice(&init_root);
-                                            proof_bytes.extend_from_slice(&final_root);
-
-                                            let _ = store_for_mine.commit_epoch_proof(epoch_idx, &proof_bytes);
-                                            let _ = store_for_mine.compress_epoch_intermediate_proofs(start_h + 1, h);
-                                            info!(
-                                                "Epoch #{} recursive STARK rollup finalized: compressed 99 intermediate block proofs (~99% proof savings)",
-                                                epoch_idx
-                                            );
-                                        }
-
-                                        let block_dto = BlockResponse::from(&solved_block);
-                                        let _ = ws_sender_for_mine.send(WsNotification::NewBlock(block_dto));
-                                        let bytes = encode_block(&solved_block);
-                                        network_for_mine.broadcast_block(bytes);
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    Ok(None) => {}
-                    Err(e) => {
-                        error!("Mining template assembler error: {}", e);
-                    }
-                }
-            }
-        });
+        warn!(
+            "Ignoring --mine: mining is disabled until production proof verification is implemented (requested interval={}s, max_txs={})",
+            cfg.assemble_interval,
+            cfg.max_block_txs
+        );
+    }
+    if cfg.stratum_port != 0 {
+        warn!("Stratum listener is disabled until validated block submission is available");
     }
 
     // Background Stateless Storage Pruning Worker
