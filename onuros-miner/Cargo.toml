@@ -1,4 +1,5 @@
 [package]
+description = "CPU BLAKE3 proof-of-work client with validated target and work input"
 name = "onuros-miner"
 version = "0.1.0"
 edition = "2021"
