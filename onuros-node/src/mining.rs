@@ -149,8 +149,9 @@ mod tests {
             shielded_coinbase_note: coinbase_note,
         };
 
-        let mined_block = template.mine_solution(0, 100_000).expect("should find valid nonce");
+        let mined_block = template
+            .mine_solution(0, 100_000)
+            .expect("should find valid nonce");
         assert!(check_pow(&mined_block.header));
     }
 }
-

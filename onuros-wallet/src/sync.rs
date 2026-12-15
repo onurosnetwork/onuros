@@ -1,8 +1,8 @@
 //! Note Synchronization & Balance Tracking against Storage
 
-use serde::{Deserialize, Serialize};
 use onuros_protocol::Note;
 use onuros_storage::{StorageError, WormholeStore};
+use serde::{Deserialize, Serialize};
 
 /// An owned note tracked by the local wallet.
 #[derive(Clone, Serialize, Deserialize)]
@@ -15,12 +15,7 @@ pub struct TrackedNote {
 }
 
 impl TrackedNote {
-    pub fn new(
-        value: u64,
-        blinding: [u8; 32],
-        spending_secret: [u8; 32],
-        leaf_index: u64,
-    ) -> Self {
+    pub fn new(value: u64, blinding: [u8; 32], spending_secret: [u8; 32], leaf_index: u64) -> Self {
         Self {
             value,
             blinding_hex: hex::encode(blinding),
@@ -32,7 +27,8 @@ impl TrackedNote {
 
     pub fn to_note(&self, owner: mayo_core::MayoAddress) -> Result<(Note, [u8; 32]), &'static str> {
         let blinding_bytes = hex::decode(&self.blinding_hex).map_err(|_| "Invalid blinding hex")?;
-        let secret_bytes = hex::decode(&self.spending_secret_hex).map_err(|_| "Invalid secret hex")?;
+        let secret_bytes =
+            hex::decode(&self.spending_secret_hex).map_err(|_| "Invalid secret hex")?;
 
         if blinding_bytes.len() != 32 || secret_bytes.len() != 32 {
             return Err("Invalid note byte lengths");
@@ -104,4 +100,3 @@ impl WalletState {
         self.notes.iter().find(|n| !n.is_spent)
     }
 }
-

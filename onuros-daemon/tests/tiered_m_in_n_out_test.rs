@@ -2,9 +2,7 @@
 use mayo_core::MayoKeyPair;
 use onuros_node::block::{Block, BlockHeader};
 use onuros_node::mining::INITIAL_TARGET_BITS;
-use onuros_protocol::{
-    IncrementalMerkleTree, Note, TransactionTier, WormholePublicInputs,
-};
+use onuros_protocol::{IncrementalMerkleTree, Note, TransactionTier, WormholePublicInputs};
 use onuros_storage::WormholeStore;
 use onuros_wallet::{build_tiered_transfer, TrackedNote, WalletAccount, WalletState};
 
@@ -13,7 +11,8 @@ fn test_tiered_transfer_construction_host_side_only() {
     let mut rng = rand::rng();
     let store = WormholeStore::open_ephemeral().expect("store");
 
-    let account = WalletAccount::from_seed(onuros_wallet::MasterSeed::from_bytes([0x44; 32])).expect("account");
+    let account = WalletAccount::from_seed(onuros_wallet::MasterSeed::from_bytes([0x44; 32]))
+        .expect("account");
     let my_addr = account.address();
 
     let recip1 = MayoKeyPair::generate(&mut rng).expect("recip 1");
@@ -67,7 +66,9 @@ fn test_tiered_transfer_construction_host_side_only() {
         public_inputs: funding_pis,
         aggregate_proof: vec![0],
     };
-    store.commit_block_for_tests(&genesis_block).expect("commit genesis");
+    store
+        .commit_block_for_tests(&genesis_block)
+        .expect("commit genesis");
 
     let mut wallet_state = WalletState::new();
     wallet_state.add_note(TrackedNote::new(30_000, blind1, secret1, 0));
@@ -109,10 +110,16 @@ fn test_tiered_transfer_construction_host_side_only() {
 
     // Commit tiered transaction in Block 2
     let mut block2_pis = Vec::new();
-    for (i, cm) in tiered_tx.public_inputs.output_commitments.iter().enumerate() {
+    for (i, cm) in tiered_tx
+        .public_inputs
+        .output_commitments
+        .iter()
+        .enumerate()
+    {
         block2_pis.push(WormholePublicInputs {
             anchor: store.get_state_root().unwrap(),
-            nullifier: tiered_tx.public_inputs.nullifiers[i.min(tiered_tx.public_inputs.nullifiers.len() - 1)],
+            nullifier: tiered_tx.public_inputs.nullifiers
+                [i.min(tiered_tx.public_inputs.nullifiers.len() - 1)],
             output_commitment: *cm,
             fee: if i == 0 { 10_000 } else { 0 },
             flags: 0,
@@ -133,20 +140,30 @@ fn test_tiered_transfer_construction_host_side_only() {
         public_inputs: block2_pis,
         aggregate_proof: vec![0],
     };
-    store.commit_block_for_tests(&block_2).expect("commit block 2");
+    store
+        .commit_block_for_tests(&block_2)
+        .expect("commit block 2");
 
     // =========================================================================
     // 3. SELECTIVE PAYMENT RECEIPT VERIFICATION
     // Counterparties verify payment receipts against blockchain state
     // =========================================================================
-    assert!(receipts[0].verify_against_store(recip1.public_key.address(), &store).unwrap());
-    assert!(receipts[1].verify_against_store(recip2.public_key.address(), &store).unwrap());
-    assert!(receipts[2].verify_against_store(recip3.public_key.address(), &store).unwrap());
+    assert!(receipts[0]
+        .verify_against_store(recip1.public_key.address(), &store)
+        .unwrap());
+    assert!(receipts[1]
+        .verify_against_store(recip2.public_key.address(), &store)
+        .unwrap());
+    assert!(receipts[2]
+        .verify_against_store(recip3.public_key.address(), &store)
+        .unwrap());
 
     // Receipt verification fails if amount or recipient is forged
     let mut forged_receipt = receipts[0].clone();
     forged_receipt.amount = 999_999;
-    assert!(!forged_receipt.verify_against_store(recip1.public_key.address(), &store).unwrap());
+    assert!(!forged_receipt
+        .verify_against_store(recip1.public_key.address(), &store)
+        .unwrap());
 
     // =========================================================================
     // 4. DEEP REORG & MULTI-INPUT NULLIFIER RESURRECTION
@@ -162,7 +179,11 @@ fn test_tiered_transfer_construction_host_side_only() {
     resynced_state.add_note(TrackedNote::new(40_000, blind2, secret2, 1));
     resynced_state.add_note(TrackedNote::new(50_000, blind3, secret3, 2));
 
-    let balance = resynced_state.sync_with_store(&store, my_addr).expect("resync");
-    assert_eq!(balance, 120_000, "All 3 notes must be resurrected upon rollback");
+    let balance = resynced_state
+        .sync_with_store(&store, my_addr)
+        .expect("resync");
+    assert_eq!(
+        balance, 120_000,
+        "All 3 notes must be resurrected upon rollback"
+    );
 }
-

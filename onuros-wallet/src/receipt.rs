@@ -4,9 +4,9 @@
 //! without exposing their private spending key, entire balance, or transaction history.
 
 use mayo_core::MayoAddress;
-use serde::{Deserialize, Serialize};
 use onuros_protocol::Note;
 use onuros_storage::WormholeStore;
+use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct PaymentReceipt {
@@ -60,14 +60,19 @@ impl PaymentReceipt {
         let note = Note::new(recipient_addr, self.amount, blinding);
         let expected_cm = note.commitment();
 
-        let cm_b = hex::decode(&self.output_commitment_hex).map_err(|_| "Invalid commitment hex")?;
+        let cm_b =
+            hex::decode(&self.output_commitment_hex).map_err(|_| "Invalid commitment hex")?;
         if cm_b.len() != 32 || &expected_cm != cm_b.as_slice() {
             return Ok(false);
         }
 
         // 2. Verify state tree presence
-        let total_notes = store.get_note_count().map_err(|_| "Failed to query note count")?;
-        let state_root = store.get_state_root().map_err(|_| "Failed to query state root")?;
+        let total_notes = store
+            .get_note_count()
+            .map_err(|_| "Failed to query note count")?;
+        let state_root = store
+            .get_state_root()
+            .map_err(|_| "Failed to query state root")?;
 
         for idx in 0..total_notes {
             if let Ok(proof) = store.get_merkle_proof(idx) {
@@ -139,14 +144,23 @@ mod tests {
         let receipt = PaymentReceipt::create([0x99; 32], recip_addr, amount, blinding, [0; 64]);
 
         // Bob verifies receipt against store
-        let valid = receipt.verify_against_store(recip_addr, &store).expect("verify");
-        assert!(valid, "Valid payment receipt must verify successfully against chain state");
+        let valid = receipt
+            .verify_against_store(recip_addr, &store)
+            .expect("verify");
+        assert!(
+            valid,
+            "Valid payment receipt must verify successfully against chain state"
+        );
 
         // Counterparty verification fails if amount is tampered
         let mut tampered_receipt = receipt;
         tampered_receipt.amount = 500_000;
-        let invalid = tampered_receipt.verify_against_store(recip_addr, &store).expect("verify tampered");
-        assert!(!invalid, "Tampered payment receipt amount must fail verification");
+        let invalid = tampered_receipt
+            .verify_against_store(recip_addr, &store)
+            .expect("verify tampered");
+        assert!(
+            !invalid,
+            "Tampered payment receipt amount must fail verification"
+        );
     }
 }
-

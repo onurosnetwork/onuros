@@ -231,7 +231,10 @@ impl StratumServer {
                     // Random deterministic blinding per submission
                     let blinding = *blake3::hash(&nonce.to_le_bytes()).as_bytes();
 
-                    match self.mini_pool.submit_share(version, nonce, miner_addr, blinding) {
+                    match self
+                        .mini_pool
+                        .submit_share(version, nonce, miner_addr, blinding)
+                    {
                         Ok(ShareResult::ShareAccepted { .. }) => {
                             let res = StratumResponse {
                                 id: req.id,
@@ -257,7 +260,11 @@ impl StratumServer {
                                 let res = StratumResponse {
                                     id: req.id,
                                     result: Some(serde_json::json!(false)),
-                                    error: Some(serde_json::json!([20, "block rejected: production validation unavailable", null])),
+                                    error: Some(serde_json::json!([
+                                        20,
+                                        "block rejected: production validation unavailable",
+                                        null
+                                    ])),
                                 };
                                 if let Ok(mut json) = serde_json::to_string(&res) {
                                     json.push('\n');

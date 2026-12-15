@@ -52,7 +52,10 @@ pub fn verify_timestamp_guards(
 /// Computes the next target bits using a damped proportional adjustment algorithm.
 pub fn calculate_next_target_bits(window_headers: &[BlockHeader]) -> u32 {
     if window_headers.len() < DAA_WINDOW {
-        return window_headers.last().map(|h| h.target_bits).unwrap_or(INITIAL_TARGET_BITS);
+        return window_headers
+            .last()
+            .map(|h| h.target_bits)
+            .unwrap_or(INITIAL_TARGET_BITS);
     }
 
     let start_block = &window_headers[window_headers.len() - DAA_WINDOW];
@@ -106,7 +109,7 @@ mod tests {
                 state_root: [0; 32],
                 transactions_count: 0,
                 aggregate_proof_hash: [0; 32],
-            coinbase_commitment: [0u8; 32],
+                coinbase_commitment: [0u8; 32],
                 target_bits: INITIAL_TARGET_BITS,
                 nonce: 0,
             });

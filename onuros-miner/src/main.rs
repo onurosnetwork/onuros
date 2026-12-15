@@ -65,7 +65,9 @@ fn validate_miner_address(address: &str) -> Result<(), String> {
         .strip_prefix("ONRS_")
         .ok_or_else(|| "payout address must start with ONRS_".to_string())?;
     if payload.len() != 64 || !payload.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-        return Err("payout address must contain exactly 64 hexadecimal characters after ONRS_".into());
+        return Err(
+            "payout address must contain exactly 64 hexadecimal characters after ONRS_".into(),
+        );
     }
     Ok(())
 }
@@ -81,29 +83,49 @@ fn validate_node_url(raw: &str) -> Result<String, String> {
     if url.scheme() != "https" && !(url.scheme() == "http" && loopback) {
         return Err("remote mining nodes must use HTTPS; HTTP is allowed only for loopback".into());
     }
-    if !url.username().is_empty() || url.password().is_some() || url.query().is_some() || url.fragment().is_some() {
+    if !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
         return Err("node URL must not contain credentials, query, or fragment".into());
     }
     Ok(url.as_str().trim_end_matches('/').to_string())
 }
 
 fn validate_work(work: &MiningWorkResponse) -> Result<([u8; 32], Vec<u8>), String> {
-    if work.job_id.is_empty() || work.job_id.len() > 128 || !work.job_id.bytes().all(|b| b.is_ascii_graphic()) {
+    if work.job_id.is_empty()
+        || work.job_id.len() > 128
+        || !work.job_id.bytes().all(|b| b.is_ascii_graphic())
+    {
         return Err("invalid mining job identifier".into());
     }
-    if work.height == 0 || work.header_blob_hex.len() != 320 || work.coinbase_blinding_hex.len() != 64 {
+    if work.height == 0
+        || work.header_blob_hex.len() != 320
+        || work.coinbase_blinding_hex.len() != 64
+    {
         return Err("malformed mining work payload".into());
     }
-    let header = hex::decode(&work.header_blob_hex).map_err(|_| "invalid header hex".to_string())?;
+    let header =
+        hex::decode(&work.header_blob_hex).map_err(|_| "invalid header hex".to_string())?;
     if header.len() != 160 {
         return Err("mining header must be exactly 160 bytes".into());
     }
-    let header_height = u64::from_le_bytes(header[32..40].try_into().map_err(|_| "invalid height bytes")?);
-    let header_target = u32::from_le_bytes(header[148..152].try_into().map_err(|_| "invalid target bytes")?);
+    let header_height = u64::from_le_bytes(
+        header[32..40]
+            .try_into()
+            .map_err(|_| "invalid height bytes")?,
+    );
+    let header_target = u32::from_le_bytes(
+        header[148..152]
+            .try_into()
+            .map_err(|_| "invalid target bytes")?,
+    );
     if header_height != work.height || header_target != work.target_bits {
         return Err("mining response metadata does not match the encoded block header".into());
     }
-    let blinding = hex::decode(&work.coinbase_blinding_hex).map_err(|_| "invalid coinbase blinding hex".to_string())?;
+    let blinding = hex::decode(&work.coinbase_blinding_hex)
+        .map_err(|_| "invalid coinbase blinding hex".to_string())?;
     if blinding.len() != 32 {
         return Err("coinbase blinding must be exactly 32 bytes".into());
     }
@@ -134,8 +156,20 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             "--node" => node_url = args.next().expect("Missing --node value"),
             "--address" => miner_address = args.next().expect("Missing --address value"),
             "--threads" => threads = args.next().expect("Missing --threads value").parse()?,
-            "--gpu" => return Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "GPU mining is not implemented; use CPU threads").into()),
-            _ => return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, format!("unknown argument: {}", arg)).into()),
+            "--gpu" => {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::Unsupported,
+                    "GPU mining is not implemented; use CPU threads",
+                )
+                .into())
+            }
+            _ => {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    format!("unknown argument: {}", arg),
+                )
+                .into())
+            }
         }
     }
 
@@ -168,8 +202,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         println!();
     }
 
-    validate_miner_address(&miner_address).map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidInput, e))?;
-    node_url = validate_node_url(&node_url).map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidInput, e))?;
+    validate_miner_address(&miner_address)
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidInput, e))?;
+    node_url = validate_node_url(&node_url)
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidInput, e))?;
     if !(1..=256).contains(&threads) {
         return Err("--threads must be between 1 and 256".into());
     }
@@ -201,7 +237,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             let rate = (current_hashes - last_hashes) as f64 / elapsed;
             let mhs = rate / 1_000_000.0;
             if mhs > 0.0 {
-                println!("[Telemetry] Hashrate: {:.2} MH/s | Total Hashes: {}", mhs, current_hashes);
+                println!(
+                    "[Telemetry] Hashrate: {:.2} MH/s | Total Hashes: {}",
+                    mhs, current_hashes
+                );
             }
             last_hashes = current_hashes;
             last_time = Instant::now();
@@ -237,7 +276,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
 
         current_job_id = work.job_id.clone();
-        println!("\n[*] New Job Received! Height: {} | Job ID: {} | Reward: {} ONRS", work.height, work.job_id, work.expected_reward / 100_000_000);
+        println!(
+            "\n[*] New Job Received! Height: {} | Job ID: {} | Reward: {} ONRS",
+            work.height,
+            work.job_id,
+            work.expected_reward / 100_000_000
+        );
 
         let (target, header_blob) = match validate_work(&work) {
             Ok(validated) => validated,
@@ -246,7 +290,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 continue;
             }
         };
-        
+
         let found_nonce = Arc::new(AtomicU64::new(0));
         let nonce_found = Arc::new(AtomicBool::new(false));
         let job_active = Arc::new(AtomicBool::new(true));
@@ -293,10 +337,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         // Wait for solution or job timeout (5s)
         let mut time_spent = 0;
         let mut solved_nonce = 0;
-        while time_spent < 50 { // 5s timeout
+        while time_spent < 50 {
+            // 5s timeout
             tokio::time::sleep(Duration::from_millis(100)).await;
             time_spent += 1;
-            
+
             if nonce_found.load(Ordering::Acquire) {
                 solved_nonce = found_nonce.load(Ordering::Relaxed);
                 break;

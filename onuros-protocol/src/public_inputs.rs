@@ -26,7 +26,10 @@ impl core::fmt::Debug for WormholePublicInputs {
         f.debug_struct("WormholePublicInputs")
             .field("anchor", &hex::encode(&self.anchor[..8]))
             .field("nullifier", &hex::encode(&self.nullifier[..8]))
-            .field("output_commitment", &hex::encode(&self.output_commitment[..8]))
+            .field(
+                "output_commitment",
+                &hex::encode(&self.output_commitment[..8]),
+            )
             .field("fee", &self.fee)
             .field("flags", &self.flags)
             .finish()

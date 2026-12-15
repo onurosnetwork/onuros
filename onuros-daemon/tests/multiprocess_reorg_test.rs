@@ -1,11 +1,6 @@
 use std::net::SocketAddr;
 
 // // This exercises storage/fork-choice fixtures only; it does not prove live consensus safety.
-use std::sync::Arc;
-use std::time::Duration;
-use tempfile::tempdir;
-use tokio::net::TcpListener;
-use tokio::sync::broadcast;
 use onuros_daemon::{create_router, AppState, WsNotification};
 use onuros_node::block::{Block, BlockHeader};
 use onuros_node::fork_choice::ForkChoiceSelector;
@@ -14,6 +9,11 @@ use onuros_node::mining_pool::TemplateManager;
 use onuros_node::Mempool;
 use onuros_protocol::WormholePublicInputs;
 use onuros_storage::WormholeStore;
+use std::sync::Arc;
+use std::time::Duration;
+use tempfile::tempdir;
+use tokio::net::TcpListener;
+use tokio::sync::broadcast;
 
 /// Node instance running with its own database, mempool, and real TCP listener.
 #[allow(dead_code)]
@@ -72,12 +72,19 @@ async fn test_storage_reorg_fork_choice_and_template_staleness_with_test_fixture
     let node3 = spawn_test_node(19547).await;
     let node4 = spawn_test_node(19548).await;
 
-    println!("Spawned 4 test nodes on ports: {}, {}, {}, {}", node1.port, node2.port, node3.port, node4.port);
+    println!(
+        "Spawned 4 test nodes on ports: {}, {}, {}, {}",
+        node1.port, node2.port, node3.port, node4.port
+    );
 
     // Verify TCP socket connectivity via HTTP GET /v1/chain/tip on all 4 nodes
     for port in [19545, 19546, 19547, 19548] {
         let stream = tokio::net::TcpStream::connect(format!("127.0.0.1:{}", port)).await;
-        assert!(stream.is_ok(), "Failed to connect to node on TCP port {}", port);
+        assert!(
+            stream.is_ok(),
+            "Failed to connect to node on TCP port {}",
+            port
+        );
     }
 
     // =========================================================================
@@ -111,7 +118,10 @@ async fn test_storage_reorg_fork_choice_and_template_staleness_with_test_fixture
         aggregate_proof: vec![0x1A; 50],
     };
     prev_a = block_1a.header.hash();
-    node1.store.commit_block_for_tests(&block_1a).expect("commit 1A");
+    node1
+        .store
+        .commit_block_for_tests(&block_1a)
+        .expect("commit 1A");
     branch_a_blocks.push(block_1a);
 
     for h in 2..=3 {
@@ -176,23 +186,38 @@ async fn test_storage_reorg_fork_choice_and_template_staleness_with_test_fixture
     assert_eq!(fork_height, 0);
 
     // Execute atomic rollback on Node 1
-    let rolled_back = node1.store.rollback_to_height(fork_height).expect("rollback");
-    assert_eq!(rolled_back, 3, "Node 1 must revert all 3 blocks of Branch A");
+    let rolled_back = node1
+        .store
+        .rollback_to_height(fork_height)
+        .expect("rollback");
+    assert_eq!(
+        rolled_back, 3,
+        "Node 1 must revert all 3 blocks of Branch A"
+    );
 
     // NULLIFIER RESURRECTION VERIFICATION:
     // Nullifier 0xAA from orphaned Block 1A is now completely resurrected as unspent on disk!
-    assert!(!node1.store.is_nullifier_spent(&[0xAA; 32]).unwrap(), "Orphaned nullifier 0xAA must be resurrected!");
+    assert!(
+        !node1.store.is_nullifier_spent(&[0xAA; 32]).unwrap(),
+        "Orphaned nullifier 0xAA must be resurrected!"
+    );
 
     // Apply Branch B blocks to Node 1
     for b in &branch_b_blocks {
-        node1.store.commit_block_for_tests(b).expect("commit branch B on node 1");
+        node1
+            .store
+            .commit_block_for_tests(b)
+            .expect("commit branch B on node 1");
     }
 
     // Node 1 converges to Height 5 with exact matching tip hash
     let tip1 = node1.store.get_chain_tip().unwrap().unwrap();
     let tip2 = node2.store.get_chain_tip().unwrap().unwrap();
     assert_eq!(tip1.0, 5);
-    assert_eq!(tip1.1, tip2.1, "Node 1 and Node 2 must converge to the exact same canonical tip hash");
+    assert_eq!(
+        tip1.1, tip2.1,
+        "Node 1 and Node 2 must converge to the exact same canonical tip hash"
+    );
 
     // =========================================================================
     // 4. TEMPLATE STALENESS UNDER RAPID BLOCK TURNOVER
@@ -208,7 +233,11 @@ async fn test_storage_reorg_fork_choice_and_template_staleness_with_test_fixture
         aggregate_proof: vec![0],
         aggregate_proof_hash: [0; 32],
         coinbase_reward: 50,
-        shielded_coinbase_note: onuros_protocol::Note::new(mayo_core::MayoAddress([0; 32]), 50, [0; 32]),
+        shielded_coinbase_note: onuros_protocol::Note::new(
+            mayo_core::MayoAddress([0; 32]),
+            50,
+            [0; 32],
+        ),
     };
     template_mgr.update_template(t1.clone());
     let (v1, work1) = template_mgr.get_active_work().unwrap();
@@ -222,7 +251,10 @@ async fn test_storage_reorg_fork_choice_and_template_staleness_with_test_fixture
 
     // Miner submitting solution for obsolete version 1 must be rejected
     let stale_res = template_mgr.submit_solution(v1, mined.header.nonce);
-    assert!(stale_res.is_err(), "Stale template solution must be rejected under rapid block turnover");
+    assert!(
+        stale_res.is_err(),
+        "Stale template solution must be rejected under rapid block turnover"
+    );
 
     // Clean shutdown of all 4 node tasks
     let _ = node1.shutdown_tx.send(());
@@ -230,4 +262,3 @@ async fn test_storage_reorg_fork_choice_and_template_staleness_with_test_fixture
     let _ = node3.shutdown_tx.send(());
     let _ = node4.shutdown_tx.send(());
 }
-

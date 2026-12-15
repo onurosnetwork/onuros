@@ -1,13 +1,16 @@
 use mayo_core::MayoKeyPair;
-use tokio::sync::mpsc;
 use onuros_node::block::BlockHeader;
-use onuros_node::daa::{calculate_median_time_past, calculate_next_target_bits, verify_timestamp_guards, TARGET_BLOCK_INTERVAL_SECS};
+use onuros_node::daa::{
+    calculate_median_time_past, calculate_next_target_bits, verify_timestamp_guards,
+    TARGET_BLOCK_INTERVAL_SECS,
+};
 use onuros_node::fork_choice::ForkChoiceSelector;
 use onuros_node::mining::{check_pow, BlockTemplate, INITIAL_TARGET_BITS};
 use onuros_node::p2p::message::P2pMessage;
 use onuros_node::p2p::peer::{PENALTY_INVALID_STARK_PROOF, REWARD_VALID_BLOCK};
 use onuros_node::p2p::service::NetworkService;
 use onuros_protocol::Note;
+use tokio::sync::mpsc;
 
 #[tokio::test]
 async fn test_p2p_gossip_and_peer_management() {
@@ -15,8 +18,13 @@ async fn test_p2p_gossip_and_peer_management() {
     let (tx1_to_2, mut rx2_from_1) = mpsc::unbounded_channel::<P2pMessage>();
 
     // Register bidirectional peer channel
-    node1_net.register_peer("node2", tx1_to_2).expect("register peer");
-    node1_net.peer_manager.update_peer("node2", 0, [0; 32]).expect("update peer");
+    node1_net
+        .register_peer("node2", tx1_to_2)
+        .expect("register peer");
+    node1_net
+        .peer_manager
+        .update_peer("node2", 0, [0; 32])
+        .expect("update peer");
 
     // 1. Broadcast Block payload from Node 1
     let dummy_block_bytes = vec![0xAA, 0xBB, 0xCC, 0xDD];
@@ -32,15 +40,26 @@ async fn test_p2p_gossip_and_peer_management() {
     }
 
     // 2. Peer reward and misbehavior penalty
-    node1_net.peer_manager.reward_peer("node2", REWARD_VALID_BLOCK);
+    node1_net
+        .peer_manager
+        .reward_peer("node2", REWARD_VALID_BLOCK);
     assert!(!node1_net.peer_manager.is_banned("node2"));
 
     // Malicious behavior penalty (e.g. invalid proof)
-    node1_net.peer_manager.penalize_peer("node2", PENALTY_INVALID_STARK_PROOF);
-    node1_net.peer_manager.penalize_peer("node2", PENALTY_INVALID_STARK_PROOF);
+    node1_net
+        .peer_manager
+        .penalize_peer("node2", PENALTY_INVALID_STARK_PROOF);
+    node1_net
+        .peer_manager
+        .penalize_peer("node2", PENALTY_INVALID_STARK_PROOF);
 
-    assert!(node1_net.peer_manager.is_banned("node2"), "Peer must be banned after misbehavior");
-    assert!(node1_net.send_to("node2", P2pMessage::new_hello("node1".into(), 1, [0; 32])).is_err());
+    assert!(
+        node1_net.peer_manager.is_banned("node2"),
+        "Peer must be banned after misbehavior"
+    );
+    assert!(node1_net
+        .send_to("node2", P2pMessage::new_hello("node1".into(), 1, [0; 32]))
+        .is_err());
 }
 
 #[test]
@@ -66,7 +85,9 @@ fn test_multi_miner_template_solving_and_coinbase() {
     };
 
     // Miner solves PoW template
-    let solved_block = template.mine_solution(1000, 50_000).expect("solution found");
+    let solved_block = template
+        .mine_solution(1000, 50_000)
+        .expect("solution found");
     assert_eq!(solved_block.header.height, 100);
     assert!(check_pow(&solved_block.header));
     assert_eq!(solved_block.header.previous_hash, [0x55; 32]);
@@ -102,7 +123,7 @@ fn test_difficulty_adjustment_and_mtp_time_guards() {
         state_root: [0; 32],
         transactions_count: 0,
         aggregate_proof_hash: [0; 32],
-            coinbase_commitment: [0u8; 32],
+        coinbase_commitment: [0u8; 32],
         target_bits: INITIAL_TARGET_BITS,
         nonce: 0,
     };
@@ -116,7 +137,7 @@ fn test_difficulty_adjustment_and_mtp_time_guards() {
         state_root: [0; 32],
         transactions_count: 0,
         aggregate_proof_hash: [0; 32],
-            coinbase_commitment: [0u8; 32],
+        coinbase_commitment: [0u8; 32],
         target_bits: INITIAL_TARGET_BITS,
         nonce: 0,
     };
@@ -130,7 +151,7 @@ fn test_difficulty_adjustment_and_mtp_time_guards() {
         state_root: [0; 32],
         transactions_count: 0,
         aggregate_proof_hash: [0; 32],
-            coinbase_commitment: [0u8; 32],
+        coinbase_commitment: [0u8; 32],
         target_bits: INITIAL_TARGET_BITS,
         nonce: 0,
     };
@@ -153,7 +174,10 @@ fn test_difficulty_adjustment_and_mtp_time_guards() {
     }
 
     let next_bits = calculate_next_target_bits(&fast_headers);
-    assert_ne!(next_bits, INITIAL_TARGET_BITS, "Difficulty must adjust when block time accelerates");
+    assert_ne!(
+        next_bits, INITIAL_TARGET_BITS,
+        "Difficulty must adjust when block time accelerates"
+    );
 }
 
 #[test]
@@ -169,7 +193,7 @@ fn test_fork_choice_longest_chain_reorg() {
         state_root: [0; 32],
         transactions_count: 0,
         aggregate_proof_hash: [0; 32],
-            coinbase_commitment: [0u8; 32],
+        coinbase_commitment: [0u8; 32],
         target_bits: INITIAL_TARGET_BITS,
         nonce: 0,
     };
@@ -213,4 +237,3 @@ fn test_fork_choice_longest_chain_reorg() {
     let fork_point = ForkChoiceSelector::find_fork_point(&branch_a, &branch_b);
     assert_eq!(fork_point, Some(0), "Fork diverged right after genesis");
 }
-

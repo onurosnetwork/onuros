@@ -64,14 +64,8 @@ mod tests {
 
     #[test]
     fn checkpoint_metadata_never_passes_as_a_cryptographic_proof() {
-        let checkpoint = CheckpointProof::create(
-            0,
-            10_000,
-            [0x11; 32],
-            [0x99; 32],
-            [0xAA; 32],
-            500_000,
-        );
+        let checkpoint =
+            CheckpointProof::create(0, 10_000, [0x11; 32], [0x99; 32], [0xAA; 32], 500_000);
         assert!(checkpoint.recursive_proof_bytes.is_empty());
         assert!(checkpoint.verify_checkpoint().is_err());
 

@@ -1,9 +1,9 @@
 //! Persistent 32-Level Merkle Tree on Disk
 
 use crate::schema::encode_node_key;
+use onuros_protocol::{hash_nodes, MerkleProof, MERKLE_DEPTH};
 use redb::{ReadableTable, Table};
 use std::collections::HashMap;
-use onuros_protocol::{hash_nodes, MerkleProof, MERKLE_DEPTH};
 
 /// Persistent Merkle tree engine that operates directly against a redb transaction.
 pub struct PersistentMerkleTree {
@@ -42,7 +42,13 @@ impl PersistentMerkleTree {
         commitment: [u8; 32],
     ) -> Result<[u8; 32], redb::StorageError> {
         let mut dummy_deltas = HashMap::new();
-        self.append_with_deltas(leaves_table, nodes_table, &mut dummy_deltas, leaf_index, commitment)
+        self.append_with_deltas(
+            leaves_table,
+            nodes_table,
+            &mut dummy_deltas,
+            leaf_index,
+            commitment,
+        )
     }
 
     /// Appends a note commitment, updating ancestor nodes while tracking original state in `deltas` for rollback.
@@ -131,4 +137,3 @@ impl PersistentMerkleTree {
         })
     }
 }
-

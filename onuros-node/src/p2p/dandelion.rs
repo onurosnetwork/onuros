@@ -3,11 +3,11 @@
 //! Protects shielded transactions from IP-to-transaction graph correlation
 //! via two-phase stem and fluff diffusion with isolated stempools and embargo timers.
 
+use onuros_protocol::WormholeTransaction;
 use parking_lot::RwLock;
 use rand::{CryptoRng, Rng, RngExt};
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
-use onuros_protocol::WormholeTransaction;
 
 pub const DEFAULT_STEM_PROBABILITY_PERCENT: u32 = 90; // 90% chance to continue in Stem phase
 pub const DEFAULT_EMBARGO_MIN_SECS: u64 = 10;
@@ -55,14 +55,20 @@ impl DandelionRouter {
     }
 
     /// Updates the outbound stem peer if the epoch duration has elapsed.
-    pub fn rotate_epoch_if_needed<R: CryptoRng + Rng>(&self, available_peers: &[String], rng: &mut R) {
+    pub fn rotate_epoch_if_needed<R: CryptoRng + Rng>(
+        &self,
+        available_peers: &[String],
+        rng: &mut R,
+    ) {
         if available_peers.is_empty() {
             *self.current_stem_peer.write() = None;
             return;
         }
 
         let mut epoch_start = self.epoch_started.write();
-        if epoch_start.elapsed() >= Duration::from_secs(EPOCH_DURATION_SECS) || self.current_stem_peer.read().is_none() {
+        if epoch_start.elapsed() >= Duration::from_secs(EPOCH_DURATION_SECS)
+            || self.current_stem_peer.read().is_none()
+        {
             let idx = rng.random_range(0..available_peers.len());
             *self.current_stem_peer.write() = Some(available_peers[idx].clone());
             *epoch_start = Instant::now();
@@ -103,7 +109,8 @@ impl DandelionRouter {
             // Continue along Stem line
             let stem_peer = self.current_stem_peer.read().clone();
             if let Some(target_peer) = stem_peer {
-                let embargo_secs = rng.random_range(DEFAULT_EMBARGO_MIN_SECS..=DEFAULT_EMBARGO_MAX_SECS);
+                let embargo_secs =
+                    rng.random_range(DEFAULT_EMBARGO_MIN_SECS..=DEFAULT_EMBARGO_MAX_SECS);
                 let entry = StemTransaction {
                     tx,
                     tx_hash,
@@ -165,7 +172,10 @@ mod tests {
         let root = tree.root();
         let proof = tree.prove(leaf).expect("proof");
         let out_note = Note::new(recip.public_key.address(), 450_000, [0x02; 32]);
-        WormholeTransaction::create(&sender, [0x99; 32], note, proof, root, out_note, 50_000, &mut rng).expect("tx")
+        WormholeTransaction::create(
+            &sender, [0x99; 32], note, proof, root, out_note, 50_000, &mut rng,
+        )
+        .expect("tx")
     }
 
     #[test]
@@ -179,15 +189,19 @@ mod tests {
         let tx = make_test_tx();
 
         // 1. First hop: routed to stem peer
-        let (phase1, target_peer) = router.process_incoming_tx(tx.clone(), DandelionPhase::Stem, &mut rng);
+        let (phase1, target_peer) =
+            router.process_incoming_tx(tx.clone(), DandelionPhase::Stem, &mut rng);
         assert_eq!(phase1, DandelionPhase::Stem);
         assert!(target_peer.is_some());
         assert_eq!(router.stempool_len(), 1);
 
         // 2. Duplicate stem incoming -> immediate fluff fallback!
         let (phase2, _) = router.process_incoming_tx(tx.clone(), DandelionPhase::Stem, &mut rng);
-        assert_eq!(phase2, DandelionPhase::Fluff, "Duplicate stem must immediately trigger fluff diffusion");
+        assert_eq!(
+            phase2,
+            DandelionPhase::Fluff,
+            "Duplicate stem must immediately trigger fluff diffusion"
+        );
         assert_eq!(router.stempool_len(), 0);
     }
 }
-

@@ -3,8 +3,8 @@
 //! Compiles directly to `wasm32-unknown-unknown` with zero external JS dependencies.
 //! Has zero imports so it can be natively instantiated by any browser via `WebAssembly.instantiate`.
 
-use serde::{Deserialize, Serialize};
 use onuros_protocol::CheckpointProof;
+use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize)]
 pub struct WasmVerificationResult {
@@ -175,7 +175,7 @@ pub extern "C" fn mine_pow_chunk(
     let Some(target) = bits_to_target(target_bits) else {
         return 0;
     };
-    
+
     let mut nonce = start_nonce;
     // Skip 0 to use it as a "not found" sentinel
     if nonce == 0 {
@@ -184,21 +184,21 @@ pub extern "C" fn mine_pow_chunk(
 
     for _ in 0..iterations {
         header[152..160].copy_from_slice(&nonce.to_le_bytes());
-        
+
         let mut hasher = blake3::Hasher::new();
         hasher.update(b"ONRS_BLOCK_HEADER_V1");
         hasher.update(header);
-        
+
         if hasher.finalize().as_bytes() <= &target {
             return nonce;
         }
-        
+
         nonce = nonce.wrapping_add(1);
         if nonce == 0 {
             nonce = 1;
         }
     }
-    
+
     0
 }
 
@@ -337,13 +337,15 @@ pub extern "C" fn wasm_wallet_create_transfer(json_ptr: *const u8, json_len: usi
     let mut spending_secret = [0u8; 32];
     spending_secret.copy_from_slice(&in_secret_b);
 
-    let input_note = onuros_protocol::Note::new(keypair.public_key.address(), req.input_value, in_blinding);
+    let input_note =
+        onuros_protocol::Note::new(keypair.public_key.address(), req.input_value, in_blinding);
 
-    let recip_hex = if req.recipient_address.starts_with("ONRS_") && req.recipient_address.len() == 69 {
-        &req.recipient_address[5..]
-    } else {
-        &req.recipient_address
-    };
+    let recip_hex =
+        if req.recipient_address.starts_with("ONRS_") && req.recipient_address.len() == 69 {
+            &req.recipient_address[5..]
+        } else {
+            &req.recipient_address
+        };
     let recip_bytes = match hex::decode(recip_hex) {
         Ok(b) if b.len() == 32 => b,
         _ => return string_to_ptr("{\"error\":\"Invalid recipient address hex\"}".to_string()),
@@ -364,7 +366,12 @@ pub extern "C" fn wasm_wallet_create_transfer(json_ptr: *const u8, json_len: usi
     anchor.copy_from_slice(&anchor_b);
 
     let mut siblings = [[0u8; 32]; onuros_protocol::MERKLE_DEPTH];
-    for (i, sib_hex) in req.merkle_siblings_hex.iter().enumerate().take(onuros_protocol::MERKLE_DEPTH) {
+    for (i, sib_hex) in req
+        .merkle_siblings_hex
+        .iter()
+        .enumerate()
+        .take(onuros_protocol::MERKLE_DEPTH)
+    {
         let b = match hex::decode(sib_hex) {
             Ok(b) if b.len() == 32 => b,
             _ => return string_to_ptr("{\"error\":\"Invalid sibling hex\"}".to_string()),
@@ -435,15 +442,15 @@ pub extern "C" fn wasm_wallet_filter_matches(filter_ptr: *const u8, cm_ptr: *con
         std::ptr::copy_nonoverlapping(filter_ptr, filter_bytes.as_mut_ptr(), 32);
         std::ptr::copy_nonoverlapping(cm_ptr, cm.as_mut_ptr(), 32);
     }
-    let filter = onuros_protocol::CompactBlockFilter { bytes: filter_bytes };
+    let filter = onuros_protocol::CompactBlockFilter {
+        bytes: filter_bytes,
+    };
     if filter.matches(&cm) {
         1
     } else {
         0
     }
 }
-
-
 
 #[cfg(test)]
 mod target_tests {

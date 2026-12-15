@@ -1,5 +1,8 @@
 //! Wormhole Daemon Binary: Post-Quantum Node RPC, P2P Gossip & Mining
 
+use onuros_daemon::{create_router, AppState, WsNotification};
+use onuros_node::{spawn_outbound_peer_worker, start_p2p_listener, Mempool, NetworkService};
+use onuros_storage::{encode_block, WormholeStore};
 use std::env;
 use std::net::SocketAddr;
 use std::path::Path;
@@ -7,11 +10,6 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::broadcast;
 use tracing::{error, info, warn};
-use onuros_daemon::{create_router, AppState, WsNotification};
-use onuros_node::{
-    spawn_outbound_peer_worker, start_p2p_listener, Mempool, NetworkService,
-};
-use onuros_storage::{encode_block, WormholeStore};
 
 struct DaemonConfig {
     rpc_port: u16,
@@ -140,13 +138,19 @@ async fn main() {
     let cfg = parse_cli_args(&args);
 
     info!("Starting Wormhole Post-Quantum Node Daemon");
-    info!("RPC: http://{}:{}, P2P: {}:{}", cfg.bind_ip, cfg.rpc_port, cfg.bind_ip, cfg.p2p_port);
+    info!(
+        "RPC: http://{}:{}, P2P: {}:{}",
+        cfg.bind_ip, cfg.rpc_port, cfg.bind_ip, cfg.p2p_port
+    );
     info!("Opening persistent redb storage at '{}'", cfg.db_path);
 
-    let store = WormholeStore::open(Path::new(&cfg.db_path)).expect("Failed to open persistent storage");
+    let store =
+        WormholeStore::open(Path::new(&cfg.db_path)).expect("Failed to open persistent storage");
     let mempool = Arc::new(Mempool::new());
     let template_manager = Arc::new(onuros_node::TemplateManager::new());
-    let mini_pool = Arc::new(onuros_node::MiniPoolCoordinator::new(template_manager.clone()));
+    let mini_pool = Arc::new(onuros_node::MiniPoolCoordinator::new(
+        template_manager.clone(),
+    ));
     let (ws_sender, _) = broadcast::channel::<WsNotification>(1024);
 
     let state = AppState {
@@ -194,7 +198,9 @@ async fn main() {
 
     // Fail closed: no canonical transaction validation/mempool admission pipeline exists.
     let on_tx_received = Arc::new(move |_tx_bytes: Vec<u8>| -> bool {
-        warn!("Rejecting inbound P2P transaction: production transaction validation is unavailable");
+        warn!(
+            "Rejecting inbound P2P transaction: production transaction validation is unavailable"
+        );
         false
     });
 
@@ -271,7 +277,9 @@ async fn main() {
     let rpc_bind_addr: SocketAddr = format!("{}:{}", cfg.bind_ip, cfg.rpc_port)
         .parse()
         .expect("Invalid RPC bind address");
-    let listener = tokio::net::TcpListener::bind(rpc_bind_addr).await.expect("Failed to bind RPC TCP port");
+    let listener = tokio::net::TcpListener::bind(rpc_bind_addr)
+        .await
+        .expect("Failed to bind RPC TCP port");
     info!("Wormhole RPC server listening on http://{}", rpc_bind_addr);
 
     axum::serve(listener, app)
@@ -282,4 +290,3 @@ async fn main() {
         .await
         .expect("Server failed");
 }
-

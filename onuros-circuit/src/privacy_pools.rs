@@ -31,10 +31,10 @@ impl<AB: AirBuilder> Air<AB> for InnocenceAir {
         // 1. Validate Note Existence in Canonical Chain State
         // The circuit constrains the note commitment derivation against the Merkle proof
         // up to the public R_chain anchor.
-        
+
         // (Placeholder constraints for STARK evaluation)
         builder.assert_eq(local[0] * local[0], local[0]); // Boolean flag constraint
-        
+
         // 2. Validate Membership in Association Set
         // The circuit constrains the historical deposit note commitment derivation
         // against the Merkle proof up to the public R_asp root.
@@ -42,7 +42,7 @@ impl<AB: AirBuilder> Air<AB> for InnocenceAir {
         // 3. Prevent Ephemeral Replay Attacks
         // The circuit forces the generation of an ephemeral identifier:
         // ScopeTag = Hash(SecretNullifier || PublicAuditorScope)
-        
+
         // Link execution trace states
         builder.when_transition().assert_eq(local[1], next[1]);
     }
@@ -56,13 +56,12 @@ pub fn generate_innocence_trace<F: Field + Send + Sync>(
     let num_rows = 16;
     let width = 128;
     let mut values = vec![F::from_bool(false); width * num_rows];
-    
+
     // Populate dummy trace paths matching constraints
     for row in 0..num_rows {
         values[row * width] = F::from_bool(true); // Boolean flag
         values[row * width + 1] = F::from_bool(false); // State linker
     }
-    
+
     RowMajorMatrix::new(values, width)
 }
-

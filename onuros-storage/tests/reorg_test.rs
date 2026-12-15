@@ -128,8 +128,14 @@ fn test_atomic_rollback_and_branch_reorg() {
     assert!(store.get_block_by_height(1).unwrap().is_some());
 
     // Nullifiers from block 2A and 3A must be freed (unspent)
-    assert!(!store.is_nullifier_spent(&[0xB0; 32]).unwrap(), "0xB0 should be freed by rollback");
-    assert!(!store.is_nullifier_spent(&[0xC0; 32]).unwrap(), "0xC0 should be freed by rollback");
+    assert!(
+        !store.is_nullifier_spent(&[0xB0; 32]).unwrap(),
+        "0xB0 should be freed by rollback"
+    );
+    assert!(
+        !store.is_nullifier_spent(&[0xC0; 32]).unwrap(),
+        "0xC0 should be freed by rollback"
+    );
 
     // Nullifiers from block 1A must still be spent
     assert!(store.is_nullifier_spent(&[0xA0; 32]).unwrap());
@@ -197,7 +203,10 @@ fn test_atomic_rollback_and_branch_reorg() {
     assert_eq!(store.get_note_count().unwrap(), 4);
     assert!(store.is_nullifier_spent(&[0xB0; 32]).unwrap());
     assert!(store.is_nullifier_spent(&[0xD0; 32]).unwrap());
-    assert!(!store.is_nullifier_spent(&[0xC0; 32]).unwrap(), "0xC0 was only on discarded branch A");
+    assert!(
+        !store.is_nullifier_spent(&[0xC0; 32]).unwrap(),
+        "0xC0 was only on discarded branch A"
+    );
 
     // =========================================================================
     // 4. Rollback All the Way to Height 0 (Genesis)
@@ -239,7 +248,9 @@ fn test_edge_case_double_spend_rejection() {
         public_inputs: vec![pi.clone()],
         aggregate_proof: vec![0],
     };
-    store.commit_block_for_tests(&block1).expect("commit block 1");
+    store
+        .commit_block_for_tests(&block1)
+        .expect("commit block 1");
 
     // Attempt double spend of nullifier 0x55 in Block 2
     let block2_double_spend = Block {
@@ -259,6 +270,8 @@ fn test_edge_case_double_spend_rejection() {
     };
 
     let res = store.commit_block_for_tests(&block2_double_spend);
-    assert!(res.is_err(), "Double spending an already-spent nullifier MUST be rejected");
+    assert!(
+        res.is_err(),
+        "Double spending an already-spent nullifier MUST be rejected"
+    );
 }
-

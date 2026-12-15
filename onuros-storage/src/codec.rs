@@ -122,14 +122,22 @@ pub fn decode_block(bytes: &[u8]) -> Result<Block, &'static str> {
 
     // Intelligently detect header layout:
     let is_v2 = if bytes.len() >= HEADER_SERIALIZED_BYTES + 8 {
-        let count = u32::from_le_bytes(bytes[HEADER_SERIALIZED_BYTES..HEADER_SERIALIZED_BYTES + 4].try_into().unwrap()) as usize;
+        let count = u32::from_le_bytes(
+            bytes[HEADER_SERIALIZED_BYTES..HEADER_SERIALIZED_BYTES + 4]
+                .try_into()
+                .unwrap(),
+        ) as usize;
         let expected_min = HEADER_SERIALIZED_BYTES + 4 + count * WORMHOLE_PUBLIC_INPUT_BYTES + 4;
         expected_min <= bytes.len() && count <= 50_000
     } else {
         false
     };
 
-    let header_size = if is_v2 { HEADER_SERIALIZED_BYTES } else { LEGACY_HEADER_SERIALIZED_BYTES };
+    let header_size = if is_v2 {
+        HEADER_SERIALIZED_BYTES
+    } else {
+        LEGACY_HEADER_SERIALIZED_BYTES
+    };
     let header = decode_header(&bytes[0..header_size])?;
     let mut cursor = header_size;
 
@@ -217,4 +225,3 @@ mod tests {
         assert_eq!(original_block.aggregate_proof, decoded.aggregate_proof);
     }
 }
-

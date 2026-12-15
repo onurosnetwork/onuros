@@ -34,7 +34,12 @@ impl PeerManager {
     }
 
     /// Adds or updates peer tip state.
-    pub fn update_peer(&self, peer_id: &str, height: u64, hash: [u8; 32]) -> Result<(), &'static str> {
+    pub fn update_peer(
+        &self,
+        peer_id: &str,
+        height: u64,
+        hash: [u8; 32],
+    ) -> Result<(), &'static str> {
         let mut peers = self.peers.write();
         if let Some(peer) = peers.get_mut(peer_id) {
             if peer.is_banned {

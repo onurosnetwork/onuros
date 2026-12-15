@@ -1,12 +1,12 @@
 //! Wormhole CLI: Hardened Terminal Interface with Stdin/Env Password & RPC Client
 
+use onuros_storage::WormholeStore;
+use onuros_wallet::{EncryptedVault, MasterSeed, PaymentReceipt, WalletAccount, WalletState};
 use std::env;
 use std::fs;
 use std::io::{self, Read, Write};
 use std::net::TcpStream;
 use std::path::Path;
-use onuros_storage::WormholeStore;
-use onuros_wallet::{EncryptedVault, MasterSeed, PaymentReceipt, WalletAccount, WalletState};
 
 fn print_usage() {
     println!("\n================================================================================");
@@ -14,10 +14,18 @@ fn print_usage() {
     println!("================================================================================");
     println!("Commands:");
     println!("  new-vault <vault.json> [password|-]      Create an encrypted vault (pass '-' or set WORMHOLE_WALLET_PASSWORD)");
-    println!("  address <vault.json> [password|-]        Display your public MAYO-3 account address");
-    println!("  balance <vault.json> <db_path> [pass|-]  Query spendable balance from local storage");
-    println!("  history <vault.json> <db_path> [pass|-]  Display note history and unspent/spent status");
-    println!("  receipt-export <receipt.json>            Format and display a selective payment receipt");
+    println!(
+        "  address <vault.json> [password|-]        Display your public MAYO-3 account address"
+    );
+    println!(
+        "  balance <vault.json> <db_path> [pass|-]  Query spendable balance from local storage"
+    );
+    println!(
+        "  history <vault.json> <db_path> [pass|-]  Display note history and unspent/spent status"
+    );
+    println!(
+        "  receipt-export <receipt.json>            Format and display a selective payment receipt"
+    );
     println!("  receipt-verify <receipt.json> <recip_hex> <db_path>  Cryptographically verify a payment receipt");
     println!("  checkpoint-sync [daemon_url]             Fast light-client sync against verified checkpoint");
     println!("  rpc-tip [daemon_url]                     Query canonical chain tip via RPC (default: http://127.0.0.1:8545)");
@@ -43,7 +51,9 @@ fn resolve_password(arg_pass: Option<&str>) -> String {
     print!("Enter wallet password: ");
     let _ = io::stdout().flush();
     let mut input = String::new();
-    io::stdin().read_line(&mut input).expect("failed to read password from stdin");
+    io::stdin()
+        .read_line(&mut input)
+        .expect("failed to read password from stdin");
     input.trim().to_string()
 }
 
@@ -57,10 +67,14 @@ fn rpc_get(url: &str) -> Result<String, String> {
         "GET {} HTTP/1.1\r\nHost: {}:{}\r\nConnection: close\r\n\r\n",
         path, host, port
     );
-    stream.write_all(request.as_bytes()).map_err(|e| e.to_string())?;
+    stream
+        .write_all(request.as_bytes())
+        .map_err(|e| e.to_string())?;
 
     let mut response = String::new();
-    stream.read_to_string(&mut response).map_err(|e| e.to_string())?;
+    stream
+        .read_to_string(&mut response)
+        .map_err(|e| e.to_string())?;
 
     extract_http_body(&response)
 }
@@ -75,10 +89,14 @@ fn rpc_post(url: &str, json_body: &str) -> Result<String, String> {
         "POST {} HTTP/1.1\r\nHost: {}:{}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
         path, host, port, json_body.len(), json_body
     );
-    stream.write_all(request.as_bytes()).map_err(|e| e.to_string())?;
+    stream
+        .write_all(request.as_bytes())
+        .map_err(|e| e.to_string())?;
 
     let mut response = String::new();
-    stream.read_to_string(&mut response).map_err(|e| e.to_string())?;
+    stream
+        .read_to_string(&mut response)
+        .map_err(|e| e.to_string())?;
 
     extract_http_body(&response)
 }
@@ -123,7 +141,8 @@ fn main() {
             let password = resolve_password(args.get(3).map(|s| s.as_str()));
 
             let seed = MasterSeed::generate(&mut rng);
-            let vault = EncryptedVault::encrypt(&seed, &password, &mut rng).expect("failed to encrypt vault");
+            let vault = EncryptedVault::encrypt(&seed, &password, &mut rng)
+                .expect("failed to encrypt vault");
             let json = vault.to_json().expect("failed to serialize vault");
 
             fs::write(path, json).expect("failed to write vault file");
@@ -147,7 +166,10 @@ fn main() {
             let account = WalletAccount::from_seed(seed).expect("failed to derive account");
 
             println!("MAYO-3 Address:      {}", account.address());
-            println!("Raw Public Key Hex:  {}", hex::encode(account.public_key().as_bytes()));
+            println!(
+                "Raw Public Key Hex:  {}",
+                hex::encode(account.public_key().as_bytes())
+            );
         }
 
         "balance" => {
@@ -167,7 +189,9 @@ fn main() {
             let store = WormholeStore::open(Path::new(db_path)).expect("failed to open database");
             let mut state = WalletState::new();
 
-            let balance = state.sync_with_store(&store, account.address()).expect("sync failed");
+            let balance = state
+                .sync_with_store(&store, account.address())
+                .expect("sync failed");
             println!("Account Address:   {}", account.address());
             println!("Spendable Balance: {} atomic ONRS", balance);
         }
@@ -188,17 +212,27 @@ fn main() {
 
             let store = WormholeStore::open(Path::new(db_path)).expect("failed to open database");
             let mut state = WalletState::new();
-            let balance = state.sync_with_store(&store, account.address()).expect("sync failed");
+            let balance = state
+                .sync_with_store(&store, account.address())
+                .expect("sync failed");
 
             println!("\n================================================================================");
             println!("                       WALLET NOTE & TRANSACTION HISTORY");
-            println!("================================================================================");
+            println!(
+                "================================================================================"
+            );
             println!("Account Address:          {}", account.address());
             println!("Total Spendable Balance:  {} atomic ONRS", balance);
             println!("Tracked Notes Count:      {}\n", state.notes.len());
             for (i, note) in state.notes.iter().enumerate() {
                 let status = if note.is_spent { "SPENT" } else { "UNSPENT" };
-                println!("Note #{:<3} | Value: {:>10} ONRS | Status: [{:^7}] | Leaf Index: {}", i + 1, note.value, status, note.leaf_index);
+                println!(
+                    "Note #{:<3} | Value: {:>10} ONRS | Status: [{:^7}] | Leaf Index: {}",
+                    i + 1,
+                    note.value,
+                    status,
+                    note.leaf_index
+                );
             }
             println!("================================================================================\n");
         }
@@ -239,7 +273,10 @@ fn main() {
             let store = WormholeStore::open(Path::new(db_path)).expect("failed to open database");
             match receipt.verify_against_store(recip_addr, &store) {
                 Ok(true) => {
-                    println!("Receipt Verified: Payment of {} ONRS to {} confirmed on-chain!", receipt.amount, receipt.recipient);
+                    println!(
+                        "Receipt Verified: Payment of {} ONRS to {} confirmed on-chain!",
+                        receipt.amount, receipt.recipient
+                    );
                 }
                 Ok(false) => {
                     println!("Receipt Invalid: Commitment not found or parameters do not match.");
@@ -251,9 +288,15 @@ fn main() {
         }
 
         "checkpoint-sync" => {
-            let daemon_url = args.get(2).map(|s| s.as_str()).unwrap_or("http://127.0.0.1:8545");
+            let daemon_url = args
+                .get(2)
+                .map(|s| s.as_str())
+                .unwrap_or("http://127.0.0.1:8545");
             let tip_url = format!("{}/v1/chain/tip", daemon_url.trim_end_matches('/'));
-            println!("Connecting to {} for light-client checkpoint verification...", daemon_url);
+            println!(
+                "Connecting to {} for light-client checkpoint verification...",
+                daemon_url
+            );
             match rpc_get(&tip_url) {
                 Ok(resp) => {
                     println!("Verified Light Checkpoint: {}", resp);
@@ -264,7 +307,10 @@ fn main() {
         }
 
         "rpc-tip" => {
-            let daemon_url = args.get(2).map(|s| s.as_str()).unwrap_or("http://127.0.0.1:8545");
+            let daemon_url = args
+                .get(2)
+                .map(|s| s.as_str())
+                .unwrap_or("http://127.0.0.1:8545");
             let endpoint = format!("{}/v1/chain/tip", daemon_url.trim_end_matches('/'));
             match rpc_get(&endpoint) {
                 Ok(resp) => println!("Chain Tip: {}", resp),
@@ -292,4 +338,3 @@ fn main() {
         }
     }
 }
-

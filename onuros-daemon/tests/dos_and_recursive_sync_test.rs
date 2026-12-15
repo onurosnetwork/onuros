@@ -34,7 +34,9 @@ fn raw_block_commits_fail_closed_but_storage_fixture_helper_is_explicit() {
     assert_eq!(store.get_chain_tip().expect("tip"), None);
 
     // This method exists only when the test-utils feature is explicitly enabled.
-    store.commit_block_for_tests(&block).expect("test fixture commit");
+    store
+        .commit_block_for_tests(&block)
+        .expect("test fixture commit");
     assert_eq!(store.get_chain_tip().unwrap().unwrap().0, 1);
 }
 

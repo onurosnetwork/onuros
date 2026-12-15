@@ -108,8 +108,14 @@ mod tests {
         let work_easy = target_to_work(header_easy.target_bits);
         let work_hard = target_to_work(header_hard.target_bits);
 
-        assert!(work_hard > work_easy, "Harder target must yield more cumulative work");
-        assert!(ForkChoiceSelector::is_heavier(&[header_easy.clone()], &[header_hard.clone()]));
+        assert!(
+            work_hard > work_easy,
+            "Harder target must yield more cumulative work"
+        );
+        assert!(ForkChoiceSelector::is_heavier(
+            &[header_easy.clone()],
+            &[header_hard.clone()]
+        ));
     }
 
     #[test]
@@ -138,7 +144,8 @@ mod tests {
         };
 
         // Reorg of 50 blocks (< 100) is permitted
-        let valid_reorg = ForkChoiceSelector::should_reorganize(150, 100, &[h_a.clone()], &[h_b.clone()]);
+        let valid_reorg =
+            ForkChoiceSelector::should_reorganize(150, 100, &[h_a.clone()], &[h_b.clone()]);
         assert!(valid_reorg.is_ok());
         assert!(valid_reorg.unwrap());
 

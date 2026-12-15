@@ -26,8 +26,9 @@ impl CircuitProver {
         median_time_past: u64,
     ) -> Result<(), &'static str> {
         for tx in transactions {
-            tx.verify_integrity()
-                .map_err(|_| "Transaction failed host-side semantic integrity or MAYO signature checks")?;
+            tx.verify_integrity().map_err(|_| {
+                "Transaction failed host-side semantic integrity or MAYO signature checks"
+            })?;
             tx.check_timelock(median_time_past)
                 .map_err(|_| "Transaction violates the consensus median-time-past timelock")?;
         }

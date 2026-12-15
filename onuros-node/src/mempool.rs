@@ -1,8 +1,8 @@
 //! Shielded Transaction Mempool with Fast-Rejection Filters & Bounded Capacity
 
+use onuros_protocol::WormholeTransaction;
 use parking_lot::RwLock;
 use std::collections::{BTreeMap, HashMap, HashSet};
-use onuros_protocol::WormholeTransaction;
 
 pub const DEFAULT_MAX_MEMPOOL_CAPACITY: usize = 10_000;
 pub const MIN_FEE_ATOMIC_ONRS: u64 = onuros_protocol::MINIMUM_TX_FEE; // 100,000 atomic units = 0.001 ONRS minimum anti-DDoS fee
@@ -36,7 +36,11 @@ impl Mempool {
     }
 
     /// Cheap O(1) preflight check executed BEFORE expensive MAYO-3 signature verification.
-    pub fn fast_preflight_check(&self, nullifiers: &[[u8; 32]], fee: u64) -> Result<(), &'static str> {
+    pub fn fast_preflight_check(
+        &self,
+        nullifiers: &[[u8; 32]],
+        fee: u64,
+    ) -> Result<(), &'static str> {
         if fee < MIN_FEE_ATOMIC_ONRS {
             return Err("Transaction fee below minimum network threshold");
         }
@@ -119,7 +123,11 @@ impl Mempool {
     }
 
     /// Submits a verified Wormhole transaction into the mempool with consensus timelock validation.
-    pub fn submit_with_mtp(&self, tx: WormholeTransaction, median_time_past: u64) -> Result<(), &'static str> {
+    pub fn submit_with_mtp(
+        &self,
+        tx: WormholeTransaction,
+        median_time_past: u64,
+    ) -> Result<(), &'static str> {
         tx.check_timelock(median_time_past)?;
         self.submit(tx)
     }
@@ -212,7 +220,8 @@ mod tests {
         let leaf = tree.append(note.commitment()).expect("append note");
         let proof = tree.prove(leaf).unwrap();
         let out = Note::new(kp.public_key.address(), val - fee, [2; 32]);
-        WormholeTransaction::create(&kp, [3; 32], note, proof, tree.root(), out, fee, &mut rng).unwrap()
+        WormholeTransaction::create(&kp, [3; 32], note, proof, tree.root(), out, fee, &mut rng)
+            .unwrap()
     }
 
     #[test]
@@ -226,7 +235,9 @@ mod tests {
         assert_eq!(mempool.size(), 2);
 
         // Submitting duplicate nullifier fails fast
-        assert!(mempool.fast_preflight_check(&[tx1.public_inputs.nullifier], 300_000).is_err());
+        assert!(mempool
+            .fast_preflight_check(&[tx1.public_inputs.nullifier], 300_000)
+            .is_err());
 
         // Low fee transaction rejected when full (fee <= lowest_fee 100,000)
         let tx_low = dummy_tx(1_000_000, 100_000);
@@ -238,4 +249,3 @@ mod tests {
         assert_eq!(mempool.size(), 2);
     }
 }
-

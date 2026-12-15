@@ -4,11 +4,9 @@ use crate::account::WalletAccount;
 use crate::receipt::PaymentReceipt;
 use crate::sync::{TrackedNote, WalletState};
 use mayo_core::MayoAddress;
-use rand::{CryptoRng, Rng, RngExt};
-use onuros_protocol::{
-    Note, TieredTransaction, TransactionTier,
-};
+use onuros_protocol::{Note, TieredTransaction, TransactionTier};
 use onuros_storage::WormholeStore;
+use rand::{CryptoRng, Rng, RngExt};
 
 /// Greedy coin selection algorithm for multi-note spending.
 pub fn select_coins(
@@ -17,7 +15,9 @@ pub fn select_coins(
     fee: u64,
     max_slots: usize,
 ) -> Result<(Vec<TrackedNote>, u64), &'static str> {
-    let needed = target_amount.checked_add(fee).ok_or("Amount + fee overflow")?;
+    let needed = target_amount
+        .checked_add(fee)
+        .ok_or("Amount + fee overflow")?;
 
     let mut unspent: Vec<_> = notes.iter().filter(|n| !n.is_spent).cloned().collect();
     // Sort descending by note value to minimize number of inputs
@@ -68,12 +68,8 @@ pub fn build_tiered_transfer<R: CryptoRng + Rng>(
     let total_send: u64 = recipients.iter().map(|(_, val, _)| *val).sum();
 
     // 2. Coin selection
-    let (selected_notes, change) = select_coins(
-        &wallet_state.notes,
-        total_send,
-        fee,
-        tier.input_slots(),
-    )?;
+    let (selected_notes, change) =
+        select_coins(&wallet_state.notes, total_send, fee, tier.input_slots())?;
 
     // 3. Fetch anchor and Merkle proofs for selected notes
     let anchor = store
@@ -166,7 +162,8 @@ mod tests {
         let mut rng = rand::rng();
         let store = WormholeStore::open_ephemeral().expect("store");
 
-        let account = WalletAccount::from_seed(crate::vault::MasterSeed::from_bytes([0x88; 32])).expect("account");
+        let account = WalletAccount::from_seed(crate::vault::MasterSeed::from_bytes([0x88; 32]))
+            .expect("account");
         let my_addr = account.address();
         let recip1 = MayoKeyPair::generate(&mut rng).expect("recip 1");
         let recip2 = MayoKeyPair::generate(&mut rng).expect("recip 2");
@@ -235,4 +232,3 @@ mod tests {
         assert_eq!(wallet_state.spendable_balance(), 15_000);
     }
 }
-

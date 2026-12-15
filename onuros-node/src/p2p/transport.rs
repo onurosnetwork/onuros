@@ -83,7 +83,9 @@ pub async fn handle_p2p_connection(
         }
     };
 
-    let _ = network.peer_manager.update_peer(&peer_addr, peer_height, peer_hash);
+    let _ = network
+        .peer_manager
+        .update_peer(&peer_addr, peer_height, peer_hash);
 
     // 3. Register Outbound Channel
     let (outbound_tx, mut outbound_rx) = mpsc::unbounded_channel::<P2pMessage>();
@@ -169,14 +171,7 @@ pub async fn start_p2p_listener(
 
             tokio::spawn(async move {
                 let _ = handle_p2p_connection(
-                    stream,
-                    peer_addr,
-                    node_id,
-                    tip,
-                    net,
-                    block_rx,
-                    get_bl,
-                    tx_rx,
+                    stream, peer_addr, node_id, tip, net, block_rx, get_bl, tx_rx,
                 )
                 .await;
             });

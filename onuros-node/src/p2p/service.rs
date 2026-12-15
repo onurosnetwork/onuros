@@ -29,7 +29,9 @@ impl NetworkService {
         if self.peer_manager.is_banned(peer_id) {
             return Err("Cannot connect banned peer");
         }
-        self.outbound_channels.write().insert(peer_id.to_string(), sender);
+        self.outbound_channels
+            .write()
+            .insert(peer_id.to_string(), sender);
         Ok(())
     }
 

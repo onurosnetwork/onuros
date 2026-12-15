@@ -29,7 +29,11 @@ impl LightClient {
     }
 
     /// Verifies and appends a new block header extending the light client's tip.
-    pub fn apply_header(&mut self, header: BlockHeader, current_time: u64) -> Result<(), &'static str> {
+    pub fn apply_header(
+        &mut self,
+        header: BlockHeader,
+        current_time: u64,
+    ) -> Result<(), &'static str> {
         // 1. Proof of Work check
         if !check_pow(&header) {
             return Err("Header failed Proof of Work check");
@@ -110,4 +114,3 @@ mod tests {
         assert_eq!(client.verified_state_root(), Some([0x66; 32]));
     }
 }
-

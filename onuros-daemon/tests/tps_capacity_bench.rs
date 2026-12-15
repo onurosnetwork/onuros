@@ -2,11 +2,11 @@
 //! The previous benchmark exercised fabricated proof bytes and must not be
 //! reported as network capacity or production throughput.
 
-use std::sync::Arc;
-use tokio::sync::broadcast;
 use onuros_daemon::{BlockAssemblerService, CircuitProver, WsNotification};
 use onuros_node::{Block, Mempool};
 use onuros_storage::WormholeStore;
+use std::sync::Arc;
+use tokio::sync::broadcast;
 
 #[test]
 fn proof_and_block_production_paths_fail_closed() {

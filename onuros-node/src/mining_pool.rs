@@ -39,7 +39,12 @@ impl TemplateManager {
 
     /// Validates and commits a miner's PoW solution.
     /// Rejects stale solutions if a newer template or block has been published.
-    pub fn submit_solution(&self, version: u64, nonce: u64, miner_coinbase_note: onuros_protocol::Note) -> Result<Block, &'static str> {
+    pub fn submit_solution(
+        &self,
+        version: u64,
+        nonce: u64,
+        miner_coinbase_note: onuros_protocol::Note,
+    ) -> Result<Block, &'static str> {
         let guard = self.active_template.read();
         let (active_ver, template) = match guard.as_ref() {
             Some(t) => t,
@@ -176,11 +181,8 @@ impl MiniPoolCoordinator {
         }
 
         // Construct miner's personal coinbase note
-        let coinbase_note = onuros_protocol::Note::new(
-            miner_address,
-            template.coinbase_reward,
-            blinding,
-        );
+        let coinbase_note =
+            onuros_protocol::Note::new(miner_address, template.coinbase_reward, blinding);
 
         let header = BlockHeader {
             previous_hash: template.previous_hash,
@@ -196,7 +198,9 @@ impl MiniPoolCoordinator {
 
         // Check share difficulty target
         if !check_share_pow(&header, POOL_SHARE_TARGET_BITS) {
-            return Err("Share rejected: Proof of work does not meet minimum pool share difficulty");
+            return Err(
+                "Share rejected: Proof of work does not meet minimum pool share difficulty",
+            );
         }
 
         // Record share (PPLNS sliding window: bound memory footprint to < 2 MB)
@@ -217,14 +221,16 @@ impl MiniPoolCoordinator {
             let all_shares = self.shares.read().clone();
             let total_shares = all_shares.len().max(1);
 
-            let mut counts: std::collections::HashMap<mayo_core::MayoAddress, usize> = std::collections::HashMap::new();
+            let mut counts: std::collections::HashMap<mayo_core::MayoAddress, usize> =
+                std::collections::HashMap::new();
             for s in &all_shares {
                 *counts.entry(s.miner_address).or_insert(0) += 1;
             }
 
             let mut payout_distribution = Vec::new();
             for (addr, count) in counts {
-                let share_fraction = (count as u128 * template.coinbase_reward as u128) / (total_shares as u128);
+                let share_fraction =
+                    (count as u128 * template.coinbase_reward as u128) / (total_shares as u128);
                 let reward_amount = share_fraction as u64;
                 let payout_note = onuros_protocol::Note::new(addr, reward_amount, blinding);
                 payout_distribution.push((addr, reward_amount, payout_note));
@@ -287,7 +293,8 @@ impl MiniPoolCoordinator {
         }
 
         let total_shares = all_shares.len() as u128;
-        let mut counts: std::collections::HashMap<mayo_core::MayoAddress, usize> = std::collections::HashMap::new();
+        let mut counts: std::collections::HashMap<mayo_core::MayoAddress, usize> =
+            std::collections::HashMap::new();
         for s in &all_shares {
             *counts.entry(s.miner_address).or_insert(0) += 1;
         }
@@ -358,7 +365,10 @@ mod tests {
 
         // Submitting solution for stale version 1 must now be rejected
         let stale_sub = mgr.submit_solution(ver1, solved_block.header.nonce, note);
-        assert!(stale_sub.is_err(), "Stale template submission MUST be rejected");
+        assert!(
+            stale_sub.is_err(),
+            "Stale template submission MUST be rejected"
+        );
     }
 
     #[test]
@@ -407,20 +417,27 @@ mod tests {
             nonce_a += 1;
         }
 
-        let res_a = pool.submit_share(ver, nonce_a, miner_a, blinding).expect("share A");
+        let res_a = pool
+            .submit_share(ver, nonce_a, miner_a, blinding)
+            .expect("share A");
         match res_a {
-            ShareResult::ShareAccepted { round_shares, miner_shares } => {
+            ShareResult::ShareAccepted {
+                round_shares,
+                miner_shares,
+            } => {
                 assert_eq!(round_shares, 1);
                 assert_eq!(miner_shares, 1);
                 let (active_miners, total_shares, _) = pool.get_pool_stats();
                 assert!(active_miners >= 1);
                 assert!(total_shares >= 1);
             }
-            ShareResult::BlockSolved { payout_distribution, .. } => {
+            ShareResult::BlockSolved {
+                payout_distribution,
+                ..
+            } => {
                 assert!(!payout_distribution.is_empty());
                 assert_eq!(payout_distribution[0].0, miner_a);
             }
         }
     }
 }
-

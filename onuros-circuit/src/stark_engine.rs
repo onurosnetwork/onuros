@@ -5,6 +5,7 @@ pub use crate::recursive_air::{RecursiveAggregationAir, RECURSIVE_AIR_WIDTH, ROO
 pub use crate::wormhole_air::{
     MultiSlotTransitionAir, WormholeTransitionAir, MULTI_SLOT_AIR_WIDTH, WORMHOLE_AIR_WIDTH,
 };
+use onuros_protocol::WormholeTransaction;
 use p3_challenger::{HashChallenger, SerializingChallenger32};
 use p3_commit::ExtensionMmcs;
 use p3_dft::Radix2DitParallel;
@@ -18,7 +19,6 @@ use p3_merkle_tree::MerkleTreeMmcs;
 use p3_symmetric::{CompressionFunctionFromHasher, SerializingHasher};
 use p3_uni_stark::{prove, verify, Proof, StarkConfig};
 use std::time::Instant;
-use onuros_protocol::WormholeTransaction;
 
 pub type Val = KoalaBear;
 pub type Challenge = BinomialExtensionField<Val, 4>;
@@ -81,7 +81,10 @@ fn decompose_29bit(val: u64) -> (u32, u32, [Val; 29]) {
 }
 
 /// Generates a trace for the experimental balance/range subrelation only.
-pub fn generate_transition_trace(transactions: &[WormholeTransaction], min_rows: usize) -> RowMajorMatrix<Val> {
+pub fn generate_transition_trace(
+    transactions: &[WormholeTransaction],
+    min_rows: usize,
+) -> RowMajorMatrix<Val> {
     let rows = min_rows.max(transactions.len().next_power_of_two().max(8));
     let mut values = Vec::with_capacity(rows * WORMHOLE_AIR_WIDTH);
 
@@ -156,7 +159,11 @@ pub fn generate_multi_slot_trace(
         let out_val = Val::new((out_val_raw & MAX_SAFE_NOTE_VALUE) as u32);
 
         let is_active = Val::new(1);
-        let is_final = if k + 1 == slots_count { Val::new(1) } else { Val::new(0) };
+        let is_final = if k + 1 == slots_count {
+            Val::new(1)
+        } else {
+            Val::new(0)
+        };
         let in_is_dummy = if in_dummy { Val::new(1) } else { Val::new(0) };
         let out_is_dummy = if out_dummy { Val::new(1) } else { Val::new(0) };
 
@@ -187,14 +194,21 @@ pub fn generate_multi_slot_trace(
 }
 
 /// Generates a genuine Plonky3 STARK execution trace for MAYO-3 Quadratic Form Evaluations with 4-bit nibble proofs.
-pub fn generate_mayo_air_trace(terms: &[(Val, Val, Val, Val)], min_rows: usize) -> RowMajorMatrix<Val> {
+pub fn generate_mayo_air_trace(
+    terms: &[(Val, Val, Val, Val)],
+    min_rows: usize,
+) -> RowMajorMatrix<Val> {
     let rows = min_rows.max(terms.len().next_power_of_two().max(8));
     let mut values = Vec::with_capacity(rows * MAYO_AIR_WIDTH);
     let mut acc = Val::new(0);
 
     for (i, &(s_i, s_j, p_val, e_coeff)) in terms.iter().enumerate() {
         let term = e_coeff * s_i * p_val * s_j;
-        let is_final = if i + 1 == terms.len() { Val::new(1) } else { Val::new(0) };
+        let is_final = if i + 1 == terms.len() {
+            Val::new(1)
+        } else {
+            Val::new(0)
+        };
 
         // Decompose s_i and s_j into 4 boolean bits
         let si_u = s_i.as_canonical_u32() & 0x0F;
@@ -276,8 +290,19 @@ pub fn prove_recursive_aggregation(
     _child2_out: &[u8; 32],
     _log_blowup: usize,
     _num_queries: usize,
-) -> Result<(Proof<WormholeStarkConfig>, usize, std::time::Duration, std::time::Duration), String> {
-    Err("recursive proving is disabled: no sound in-circuit child-proof verifier is implemented".to_string())
+) -> Result<
+    (
+        Proof<WormholeStarkConfig>,
+        usize,
+        std::time::Duration,
+        std::time::Duration,
+    ),
+    String,
+> {
+    Err(
+        "recursive proving is disabled: no sound in-circuit child-proof verifier is implemented"
+            .to_string(),
+    )
 }
 
 /// Checkpoint proof generation is disabled until genuine recursive verification exists.
@@ -290,7 +315,10 @@ pub fn prove_checkpoint_recursive(
     _nullifier_accumulator: [u8; 32],
     _total_transactions: u64,
 ) -> Result<onuros_protocol::CheckpointProof, String> {
-    Err("checkpoint proving is disabled: no sound recursive STARK prover is implemented".to_string())
+    Err(
+        "checkpoint proving is disabled: no sound recursive STARK prover is implemented"
+            .to_string(),
+    )
 }
 
 /// Checkpoint verification is disabled until an independent recursive verifier exists.
@@ -305,14 +333,22 @@ pub fn prove_and_verify_batch(
     transactions: &[WormholeTransaction],
     log_blowup: usize,
     num_queries: usize,
-) -> Result<(Proof<WormholeStarkConfig>, usize, std::time::Duration, std::time::Duration), String> {
+) -> Result<
+    (
+        Proof<WormholeStarkConfig>,
+        usize,
+        std::time::Duration,
+        std::time::Duration,
+    ),
+    String,
+> {
     let config = create_stark_config(log_blowup, num_queries);
     let air = WormholeTransitionAir;
     let trace = generate_transition_trace(transactions, 8);
 
     let start_prove = Instant::now();
-    let proof = prove(&config, &air, trace, &[])
-        .map_err(|e| format!("STARK proving failed: {:?}", e))?;
+    let proof =
+        prove(&config, &air, trace, &[]).map_err(|e| format!("STARK proving failed: {:?}", e))?;
     let prove_duration = start_prove.elapsed();
 
     let start_verify = Instant::now();
@@ -341,25 +377,24 @@ mod tests {
         let recip = MayoKeyPair::generate(&mut rng).expect("recip");
 
         let input_note = Note::new(sender.public_key.address(), 1_000_000, [0x01; 32]);
-        let leaf = tree.append(input_note.commitment()).expect("append input note");
+        let leaf = tree
+            .append(input_note.commitment())
+            .expect("append input note");
         let root = tree.root();
         let proof = tree.prove(leaf).expect("proof");
 
         let out_note = Note::new(recip.public_key.address(), 950_000, [0x02; 32]);
         let tx = WormholeTransaction::create(
-            &sender,
-            [0x11; 32],
-            input_note,
-            proof,
-            root,
-            out_note,
-            50_000,
-            &mut rng,
+            &sender, [0x11; 32], input_note, proof, root, out_note, 50_000, &mut rng,
         )
         .expect("tx");
 
         let res = prove_and_verify_batch(&[tx], 2, 16);
-        assert!(res.is_ok(), "STARK prove and verify must succeed: {:?}", res.err());
+        assert!(
+            res.is_ok(),
+            "STARK prove and verify must succeed: {:?}",
+            res.err()
+        );
 
         let (_, size, prove_time, verify_time) = res.unwrap();
         println!("Real KoalaBear STARK Proving Time:  {:.2?}", prove_time);
@@ -399,7 +434,9 @@ mod tests {
         let recip = MayoKeyPair::generate(&mut rng).expect("recip");
 
         let in_note = Note::new(sender.public_key.address(), 100_000, [0x01; 32]);
-        let leaf = tree.append(in_note.commitment()).expect("append input note");
+        let leaf = tree
+            .append(in_note.commitment())
+            .expect("append input note");
         let root = tree.root();
         let proof = tree.prove(leaf).expect("proof");
 
@@ -425,4 +462,3 @@ mod tests {
         assert!(verify(&config, &air, &proof, &[]).is_ok());
     }
 }
-

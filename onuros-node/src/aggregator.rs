@@ -60,7 +60,9 @@ mod tests {
         let mut aggregator = BlockAggregator::new(IncrementalMerkleTree::new());
         let mempool = Mempool::new();
 
-        assert!(aggregator.aggregate_block(&mempool, 10, 1_700_000_000).is_err());
+        assert!(aggregator
+            .aggregate_block(&mempool, 10, 1_700_000_000)
+            .is_err());
         assert!(aggregator
             .build_block_from_transactions(&[], 1_700_000_000)
             .is_err());

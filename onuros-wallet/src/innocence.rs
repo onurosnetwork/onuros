@@ -5,8 +5,8 @@
 
 use crate::account::WalletAccount;
 use crate::sync::TrackedNote;
-use serde_json;
 use onuros_protocol::{AuditorScope, InnocenceArtifact, MerkleProof};
+use serde_json;
 
 /// Format identifier only; it is not evidence of a valid innocence proof.
 pub const INNOCENCE_PROOF_MAGIC: &[u8] = b"ONRS_INNOCENCE_PROOF_V1";
