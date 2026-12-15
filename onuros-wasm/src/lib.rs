@@ -443,3 +443,23 @@ pub extern "C" fn wasm_wallet_filter_matches(filter_ptr: *const u8, cm_ptr: *con
     }
 }
 
+
+
+#[cfg(test)]
+mod target_tests {
+    use super::bits_to_target;
+
+    #[test]
+    fn compact_target_parser_rejects_sign_zero_and_overflow() {
+        assert!(bits_to_target(0x1d80ffff).is_none());
+        assert!(bits_to_target(0x1d000000).is_none());
+        assert!(bits_to_target(0x2100ffff).is_none());
+        assert!(bits_to_target(0x00000001).is_none());
+    }
+
+    #[test]
+    fn compact_target_parser_decodes_canonical_big_endian_target() {
+        let target = bits_to_target(0x1d00ffff).expect("valid target");
+        assert_eq!(&target[3..6], &[0x00, 0xff, 0xff]);
+    }
+}
