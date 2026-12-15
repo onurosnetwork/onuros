@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Onuros Wormhole Shielded Wallet | Post-Quantum Telemetry Workbench</title>
+  <title>Onuros GUI — Disabled Prototype</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -499,6 +499,7 @@
   </style>
 </head>
 <body>
+  <div role="alert" style="position:fixed;top:0;left:0;right:0;z-index:10000;padding:12px 18px;background:#7f1d1d;color:#fff;text-align:center;font:700 14px/1.4 sans-serif;">SECURITY NOTICE: This GUI derives placeholder addresses and stores a password-encrypted local prototype vault. It is not a production Onuros wallet. Wallet creation, sync, sending, faucet, and innocence-proof actions are disabled. Do not use real funds.</div>
 
   <!-- ALL-IN-ONE AUTH OVERLAY: CREATE (WITH 24 WORDS) VS UNLOCK VS RESTORE -->
   <div class="auth-overlay" id="auth-modal">
@@ -7740,6 +7741,13 @@
   };
 
   const VAULT_STORAGE_KEY = 'onuros_wormhole_offline_vault_v5';
+  const WALLET_OPERATIONS_ENABLED = false;
+  function walletOperationsDisabled() {
+    if (WALLET_OPERATIONS_ENABLED) return false;
+    alert('Wallet operations are disabled: this GUI is a prototype and does not create valid Onuros keys or transactions.');
+    return true;
+  }
+
   let currentVault = null;
   let isVaultUnlocked = false;
   let activeRpcUrl = 'https://explorer.onuros.com';
@@ -7873,6 +7881,7 @@
   }
 
   function handleCreateWalletWithMnemonic() {
+    if (walletOperationsDisabled()) return;
     const pass = document.getElementById('create-pass').value;
     const confirm = document.getElementById('create-pass-confirm').value;
     const errEl = document.getElementById('create-error-msg');
@@ -7908,6 +7917,7 @@
   }
 
   function handleUnlockWallet() {
+    if (walletOperationsDisabled()) return;
     const pass = document.getElementById('unlock-pass').value;
     const errEl = document.getElementById('auth-error-msg');
     errEl.style.display = 'none';
@@ -7932,6 +7942,7 @@
   }
 
   function handleRestoreWallet() {
+    if (walletOperationsDisabled()) return;
     const phrase = document.getElementById('restore-phrase-input').value.trim();
     const pass = document.getElementById('restore-pass').value;
     const confirm = document.getElementById('restore-pass-confirm').value;
@@ -8059,6 +8070,7 @@
   // 4. TELEMETRY & NETWORK FUNCTIONS
   
   async function syncOnChainNotes(manual = false) {
+    if (walletOperationsDisabled()) return;
     if (!currentVault || !currentVault.address) return;
     const btn = document.getElementById('sync-btn');
     if (manual && btn) {
@@ -8325,6 +8337,7 @@
   }
 
   async function executeShieldedSend() {
+    if (walletOperationsDisabled()) return;
     const recipient = document.getElementById('send-recipient').value.trim();
     const amount = Number(document.getElementById('send-amount').value || 0);
     const memo = document.getElementById('send-memo').value.trim();
@@ -8520,6 +8533,7 @@
   }
 
   async function claimFaucet() {
+    if (walletOperationsDisabled()) return;
     const box = document.getElementById('faucet-status-box');
     box.style.display = 'block';
     box.style.background = 'rgba(0, 242, 254, 0.1)';
@@ -8739,6 +8753,7 @@
   }
 
   async function generateClientInnocenceProof() {
+    if (walletOperationsDisabled()) return;
     const statusBox = document.getElementById('innocence-status-box');
     const container = document.getElementById('innocence-artifact-container');
     const noteCm = document.getElementById('innocence-note-select').value;
@@ -8807,6 +8822,7 @@
   }
 
   async function verifyLiveInnocenceWithNode() {
+    if (walletOperationsDisabled()) return;
     const jsonStr = document.getElementById('innocence-output-json').value;
     const auditor = document.getElementById('innocence-auditor-preset').value;
     const session = document.getElementById('innocence-wallet-session').value;
