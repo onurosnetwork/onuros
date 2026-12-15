@@ -39,6 +39,22 @@ This document records what was confirmed in source during the current security c
 - Persistent storage and reorganization code exist, but the legacy raw block commit API is not itself a consensus-validation boundary.
 - P2P, RPC, wallet, miner, explorer, and mobile components exist in separate repositories and require cross-repository compatibility and security testing.
 
+## Additional wallet and browser findings
+
+| Area | Finding | Containment |
+|---|---|---|
+| WASM innocence verifier | The prior exported function returned success for any non-empty proof bytes plus non-empty anchors; it did not verify an innocence proof. | Returns false until a real verifier exists. |
+| WASM soundness reporting | The prior API reported a fixed 128-bit soundness value without a production verifier. | Reports zero/unavailable. |
+| Bundled WASM binary | The precompiled explorer binary was not rebuilt from reviewed source and retained the unsafe verifier behavior. | Removed from the security branches; service-worker cache version bumped. |
+| Browser mining | The explorer worker could load the stale binary and submit shares to the node. | Worker disabled; template submission remains disabled. |
+| Desktop wallet backend | The Node backend simulated wallet keys, faucet notes, balances, and transfer receipts rather than producing valid chain transactions. | Wallet endpoints return HTTP 503. |
+| Desktop bridge CORS | The loopback server previously granted wildcard CORS, allowing arbitrary websites to call and read its local API. | Wildcard CORS removed; state-changing requests require the exact loopback Origin and JSON content type; server remains loopback-only. |
+| Browser GUI wallet | The legacy GUI derived placeholder addresses/view keys from SHA-256 and used CryptoJS password encryption with default parameters. | Wallet creation, unlock, restore, sync, send, faucet, and innocence actions disabled. |
+| Rust wallet vault | The Argon2id/ChaCha20Poly1305 vault did not zeroize derived keys on every early-return path and did not reject unknown KDF/version metadata. | RAII zeroization, version/KDF checks, and ciphertext length checks added. |
+| Wallet note state | Tracked-note blinding and spending secrets were serializable as ordinary strings. | Secret fields excluded from serialization and zeroized on drop; restored records fail closed until safely re-derived. |
+| Mobile biometric unlock | The legacy biometric key was derived from a public credential ID and was not authenticator-bound. | Biometric unlock disabled; legacy biometric records removed after password unlock. |
+| Mobile vault | New mobile vaults used a relatively low PBKDF2 iteration count and localStorage. | New vaults use 600,000 iterations with legacy migration; localStorage/native secure-storage limitation is documented. |
+
 ## Release gates
 
 Do not enable mainnet or real-value operation until all gates pass:
