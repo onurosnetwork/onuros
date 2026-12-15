@@ -17,6 +17,9 @@ Onuros is an experimental privacy-focused proof-of-work blockchain project. This
 - The previous daemon accepted inbound transactions and committed peer-supplied blocks without complete canonical proof verification. Those P2P callbacks now fail closed.
 - Transaction, faucet, checkpoint, wallet scanning, compliance, and mining RPC operations are disabled until their complete secure validation paths exist.
 - Mining template generation and Stratum startup are disabled in the containment branch.
+- The legacy desktop wallet backend and browser GUI use simulated/placeholder wallet behavior; their wallet operations are disabled.
+- The browser miner and stale precompiled WASM verifier have been disabled/removed; explorer data is informational only.
+- The MAYO core dependency is pinned to a reviewed Git commit rather than a non-portable sibling-directory path.
 
 ## Workspace
 
@@ -27,7 +30,8 @@ Onuros is an experimental privacy-focused proof-of-work blockchain project. This
 - onuros-daemon — RPC, P2P orchestration, block assembly, and mining integration.
 - onuros-wallet — wallet logic.
 - onuros-miner — command-line mining and stress tools.
-- onuros-wasm — browser/WASM cryptographic components.
+- onuros-wasm — browser/WASM cryptographic components; source verifier is fail-closed until rebuilt and independently reviewed.
+- onuros-gui and onuros-desktop-wallet — legacy prototypes, disabled and not approved for real funds.
 
 ## Build and test
 
