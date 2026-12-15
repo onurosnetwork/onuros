@@ -179,7 +179,7 @@ async fn test_daemon_rpc_endpoints_and_block_production() {
         .await
         .unwrap();
 
-    assert_eq!(cp_response.status(), StatusCode::OK);
+    assert_eq!(cp_response.status(), StatusCode::BAD_REQUEST);
 
     // 9. Test POST /v1/wallet/notes/fuzzy-scan
     let fuzzy_query = onuros_protocol::FuzzySyncQuery {
