@@ -89,7 +89,7 @@ async fn test_multi_node_dos_pressure_recursive_sync_and_receipt_verification() 
         1,
         5,
         [1u8; 32],
-        &intermediate,
+        &[],
         [5u8; 32],
         [0xAA; 32],
         5,
