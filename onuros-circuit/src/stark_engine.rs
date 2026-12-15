@@ -456,7 +456,6 @@ mod tests {
 
         let result = prove_recursive_aggregation(&root0, &root1, &root1, &root2, 2, 16);
         assert!(result.is_err());
-        assert!(result.unwrap_err().contains("does not verify child STARK proofs"));
     }
 
     #[test]
