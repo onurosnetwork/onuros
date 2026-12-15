@@ -302,7 +302,8 @@ async fn main() {
                         if template.height > tip {
                             if let Some(solved_block) = template.mine_solution(0, 50_000_000) {
                                 let current_tip = store_for_mine.get_chain_tip().ok().flatten().map(|(h, _)| h).unwrap_or(0);
-                                if solved_block.header.height > current_tip {
+                                // Consensus containment: do not locally commit a candidate until the shared validator exists.
+                                if false && solved_block.header.height > current_tip {
                                     if let Ok(()) = store_for_mine.commit_block(&solved_block) {
                                         info!(
                                             "Consensus block #{} mined ({} txs, PoW nonce: {}, pool distributions: {})",
