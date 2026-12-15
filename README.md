@@ -39,8 +39,8 @@ Install a current stable Rust toolchain:
 
 ```bash
 cargo fmt --all -- --check
-cargo test --workspace --no-fail-fast
-cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace --features onuros-storage/test-utils --no-fail-fast
+cargo clippy --workspace --all-targets --features onuros-storage/test-utils -- -D warnings
 ```
 
 A passing test suite does not establish cryptographic soundness or production readiness. The security containment branch is being updated to replace tests that asserted synthetic proof success with tests that assert unsafe paths remain disabled.
