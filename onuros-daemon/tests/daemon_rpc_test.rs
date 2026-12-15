@@ -129,14 +129,12 @@ async fn test_daemon_rpc_endpoints_and_block_production() {
 
     assert_eq!(dup_response.status(), StatusCode::BAD_REQUEST);
 
-    // 5. Produce Block using BlockAssemblerService
+    // 5. Block production must fail closed until a real consensus prover/validator exists.
     let assembler = BlockAssemblerService::new(store.clone(), mempool.clone(), ws_sender.clone());
-    let produced = assembler.produce_block(10).expect("produce block").expect("block produced");
-    assert_eq!(produced.header.height, 1);
-    assert_eq!(produced.header.transactions_count, 1);
-    assert_eq!(mempool.len(), 0);
+    assert!(assembler.produce_block(10).is_err());
+    assert_eq!(mempool.len(), 1, "failed block production must not drain pending transactions");
 
-    // 6. Query GET /v1/chain/block/1
+    // 6. No block may appear on-chain when consensus validation is unavailable.
     let block_response = app
         .clone()
         .oneshot(
@@ -148,9 +146,9 @@ async fn test_daemon_rpc_endpoints_and_block_production() {
         .await
         .unwrap();
 
-    assert_eq!(block_response.status(), StatusCode::OK);
+    assert_eq!(block_response.status(), StatusCode::NOT_FOUND);
 
-    // 7. Re-submitting the same tx now that it's on-chain -> must be rejected by O(1) nullifier check
+    // 7. Re-submitting the same tx still fails because its nullifier is already pending in the mempool
     let spent_response = app
         .clone()
         .oneshot(
