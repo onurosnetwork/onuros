@@ -52,7 +52,7 @@ async fn test_two_node_live_tcp_handshake_sync_and_gossip() {
             aggregate_proof: vec![0],
         };
         prev_hash = b.header.hash();
-        store1.commit_block(&b).expect("commit on node 1");
+        store1.commit_block_for_tests(&b).expect("commit on node 1");
     }
     assert_eq!(store1.get_chain_tip().unwrap().unwrap().0, 3);
     assert_eq!(store2.get_chain_tip().unwrap(), None); // Node 2 starts at genesis
@@ -68,7 +68,7 @@ async fn test_two_node_live_tcp_handshake_sync_and_gossip() {
         if let Ok(b) = decode_block(&bytes) {
             let tip = s1_rx.get_chain_tip().ok().flatten().map(|(h, _)| h).unwrap_or(0);
             if b.header.height > tip {
-                return s1_rx.commit_block(&b).is_ok();
+                return s1_rx.commit_block_for_tests(&b).is_ok();
             }
         }
         false
@@ -113,7 +113,7 @@ async fn test_two_node_live_tcp_handshake_sync_and_gossip() {
         if let Ok(b) = decode_block(&bytes) {
             let tip = s2_rx.get_chain_tip().ok().flatten().map(|(h, _)| h).unwrap_or(0);
             if b.header.height > tip {
-                return s2_rx.commit_block(&b).is_ok();
+                return s2_rx.commit_block_for_tests(&b).is_ok();
             }
         }
         false
@@ -203,7 +203,7 @@ async fn test_two_node_live_tcp_handshake_sync_and_gossip() {
         aggregate_proof: vec![0],
     };
 
-    store1.commit_block(&block4).expect("commit block 4 on node 1");
+    store1.commit_block_for_tests(&block4).expect("commit block 4 on node 1");
     net1.broadcast_block(encode_block(&block4));
 
     // Wait for Node 2 to receive and commit Block 4 via TCP gossip
