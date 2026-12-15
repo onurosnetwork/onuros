@@ -773,9 +773,9 @@
               <div style="text-align: right; display: flex; flex-direction: column; justify-content: center; align-items: flex-end;">
                 <button class="btn btn-secondary" onclick="handleSyncWalletFilters()" id="btn-sync-wallet" style="padding: 0.5rem 1rem; font-size: 0.8rem; display: flex; align-items: center; gap: 0.4rem;">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg>
-                  Oblivious Sync (BIP 157)
+                  Wallet sync unavailable
                 </button>
-                <div style="font-size: 0.7rem; color: var(--text-muted); margin-top: 0.3rem;">Zero query leakage to node</div>
+                <div style="font-size: 0.7rem; color: var(--text-muted); margin-top: 0.3rem;">Privacy properties not verified</div>
               </div>
             </div>
           </div>
@@ -856,7 +856,7 @@
                 Onuros Shielded Desktop Wallet
               </h4>
               <p style="color: var(--text-muted); font-size: 0.82rem; line-height: 1.4;">
-                Full-featured portable GUI wallet with encrypted keystore storage, 1-click address generation, sub-second Zero-Scan filter syncing, and private shielded transfers.
+                Legacy wallet interface disabled. It is not a production wallet and does not provide verified private scanning.
               </p>
               <div style="margin-top: 0.75rem; background: rgba(0,0,0,0.4); border-radius: 6px; padding: 0.5rem; font-family: var(--mono); font-size: 0.68rem; color: #94a3b8; word-break: break-all;">
                 <strong>SHA-256:</strong><br>59c8535b552a92786bd660f266410c20d528f2a07cf0de219f982e2dffc8e88d
@@ -953,8 +953,8 @@
             </div>
             <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
               <span class="stark-pill" style="border-color: rgba(16, 185, 129, 0.4); color: #86efac;">JSON-RPC v1</span>
-              <span class="stark-pill" style="border-color: rgba(0, 242, 254, 0.4); color: var(--accent-cyan);">Stratum over HTTP</span>
-              <span class="stark-pill" style="border-color: rgba(245, 158, 11, 0.4); color: #fbbf24;">BIP 157/158 Filter Sync</span>
+              <span class="stark-pill" style="border-color: rgba(0, 242, 254, 0.4); color: var(--accent-cyan);">Stratum disabled</span>
+              <span class="stark-pill" style="border-color: rgba(245, 158, 11, 0.4); color: #fbbf24;">Filter privacy not verified</span>
             </div>
           </div>
         </div>
@@ -972,7 +972,7 @@
             </div>
             <div>
               <strong style="color: #fff;">2. Oblivious Scanning:</strong><br>
-              Poll <span style="font-family: var(--mono); color: #86efac;">POST /v1/wallet/notes/scan</span> or fetch 32-byte BIP 157/158 filters from <span style="font-family: var(--mono); color: #86efac;">GET /v1/chain/filters</span> to detect unspent notes in sub-second time without leaking user keys.
+              Wallet note scanning is disabled. The current filter endpoint has not been proven to provide private scanning or zero query leakage.
             </div>
             <div>
               <strong style="color: #fff;">3. Finality &amp; Confirmations:</strong><br>
@@ -1006,7 +1006,7 @@
             </div>
             <div style="background: rgba(0,0,0,0.4); border: 1px solid rgba(255,255,255,0.06); border-radius: 8px; padding: 0.75rem;">
               <span style="color: #86efac; font-weight: 800;">GET</span> <span style="color: #fff;">https://explorer.onuros.com/v1/chain/filters?start={h}&amp;count={n}</span>
-              <div style="color: var(--text-muted); font-size: 0.72rem; margin-top: 0.2rem; font-family: var(--sans);">Streams batch 32-byte BIP 157/158 compact block filters for client-side Zero-Scan balance sync.</div>
+              <div style="color: var(--text-muted); font-size: 0.72rem; margin-top: 0.2rem; font-family: var(--sans);">Filter endpoint data is informational; no BIP157/158 or zero-leakage privacy claim is established.</div>
             </div>
             <div style="background: rgba(0,0,0,0.4); border: 1px solid rgba(255,255,255,0.06); border-radius: 8px; padding: 0.75rem;">
               <span style="color: #86efac; font-weight: 800;">GET</span> <span style="color: #fff;">https://explorer.onuros.com/v1/mining/work?address=ONRS_...</span>
@@ -1358,7 +1358,7 @@
                 Zero-Sync WebAssembly (WASM) STARK Verification
               </h3>
               <p style="color: var(--text-muted); font-size: 0.88rem;">
-                Verify the rolling recursive Plonky3 STARK chain proof locally in your browser. Achieves full-node mathematical finality from Genesis to Tip in sub-milliseconds with zero block downloading and zero trust in RPC servers.
+                Checkpoint verification is unavailable. The explorer is informational and does not independently verify chain finality.
               </p>
             </div>
             <div style="background: rgba(0, 242, 254, 0.1); border: 1px solid rgba(0, 242, 254, 0.25); border-radius: 8px; padding: 0.6rem 1rem; text-align: right;">
@@ -1841,7 +1841,7 @@
             <td>
               <span class="stark-pill">
                 <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
-                STARK Validated
+                Proof verification unavailable
               </span>
             </td>
             <td style="color: var(--text-muted);">${timeStr}</td>
@@ -2456,7 +2456,7 @@
       } catch (err) {
         console.warn("Sync error:", err);
       } finally {
-        if (syncBtn) syncBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg> Oblivious Sync (BIP 157)';
+        if (syncBtn) syncBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg> Wallet sync unavailable';
       }
     }
 
