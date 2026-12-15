@@ -1867,9 +1867,9 @@
                   ${b.public_inputs.map((pi, txIdx) => `
                     <tr style="border-bottom: 1px solid rgba(255,255,255,0.04);">
                       <td style="padding: 0.5rem; font-weight: 700; color: var(--accent-cyan);">${txIdx + 1}</td>
-                      <td style="padding: 0.5rem; font-family: var(--mono); color: #fca5a5;">${pi.nullifier ? pi.nullifier.substring(0, 16) + '...' : '—'}</td>
-                      <td style="padding: 0.5rem; font-family: var(--mono); color: #86efac;">${pi.output_commitment ? pi.output_commitment.substring(0, 16) + '...' : '—'}</td>
-                      <td style="padding: 0.5rem;">${pi.fee || 0} atomic</td>
+                      <td style="padding: 0.5rem; font-family: var(--mono); color: #fca5a5;">${escapeHtml(pi.nullifier ? pi.nullifier.substring(0, 16) + '...' : '—')}</td>
+                      <td style="padding: 0.5rem; font-family: var(--mono); color: #86efac;">${escapeHtml(pi.output_commitment ? pi.output_commitment.substring(0, 16) + '...' : '—')}</td>
+                      <td style="padding: 0.5rem;">${escapeHtml(pi.fee || 0)} atomic</td>
                       <td style="padding: 0.5rem;">
                         <span style="background: rgba(0, 242, 254, 0.1); color: var(--accent-cyan); padding: 0.15rem 0.4rem; border-radius: 4px;">
                           ${(pi.flags & 1) ? 'Faucet Mint' : 'Shielded Transfer'}
@@ -2072,7 +2072,7 @@
               <div>• Engine: <strong>Plonky3 KoalaBear (WASM-Native)</strong></div>
               <div>• Verified Block Range: <strong>#1 &rarr; #${escapeHtml(tipData.height)}</strong></div>
               <div>• Execution Latency: <strong>${escapeHtml(elapsed)} ms (Client-Side)</strong></div>
-              <div>• Post-Quantum Soundness: <strong>${soundness}-Bit FRI Security</strong></div>
+              <div>• Post-Quantum Soundness: <strong>${escapeHtml(soundness)}-Bit FRI Security</strong></div>
               <div>• State Transition Continuity: <strong>Confirmed (Zero Rollback)</strong></div>
               <div>• Client Footprint: <strong>153 KB (0 Blocks Downloaded)</strong></div>
             </div>
