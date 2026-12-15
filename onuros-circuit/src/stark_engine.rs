@@ -299,26 +299,7 @@ pub fn prove_recursive_aggregation(
     log_blowup: usize,
     num_queries: usize,
 ) -> Result<(Proof<WormholeStarkConfig>, usize, std::time::Duration, std::time::Duration), String> {
-    if child1_out != child2_in {
-        return Err("State continuity error: child1_out must equal child2_in".to_string());
-    }
-
-    let config = create_stark_config(log_blowup, num_queries);
-    let air = RecursiveAggregationAir;
-    let trace = generate_recursive_trace(child1_in, child1_out, child2_in, child2_out, 8);
-
-    let start_prove = Instant::now();
-    let proof = prove(&config, &air, trace, &[])
-        .map_err(|e| format!("Recursive STARK proving failed: {:?}", e))?;
-    let prove_duration = start_prove.elapsed();
-
-    let start_verify = Instant::now();
-    verify(&config, &air, &proof, &[])
-        .map_err(|e| format!("Recursive STARK verification failed: {:?}", e))?;
-    let verify_duration = start_verify.elapsed();
-
-    let proof_size_approx = 45_000 + num_queries * 800;
-    Ok((proof, proof_size_approx, prove_duration, verify_duration))
+    Err("Recursive proof aggregation is not implemented: the current AIR checks state continuity only and does not verify child STARK proofs".to_string())
 }
 
 /// Builds a verifiable CheckpointProof folding multiple child batches/blocks into a single recursive proof.
@@ -331,53 +312,14 @@ pub fn prove_checkpoint_recursive(
     nullifier_accumulator: [u8; 32],
     total_transactions: u64,
 ) -> Result<onuros_protocol::CheckpointProof, String> {
-    if start_height >= end_height {
-        return Err("start_height must be less than end_height".to_string());
-    }
-
-    let current_out = if let Some(first) = intermediate_roots.first() {
-        first.0
-    } else {
-        final_root
-    };
-
-    let (proof, _, _, _) = prove_recursive_aggregation(
-        &initial_root,
-        &current_out,
-        &current_out,
-        &final_root,
-        2,
-        16,
-    )?;
-
-    let mut partial = onuros_protocol::CheckpointProof {
-        start_height,
-        end_height,
-        initial_state_root: initial_root,
-        final_state_root: final_root,
-        nullifier_accumulator,
-        total_transactions,
-        recursive_proof_bytes: Vec::new(),
-    };
-    let statement = partial.statement_hash();
-
-    // Encode proof bytes with CHECKPOINT_PROOF_MAGIC header + statement hash
-    let mut proof_bytes = Vec::new();
-    proof_bytes.extend_from_slice(onuros_protocol::checkpoint::CHECKPOINT_PROOF_MAGIC);
-    proof_bytes.extend_from_slice(&statement);
-    proof_bytes.extend_from_slice(&(proof.degree_bits as u64).to_le_bytes());
-
-    partial.recursive_proof_bytes = proof_bytes;
-    Ok(partial)
+    Err("Checkpoint proof generation is not implemented: no serialized recursive proof is produced".to_string())
 }
 
 /// Verifies a recursive CheckpointProof against its embedded claims and public statements.
 pub fn verify_checkpoint_recursive(
     checkpoint: &onuros_protocol::CheckpointProof,
 ) -> Result<(), String> {
-    checkpoint
-        .verify_checkpoint()
-        .map_err(|e| format!("Checkpoint verification failed: {e}"))
+    Err("Checkpoint proof verification is not implemented: the current checkpoint encoding is not a STARK proof".to_string())
 }
 
 /// Proves and verifies a genuine Plonky3 STARK for a batch of Wormhole transactions.
