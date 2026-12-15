@@ -133,7 +133,7 @@ mod tests {
             public_inputs: vec![pi],
             aggregate_proof: vec![0],
         };
-        store.commit_block(&block).expect("commit");
+        store.commit_block_for_tests(&block).expect("commit");
 
         // Alice exports receipt
         let receipt = PaymentReceipt::create([0x99; 32], recip_addr, amount, blinding, [0; 64]);
