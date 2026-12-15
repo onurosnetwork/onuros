@@ -268,97 +268,39 @@ pub fn generate_recursive_trace(
     RowMajorMatrix::new(values, RECURSIVE_AIR_WIDTH)
 }
 
-/// Proves in-circuit recursive aggregation of two child proofs over KoalaBear.
+/// Recursive proving is disabled: the current AIR does not verify child STARK/FRI proofs.
 pub fn prove_recursive_aggregation(
-    child1_in: &[u8; 32],
-    child1_out: &[u8; 32],
-    child2_in: &[u8; 32],
-    child2_out: &[u8; 32],
-    log_blowup: usize,
-    num_queries: usize,
+    _child1_in: &[u8; 32],
+    _child1_out: &[u8; 32],
+    _child2_in: &[u8; 32],
+    _child2_out: &[u8; 32],
+    _log_blowup: usize,
+    _num_queries: usize,
 ) -> Result<(Proof<WormholeStarkConfig>, usize, std::time::Duration, std::time::Duration), String> {
-    if child1_out != child2_in {
-        return Err("State continuity error: child1_out must equal child2_in".to_string());
-    }
-
-    let config = create_stark_config(log_blowup, num_queries);
-    let air = RecursiveAggregationAir;
-    let trace = generate_recursive_trace(child1_in, child1_out, child2_in, child2_out, 8);
-
-    let start_prove = Instant::now();
-    let proof = prove(&config, &air, trace, &[])
-        .map_err(|e| format!("Recursive STARK proving failed: {:?}", e))?;
-    let prove_duration = start_prove.elapsed();
-
-    let start_verify = Instant::now();
-    verify(&config, &air, &proof, &[])
-        .map_err(|e| format!("Recursive STARK verification failed: {:?}", e))?;
-    let verify_duration = start_verify.elapsed();
-
-    let proof_size_approx = 45_000 + num_queries * 800;
-    Ok((proof, proof_size_approx, prove_duration, verify_duration))
+    Err("recursive proving is disabled: no sound in-circuit child-proof verifier is implemented".to_string())
 }
 
-/// Builds a verifiable CheckpointProof folding multiple child batches/blocks into a single recursive proof.
+/// Checkpoint proof generation is disabled until genuine recursive verification exists.
 pub fn prove_checkpoint_recursive(
-    start_height: u64,
-    end_height: u64,
-    initial_root: [u8; 32],
-    intermediate_roots: &[([u8; 32], [u8; 32])],
-    final_root: [u8; 32],
-    nullifier_accumulator: [u8; 32],
-    total_transactions: u64,
+    _start_height: u64,
+    _end_height: u64,
+    _initial_root: [u8; 32],
+    _intermediate_roots: &[([u8; 32], [u8; 32])],
+    _final_root: [u8; 32],
+    _nullifier_accumulator: [u8; 32],
+    _total_transactions: u64,
 ) -> Result<onuros_protocol::CheckpointProof, String> {
-    if start_height >= end_height {
-        return Err("start_height must be less than end_height".to_string());
-    }
-
-    let current_out = if let Some(first) = intermediate_roots.first() {
-        first.0
-    } else {
-        final_root
-    };
-
-    let (proof, _, _, _) = prove_recursive_aggregation(
-        &initial_root,
-        &current_out,
-        &current_out,
-        &final_root,
-        2,
-        16,
-    )?;
-
-    let mut partial = onuros_protocol::CheckpointProof {
-        start_height,
-        end_height,
-        initial_state_root: initial_root,
-        final_state_root: final_root,
-        nullifier_accumulator,
-        total_transactions,
-        recursive_proof_bytes: Vec::new(),
-    };
-    let statement = partial.statement_hash();
-
-    // Encode proof bytes with CHECKPOINT_PROOF_MAGIC header + statement hash
-    let mut proof_bytes = Vec::new();
-    proof_bytes.extend_from_slice(onuros_protocol::checkpoint::CHECKPOINT_PROOF_MAGIC);
-    proof_bytes.extend_from_slice(&statement);
-    proof_bytes.extend_from_slice(&(proof.degree_bits as u64).to_le_bytes());
-
-    partial.recursive_proof_bytes = proof_bytes;
-    Ok(partial)
+    Err("checkpoint proving is disabled: no sound recursive STARK prover is implemented".to_string())
 }
 
-/// Verifies a recursive CheckpointProof against its embedded claims and public statements.
+/// Checkpoint verification is disabled until an independent recursive verifier exists.
 pub fn verify_checkpoint_recursive(
-    checkpoint: &onuros_protocol::CheckpointProof,
+    _checkpoint: &onuros_protocol::CheckpointProof,
 ) -> Result<(), String> {
-    checkpoint
-        .verify_checkpoint()
-        .map_err(|e| format!("Checkpoint verification failed: {e}"))
+    Err("checkpoint verification is disabled: no production recursive STARK verifier is implemented".to_string())
 }
 
-/// Proves and verifies a genuine Plonky3 STARK for a batch of Wormhole transactions.
+/// Proves only the experimental balance/range AIR. This is not a transaction-validity proof and is not safe for consensus.
 pub fn prove_and_verify_batch(
     transactions: &[WormholeTransaction],
     log_blowup: usize,
@@ -440,23 +382,12 @@ mod tests {
     }
 
     #[test]
-    fn test_in_circuit_recursive_aggregation_proving() {
+    fn test_recursive_proving_fails_closed_without_child_proof_verification() {
         let root0 = [0x11; 32];
-        let root1 = [0x55; 32]; // child1_out == child2_in (State Continuity)
+        let root1 = [0x55; 32];
         let root2 = [0x99; 32];
-
-        let res = prove_recursive_aggregation(&root0, &root1, &root1, &root2, 2, 16);
-        assert!(res.is_ok(), "Recursive STARK proof must succeed");
-
-        let (_, size, prove_time, verify_time) = res.unwrap();
-        println!("In-Circuit Recursive STARK Proving Time:  {:.2?}", prove_time);
-        println!("In-Circuit Recursive STARK Verify Time:   {:.2?}", verify_time);
-        println!("In-Circuit Recursive STARK Proof Size:    ~{} bytes", size);
-
-        // Tamper with continuity: child1_out != child2_in
-        let bad_root1 = [0x56; 32];
-        let fail_res = prove_recursive_aggregation(&root0, &root1, &bad_root1, &root2, 2, 16);
-        assert!(fail_res.is_err(), "State continuity failure must be rejected");
+        assert!(prove_recursive_aggregation(&root0, &root1, &root1, &root2, 2, 16).is_err());
+        assert!(prove_checkpoint_recursive(0, 10, root0, &[], root2, [0; 32], 0).is_err());
     }
 
     #[test]
