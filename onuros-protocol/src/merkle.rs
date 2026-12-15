@@ -12,6 +12,9 @@ pub struct MerkleProof {
 impl MerkleProof {
     /// Verifies that `leaf` belongs to the tree with the given `expected_root`.
     pub fn verify(&self, leaf: &[u8; 32], expected_root: &[u8; 32]) -> bool {
+        if self.leaf_index >= (1u64 << MERKLE_DEPTH) {
+            return false;
+        }
         let mut current = *leaf;
         for (i, sibling) in self.siblings.iter().enumerate() {
             let is_right = ((self.leaf_index >> i) & 1) == 1;
@@ -65,10 +68,13 @@ impl IncrementalMerkleTree {
     }
 
     /// Appends a new note commitment and returns its leaf index.
-    pub fn append(&mut self, commitment: [u8; 32]) -> u64 {
-        let idx = self.leaves.len() as u64;
+    pub fn append(&mut self, commitment: [u8; 32]) -> Result<u64, &'static str> {
+        let idx = u64::try_from(self.leaves.len()).map_err(|_| "Merkle leaf index overflow")?;
+        if idx >= (1u64 << MERKLE_DEPTH) {
+            return Err("Merkle tree capacity exceeded");
+        }
         self.leaves.push(commitment);
-        idx
+        Ok(idx)
     }
 
     /// Computes the current 32-byte Merkle root.
@@ -78,14 +84,14 @@ impl IncrementalMerkleTree {
         }
 
         let mut current_level = self.leaves.clone();
-        for level in 0..MERKLE_DEPTH {
-            let mut next_level = Vec::with_capacity((current_level.len() + 1) / 2);
+        for zero_hash in self.zero_hashes.iter().take(MERKLE_DEPTH) {
+            let mut next_level = Vec::with_capacity(current_level.len().div_ceil(2));
             for chunk in current_level.chunks(2) {
                 let left = chunk[0];
                 let right = if chunk.len() > 1 {
                     chunk[1]
                 } else {
-                    self.zero_hashes[level]
+                    *zero_hash
                 };
                 next_level.push(hash_nodes(&left, &right));
             }
@@ -96,28 +102,29 @@ impl IncrementalMerkleTree {
 
     /// Generates a membership proof for a given leaf index.
     pub fn prove(&self, index: u64) -> Result<MerkleProof, &'static str> {
-        if index as usize >= self.leaves.len() {
+        let index = usize::try_from(index).map_err(|_| "Leaf index out of bounds")?;
+        if index >= self.leaves.len() || (index as u64) >= (1u64 << MERKLE_DEPTH) {
             return Err("Leaf index out of bounds");
         }
 
         let mut siblings = [[0u8; 32]; MERKLE_DEPTH];
         let mut current_level = self.leaves.clone();
 
-        for level in 0..MERKLE_DEPTH {
-            let sibling_index = ((index >> level) ^ 1) as usize;
+        for (level, zero_hash) in self.zero_hashes.iter().enumerate().take(MERKLE_DEPTH) {
+            let sibling_index = (index >> level) ^ 1;
             if sibling_index < current_level.len() {
                 siblings[level] = current_level[sibling_index];
             } else {
-                siblings[level] = self.zero_hashes[level];
+                siblings[level] = *zero_hash;
             }
 
-            let mut next_level = Vec::with_capacity((current_level.len() + 1) / 2);
+            let mut next_level = Vec::with_capacity(current_level.len().div_ceil(2));
             for chunk in current_level.chunks(2) {
                 let left = chunk[0];
                 let right = if chunk.len() > 1 {
                     chunk[1]
                 } else {
-                    self.zero_hashes[level]
+                    *zero_hash
                 };
                 next_level.push(hash_nodes(&left, &right));
             }
