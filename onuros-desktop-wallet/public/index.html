@@ -931,6 +931,12 @@
   </div>
 
   <script>
+  function escapeHtml(value) {
+    return String(value ?? '').replace(/[&<>"']/g, ch => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    })[ch]);
+  }
+
     // STRICT OFFLINE-FIRST VAULT STORAGE
     const VAULT_STORAGE_KEY = 'onuros_wormhole_offline_vault_v2';
     let currentVault = null;
@@ -1153,10 +1159,10 @@
       const tbody = document.getElementById('tel-block-log');
       tbody.innerHTML = telemetryHistory.map(item => `
         <tr>
-          <td><strong style="color:var(--accent-cyan)">#${item.height}</strong></td>
-          <td>${item.delta} notes</td>
-          <td style="color:var(--text-muted)">${item.hash.substring(0, 16)}...</td>
-          <td>${item.rtt} ms</td>
+          <td><strong style="color:var(--accent-cyan)">#${escapeHtml(item.height)}</strong></td>
+          <td>${escapeHtml(item.delta)} notes</td>
+          <td style="color:var(--text-muted)">${escapeHtml(item.hash.substring(0, 16))}...</td>
+          <td>${escapeHtml(item.rtt)} ms</td>
         </tr>
       `).join('');
     }
@@ -1196,10 +1202,10 @@
         <tr>
           <td>Standard 2x2</td>
           <td style="font-weight:700; color:#fff;">${Number(n.value).toLocaleString()} ONRS</td>
-          <td><span class="${n.is_spent ? 'tag-spent' : 'tag-unspent'}">${n.is_spent ? 'SPENT' : 'UNSPENT'}</span></td>
-          <td style="color:var(--text-muted);">${n.commitment.substring(0, 16)}...</td>
+          <td><span class="${escapeHtml(n.is_spent ? 'tag-spent' : 'tag-unspent')}">${escapeHtml(n.is_spent ? 'SPENT' : 'UNSPENT')}</span></td>
+          <td style="color:var(--text-muted);">${escapeHtml(n.commitment.substring(0, 16))}...</td>
           <td>
-            <button class="btn btn-secondary" onclick="generateNoteReceipt('${n.commitment}')" style="font-size:0.72rem; padding:0.25rem 0.6rem;">Receipt</button>
+            <button class="btn btn-secondary" onclick="generateNoteReceipt('${escapeHtml(n.commitment)}')" style="font-size:0.72rem; padding:0.25rem 0.6rem;">Receipt</button>
           </td>
         </tr>
       `).join('');
@@ -1335,7 +1341,7 @@
       statusBox.style.display = 'block';
       statusBox.style.background = 'rgba(16, 185, 129, 0.15)';
       statusBox.style.color = '#86EFAC';
-      statusBox.innerHTML = `✓ Shielded Transfer Complete! Hash: <strong>${txHash.substring(0, 16)}...</strong> (Selective Disclosure Receipt generated)`;
+      statusBox.innerHTML = `✓ Shielded Transfer Complete! Hash: <strong>${escapeHtml(txHash.substring(0, 16))}...</strong> (Selective Disclosure Receipt generated)`;
 
       renderDashboard();
     }
@@ -1388,7 +1394,7 @@
         return;
       }
       select.innerHTML = '<option value="">Select a transfer to export receipt...</option>' +
-        transfers.map((t, idx) => `<option value="${idx}">Sent ${t.amount} ONRS to ${t.recipient.substring(0, 16)}... (${t.tx_hash.substring(0, 10)})</option>`).join('');
+        transfers.map((t, idx) => `<option value="${idx}">Sent ${escapeHtml(t.amount)} ONRS to ${escapeHtml(t.recipient.substring(0, 16))}... (${escapeHtml(t.tx_hash.substring(0, 10))})</option>`).join('');
     }
 
     function generateReceiptJson(idx) {
