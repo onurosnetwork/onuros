@@ -119,6 +119,7 @@ impl core::fmt::Debug for WormholeTransaction {
 
 impl WormholeTransaction {
     /// Builds and signs a new Wormhole transaction.
+    #[allow(clippy::too_many_arguments)]
     pub fn create<R: CryptoRng>(
         keypair: &MayoKeyPair,
         spending_secret: [u8; 32],
