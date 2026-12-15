@@ -37,21 +37,32 @@ pub struct WasmInnocenceResult {
 // Exposes pure C-compatible memory management and cryptographic verifier entrypoints.
 // ----------------------------------------------------------------------------
 
+const MAX_WASM_ALLOCATION: usize = 64 * 1024 * 1024;
+
 #[no_mangle]
 pub extern "C" fn alloc_memory(len: usize) -> *mut u8 {
-    let mut buf = vec![0u8; len];
-    let ptr = buf.as_mut_ptr();
-    std::mem::forget(buf);
+    if len == 0 || len > MAX_WASM_ALLOCATION {
+        return std::ptr::null_mut();
+    }
+    let mut buffer = Vec::new();
+    if buffer.try_reserve_exact(len).is_err() {
+        return std::ptr::null_mut();
+    }
+    buffer.resize(len, 0);
+    let mut boxed = buffer.into_boxed_slice();
+    let ptr = boxed.as_mut_ptr();
+    std::mem::forget(boxed);
     ptr
 }
 
 #[no_mangle]
 pub extern "C" fn free_memory(ptr: *mut u8, len: usize) {
-    if !ptr.is_null() && len > 0 {
+    if !ptr.is_null() && len > 0 && len <= MAX_WASM_ALLOCATION {
         unsafe {
-            // Zeroize the allocation before returning it to the allocator.
-            std::ptr::write_bytes(ptr, 0, len);
-            let _ = Vec::from_raw_parts(ptr, len, len);
+            let slice = std::ptr::slice_from_raw_parts_mut(ptr, len);
+            let mut boxed = Box::from_raw(slice);
+            boxed.fill(0);
+            drop(boxed);
         }
     }
 }
