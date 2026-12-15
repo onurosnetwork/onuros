@@ -66,13 +66,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_checkpoint_proof_verification() {
+    fn test_unverified_checkpoint_statement_is_never_accepted() {
         let cp = CheckpointProof::create(0, 10_000, [0x11; 32], [0x99; 32], [0xAA; 32], 500_000);
-        assert!(cp.verify_checkpoint().is_ok());
+        assert!(cp.recursive_proof_bytes.is_empty());
+        assert!(cp.verify_checkpoint().is_err());
 
-        // Tamper with final state root
-        let mut tampered = cp.clone();
-        tampered.final_state_root[0] ^= 0xFF;
-        assert!(tampered.verify_checkpoint().is_err());
+        // Even a matching statement digest and legacy magic prefix are not a STARK proof.
+        let mut forged = cp.clone();
+        forged.recursive_proof_bytes.extend_from_slice(CHECKPOINT_PROOF_MAGIC);
+        forged.recursive_proof_bytes.extend_from_slice(&forged.statement_hash());
+        assert!(forged.verify_checkpoint().is_err());
     }
 }
