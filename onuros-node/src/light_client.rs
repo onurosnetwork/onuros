@@ -97,5 +97,6 @@ mod tests {
         assert!(client.install_checkpoint(checkpoint).is_err());
         assert_eq!(client.verified_state_root(), None);
         assert!(client.verified_checkpoint.is_none());
-    }}
+    }
+}
 
