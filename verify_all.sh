@@ -11,10 +11,10 @@ echo "[1/4] Rust formatting"
 cargo fmt --all -- --check
 
 echo "[2/4] Full Rust workspace tests"
-cargo test --workspace --no-fail-fast
+cargo test --workspace --features onuros-storage/test-utils --no-fail-fast
 
 echo "[3/4] Clippy"
-cargo clippy --workspace --all-targets -- -D warnings
+cargo clippy --workspace --all-targets --features onuros-storage/test-utils -- -D warnings
 
 echo "[4/4] Desktop wallet bridge security regression tests"
 node --test onuros-desktop-wallet/tests/*.test.js
