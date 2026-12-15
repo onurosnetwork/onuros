@@ -71,6 +71,22 @@ const server = http.createServer(async (req, res) => {
 
   const url = new URL(req.url, `http://${req.headers.host}`);
 
+  // Reject cross-origin and non-JSON state-changing requests. The UI is served
+  // from this exact loopback origin; arbitrary websites must not drive the bridge.
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    const origin = req.headers.origin;
+    if (origin !== 'http://127.0.0.1:3344' && origin !== 'http://localhost:3344') {
+      res.writeHead(403, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Cross-origin request rejected' }));
+      return;
+    }
+    if (req.method === 'POST' && !String(req.headers['content-type'] || '').toLowerCase().startsWith('application/json')) {
+      res.writeHead(415, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'JSON content type required' }));
+      return;
+    }
+  }
+
   // The previous desktop backend simulated key derivation, faucet credits, and
   // transfers locally; it did not create or verify real Onuros transactions.
   // Disable these endpoints until a genuine wallet/consensus integration exists.
