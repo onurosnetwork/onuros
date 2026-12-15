@@ -64,7 +64,7 @@ fn bench_disk_storage_scale() {
         };
 
         let start_commit = Instant::now();
-        store.commit_block(&block).expect("commit block");
+        store.commit_block_for_tests(&block).expect("commit block");
         let commit_dur = start_commit.elapsed();
 
         current_root = store.get_state_root().expect("root");
