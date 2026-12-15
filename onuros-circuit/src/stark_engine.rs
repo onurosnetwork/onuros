@@ -412,6 +412,46 @@ mod tests {
     use onuros_protocol::{IncrementalMerkleTree, Note};
 
     #[test]
+    fn test_transition_trace_rejects_values_outside_29_bit_domain() {
+        let mut rng = rand::rng();
+        let mut tree = IncrementalMerkleTree::new();
+        let sender = MayoKeyPair::generate(&mut rng).expect("sender");
+        let recipient = MayoKeyPair::generate(&mut rng).expect("recipient");
+
+        let input_value = MAX_SAFE_NOTE_VALUE + 1;
+        let input_note = Note::new(sender.public_key.address(), input_value, [0x31; 32]);
+        let leaf = tree.append(input_note.commitment());
+        let root = tree.root();
+        let proof = tree.prove(leaf).expect("membership proof");
+        let output_note = Note::new(
+            recipient.public_key.address(),
+            input_value - onuros_protocol::MINIMUM_TX_FEE,
+            [0x32; 32],
+        );
+        let tx = WormholeTransaction::create(
+            &sender,
+            [0x33; 32],
+            input_note,
+            proof,
+            root,
+            output_note,
+            onuros_protocol::MINIMUM_TX_FEE,
+            &mut rng,
+        )
+        .expect("transaction");
+
+        assert!(tx.verify_integrity().is_ok());
+        assert!(generate_transition_trace(&[tx.clone()], 8).is_err());
+        assert!(prove_and_verify_batch(&[tx], 2, 16).is_err());
+    }
+
+    #[test]
+    fn test_transition_trace_rejects_empty_batch() {
+        assert!(generate_transition_trace(&[], 8).is_err());
+        assert!(prove_and_verify_batch(&[], 2, 16).is_err());
+    }
+
+    #[test]
     fn test_genuine_stark_prove_and_verify() {
         let mut rng = rand::rng();
         let mut tree = IncrementalMerkleTree::new();
