@@ -100,7 +100,7 @@ pub extern "C" fn stark_soundness_bits() -> u32 {
 }
 
 /// Creates and cryptographically verifies a canonical CheckpointProof for the current chain tip.
-/// Returns 1 on cryptographic verification success, 0 on failure.
+/// Checkpoint verification is currently disabled; always returns 0 until a real recursive STARK verifier is integrated.
 #[no_mangle]
 pub extern "C" fn verify_current_tip_checkpoint(
     start_height: u64,
