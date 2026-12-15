@@ -320,6 +320,7 @@ pub fn prove_and_verify_batch(
         .map_err(|e| format!("STARK verification failed: {:?}", e))?;
     let verify_duration = start_verify.elapsed();
 
+    // This is a rough estimate, not the serialized proof size.
     let proof_size_approx = 45_000 + num_queries * 800;
 
     Ok((proof, proof_size_approx, prove_duration, verify_duration))
