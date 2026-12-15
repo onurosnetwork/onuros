@@ -247,16 +247,29 @@ impl StratumServer {
                             block: solved_block,
                             payout_distribution: distribution,
                         }) => {
-                            info!(
-                                "Stratum worker {} SOLVED FULL CANONICAL BLOCK #{}! Rewarding {} pool contributors.",
-                                worker_name, solved_block.header.height, distribution.len()
+                            warn!(
+                                "Stratum worker {} found a candidate nonce for block #{}; consensus acceptance is disabled.",
+                                worker_name, solved_block.header.height
                             );
 
-                            let _ = self.store.commit_block(&solved_block);
+                            if let Err(error) = self.store.commit_block(&solved_block) {
+                                warn!("Rejecting candidate block: {}", error);
+                                let res = StratumResponse {
+                                    id: req.id,
+                                    result: Some(serde_json::json!(false)),
+                                    error: Some(serde_json::json!([20, "block rejected: production validation unavailable", null])),
+                                };
+                                if let Ok(mut json) = serde_json::to_string(&res) {
+                                    json.push('\n');
+                                    let _ = writer.write_all(json.as_bytes()).await;
+                                }
+                                continue;
+                            }
+
+                            // This branch is unreachable while raw commits fail closed.
                             let _ = self.ws_sender.send(WsNotification::NewBlock(
                                 crate::types::BlockResponse::from(&solved_block),
                             ));
-
                             let res = StratumResponse {
                                 id: req.id,
                                 result: Some(serde_json::json!(true)),
