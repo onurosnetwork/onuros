@@ -302,6 +302,15 @@ mod tests {
     use crate::merkle::IncrementalMerkleTree;
 
     #[test]
+    fn compact_hash_for_gas_target_rejects_invalid_encodings() {
+        assert!(bits_to_target_threshold(0x1d80ffff).is_none());
+        assert!(bits_to_target_threshold(0x2100ffff).is_none());
+        assert!(bits_to_target_threshold(0x1d000000).is_none());
+        assert!(bits_to_target_threshold(0x00000001).is_none());
+        assert!(bits_to_target_threshold(HASH_FOR_GAS_TARGET_BITS).is_some());
+    }
+
+    #[test]
     fn test_wormhole_tx_lifecycle() {
         let mut rng = rand::rng();
 
