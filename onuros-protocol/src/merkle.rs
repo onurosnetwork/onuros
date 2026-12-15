@@ -158,9 +158,9 @@ mod tests {
         let leaf1 = [0xBB; 32];
         let leaf2 = [0xCC; 32];
 
-        let idx0 = tree.append(leaf0);
-        let idx1 = tree.append(leaf1);
-        let idx2 = tree.append(leaf2);
+        let idx0 = tree.append(leaf0).expect("append leaf 0");
+        let idx1 = tree.append(leaf1).expect("append leaf 1");
+        let idx2 = tree.append(leaf2).expect("append leaf 2");
 
         let root = tree.root();
 
