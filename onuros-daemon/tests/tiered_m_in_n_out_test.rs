@@ -66,7 +66,7 @@ fn test_tiered_multi_in_multi_out_end_to_end() {
         public_inputs: funding_pis,
         aggregate_proof: vec![0],
     };
-    store.commit_block(&genesis_block).expect("commit genesis");
+    store.commit_block_for_tests(&genesis_block).expect("commit genesis");
 
     let mut wallet_state = WalletState::new();
     wallet_state.add_note(TrackedNote::new(30_000, blind1, secret1, 0));
@@ -132,7 +132,7 @@ fn test_tiered_multi_in_multi_out_end_to_end() {
         public_inputs: block2_pis,
         aggregate_proof: vec![0],
     };
-    store.commit_block(&block_2).expect("commit block 2");
+    store.commit_block_for_tests(&block_2).expect("commit block 2");
 
     // =========================================================================
     // 3. SELECTIVE PAYMENT RECEIPT VERIFICATION
