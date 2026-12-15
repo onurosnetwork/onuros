@@ -314,7 +314,10 @@ fn test_tamper_duplicate_nullifiers_rejected_in_batch() {
     assert!(has_duplicate);
 }
 
+// This benchmark measures an experimental balance/range AIR, not a complete private
+// transaction proof. Keep it out of routine consensus/performance reporting.
 #[test]
+#[ignore = "Experimental unbound AIR benchmark; not a canonical transaction proof"]
 fn test_benchmark_wall_clock_stark_scaling() {
     let mut rng = rand::rng();
     let mut tree = IncrementalMerkleTree::new();
