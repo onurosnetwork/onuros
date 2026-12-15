@@ -1,3 +1,4 @@
+// // Host-side transaction construction test only; the circuit is not a complete transaction-validity proof.
 use mayo_core::MayoKeyPair;
 use onuros_node::block::{Block, BlockHeader};
 use onuros_node::mining::INITIAL_TARGET_BITS;
@@ -8,7 +9,7 @@ use onuros_storage::WormholeStore;
 use onuros_wallet::{build_tiered_transfer, TrackedNote, WalletAccount, WalletState};
 
 #[test]
-fn test_tiered_multi_in_multi_out_end_to_end() {
+fn test_tiered_transfer_construction_host_side_only() {
     let mut rng = rand::rng();
     let store = WormholeStore::open_ephemeral().expect("store");
 
