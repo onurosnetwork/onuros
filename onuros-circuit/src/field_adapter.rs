@@ -1,4 +1,8 @@
-//! Embedding F_16 Galois field elements and arithmetic into KoalaBear
+//! Integer encoding helpers between GF(16) nibble values and KoalaBear.
+//!
+//! These functions are NOT a field homomorphism: mapping nibble integers into KoalaBear
+//! does not preserve GF(16) multiplication. Do not use this adapter to claim or prove
+//! MAYO-3 field arithmetic inside a KoalaBear AIR.
 
 use mayo_core::GF16;
 use p3_field::PrimeField32;
