@@ -71,7 +71,7 @@ async fn test_multi_node_dos_pressure_recursive_sync_and_receipt_verification() 
             aggregate_proof: vec![0],
         };
         prev = b.header.hash();
-        store1.commit_block(&b).expect("commit block");
+        store1.commit_block_for_tests(&b).expect("commit block");
 
         if h == 2 {
             // Generate selective payment receipt for Block 2 payment
@@ -110,7 +110,7 @@ async fn test_multi_node_dos_pressure_recursive_sync_and_receipt_verification() 
         if let Ok(b) = decode_block(&bytes) {
             let tip = s1_rx.get_chain_tip().ok().flatten().map(|(h, _)| h).unwrap_or(0);
             if b.header.height > tip {
-                return s1_rx.commit_block(&b).is_ok();
+                return s1_rx.commit_block_for_tests(&b).is_ok();
             }
         }
         false
@@ -147,7 +147,7 @@ async fn test_multi_node_dos_pressure_recursive_sync_and_receipt_verification() 
         if let Ok(b) = decode_block(&bytes) {
             let tip = s2_rx.get_chain_tip().ok().flatten().map(|(h, _)| h).unwrap_or(0);
             if b.header.height > tip {
-                return s2_rx.commit_block(&b).is_ok();
+                return s2_rx.commit_block_for_tests(&b).is_ok();
             }
         }
         false
