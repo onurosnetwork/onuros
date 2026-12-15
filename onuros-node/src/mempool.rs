@@ -209,7 +209,7 @@ mod tests {
         let mut tree = IncrementalMerkleTree::new();
         let kp = MayoKeyPair::generate(&mut rng).unwrap();
         let note = Note::new(kp.public_key.address(), val, [1; 32]);
-        let leaf = tree.append(note.commitment());
+        let leaf = tree.append(note.commitment()).expect("append note");
         let proof = tree.prove(leaf).unwrap();
         let out = Note::new(kp.public_key.address(), val - fee, [2; 32]);
         WormholeTransaction::create(&kp, [3; 32], note, proof, tree.root(), out, fee, &mut rng).unwrap()
