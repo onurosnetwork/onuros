@@ -125,7 +125,7 @@ pub fn generate_transition_trace(transactions: &[WormholeTransaction], min_rows:
     RowMajorMatrix::new(values, WORMHOLE_AIR_WIDTH)
 }
 
-/// Generates an execution trace for Multi-Slot (M-in / N-out) Tiered Transactions.
+/// Generates an experimental balance/range trace; this does not bind all transaction semantics.
 pub fn generate_multi_slot_trace(
     tx: &onuros_protocol::TieredTransaction,
     min_rows: usize,
