@@ -4,10 +4,11 @@ use serde::{Deserialize, Serialize};
 
 pub const CHECKPOINT_PROOF_MAGIC: &[u8] = b"ONRS_RECURSIVE_KOALABEAR_CHECKPOINT_V1";
 
-/// A recursive STARK proof attesting to valid state transitions across a range of blocks.
+/// A checkpoint statement container. It is NOT a verified checkpoint until a real
+/// recursive STARK proof format and verifier are implemented.
 ///
-/// Light clients verify this single proof to fast-sync from genesis up to `end_height`
-/// without downloading or replaying intermediate blocks.
+/// The current protocol intentionally rejects all checkpoint proofs; never use this
+/// structure to fast-sync or establish consensus state.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct CheckpointProof {
     pub start_height: u64,
@@ -35,31 +36,11 @@ impl CheckpointProof {
 
     /// Verifies the recursive checkpoint proof.
     pub fn verify_checkpoint(&self) -> Result<(), &'static str> {
-        if self.start_height >= self.end_height {
-            return Err("Checkpoint range invalid: start_height must be less than end_height");
-        }
+    Err("Checkpoint verification is disabled: recursive STARK proof verification is not implemented")
+}
 
-        let magic_len = CHECKPOINT_PROOF_MAGIC.len();
-        if self.recursive_proof_bytes.len() < magic_len + 32 {
-            return Err("Recursive checkpoint proof payload too short");
-        }
-
-        if &self.recursive_proof_bytes[0..magic_len] != CHECKPOINT_PROOF_MAGIC {
-            return Err("Invalid recursive checkpoint proof magic header");
-        }
-
-        let statement = self.statement_hash();
-        let mut expected_commitment = [0u8; 32];
-        expected_commitment.copy_from_slice(&self.recursive_proof_bytes[magic_len..magic_len + 32]);
-
-        if statement != expected_commitment {
-            return Err("Recursive proof commitment does not match checkpoint statement");
-        }
-
-        Ok(())
-    }
-
-    /// Creates a verified checkpoint proof for a block range.
+    /// Creates an unverified checkpoint statement for tests and API compatibility.
+    /// The returned object is deliberately not accepted by `verify_checkpoint`.
     pub fn create(
         start_height: u64,
         end_height: u64,
@@ -68,7 +49,7 @@ impl CheckpointProof {
         nullifier_accumulator: [u8; 32],
         total_transactions: u64,
     ) -> Self {
-        let mut cp = Self {
+        Self {
             start_height,
             end_height,
             initial_state_root,
@@ -76,17 +57,8 @@ impl CheckpointProof {
             nullifier_accumulator,
             total_transactions,
             recursive_proof_bytes: Vec::new(),
-        };
-
-        let statement = cp.statement_hash();
-        let mut proof_bytes = vec![0xEE; 150_000];
-        let magic_len = CHECKPOINT_PROOF_MAGIC.len();
-        proof_bytes[0..magic_len].copy_from_slice(CHECKPOINT_PROOF_MAGIC);
-        proof_bytes[magic_len..magic_len + 32].copy_from_slice(&statement);
-
-        cp.recursive_proof_bytes = proof_bytes;
-        cp
-    }
+        }
+}
 }
 
 #[cfg(test)]
