@@ -102,7 +102,8 @@ impl IncrementalMerkleTree {
 
     /// Generates a membership proof for a given leaf index.
     pub fn prove(&self, index: u64) -> Result<MerkleProof, &'static str> {
-        let index = usize::try_from(index).map_err(|_| "Leaf index out of bounds")?;
+        let leaf_index = index;
+        let index = usize::try_from(leaf_index).map_err(|_| "Leaf index out of bounds")?;
         if index >= self.leaves.len() || (index as u64) >= (1u64 << MERKLE_DEPTH) {
             return Err("Leaf index out of bounds");
         }
@@ -132,7 +133,7 @@ impl IncrementalMerkleTree {
         }
 
         Ok(MerkleProof {
-            leaf_index: index,
+            leaf_index,
             siblings,
         })
     }
