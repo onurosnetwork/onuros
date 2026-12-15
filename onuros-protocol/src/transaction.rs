@@ -227,30 +227,7 @@ impl WormholeTransaction {
     /// Verifies all semantic rules and the MAYO-3 signature of this transaction.
     pub fn verify_integrity(&self) -> Result<(), &'static str> {
         if (self.public_inputs.flags & FLAG_FAUCET_MINT) != 0 {
-            // Rule F1: Must be signed by canonical Faucet Treasury Authority
-            let expected_kp = MayoKeyPair::from_seed(&FAUCET_TREASURY_SEED)?;
-            if self.sender_public_key.address() != expected_kp.public_key.address() {
-                return Err("Unauthorized faucet mint sender address");
-            }
-
-            // Rule F2: Value bounded by testnet rules (1..1000 ONRS)
-            let max_claim = 1_000 * 100_000_000;
-            if self.output_note.value == 0 || self.output_note.value > max_claim {
-                return Err("Faucet claim value exceeds maximum testnet allowance");
-            }
-
-            // Rule F3: Output commitment integrity
-            if self.public_inputs.output_commitment != self.output_note.commitment() {
-                return Err("Public output commitment does not match output note");
-            }
-
-            // Rule F4: Cryptographic MAYO-3 Signature verification
-            let digest = self.public_inputs.signing_digest();
-            if !self.sender_public_key.verify(&digest, &self.signature) {
-                return Err("Invalid MAYO-3 signature for faucet mint");
-            }
-
-            return Ok(());
+            return Err("Faucet mint transactions are disabled until a secure issuance policy is implemented");
         }
 
         // Rule 1: Ownership of input note
@@ -302,7 +279,7 @@ impl WormholeTransaction {
     /// Verifies that the input note's consensus timelock has elapsed against the current Median-Time-Past (MTP).
     pub fn check_timelock(&self, median_time_past: u64) -> Result<(), &'static str> {
         if (self.public_inputs.flags & FLAG_FAUCET_MINT) != 0 {
-            return Ok(());
+            return Err("Faucet mint transactions are disabled");
         }
         if self.input_note.unlock_timestamp > 0 && median_time_past < self.input_note.unlock_timestamp {
             return Err("Consensus timelock violation: Input note cannot be spent before unlock_timestamp (MTP < unlock_timestamp)");
