@@ -13,7 +13,7 @@ path = "src/main.rs"
 [dependencies]
 tao = "0.38"
 wry = "0.58"
-mayo-core = { path = "../../onuros-mayo/crates/mayo-core" }
+mayo-core = { git = "https://github.com/onurosnetwork/onuros-mayo.git", rev = "3086b0dce1dc293d931bae8d3575835e38591288" }
 onuros-protocol = { path = "../onuros-protocol" }
 blake3 = "1.5"
 serde = { version = "1.0", features = ["derive"] }
