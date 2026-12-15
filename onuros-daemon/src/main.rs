@@ -204,9 +204,11 @@ async fn main() {
         list
     });
 
-    // Tx received callback
+    // SECURITY CONTAINMENT: peer transaction bytes are not decoded, fully
+    // validated, or admitted to the mempool yet. Do not acknowledge them.
     let on_tx_received = Arc::new(move |_tx_bytes: Vec<u8>| -> bool {
-        true
+        tracing::warn!("Rejected inbound P2P transaction: canonical transaction admission is not implemented");
+        false
     });
 
     // Start P2P TCP Listener
