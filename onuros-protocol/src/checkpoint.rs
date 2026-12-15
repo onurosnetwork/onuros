@@ -1,4 +1,4 @@
-//! Recursive Checkpoint Proofs for Verifiable Light-Client Sync
+//! Unverified checkpoint statement container; proof verification is fail-closed.
 
 use serde::{Deserialize, Serialize};
 
