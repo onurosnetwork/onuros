@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 authors.workspace = true
 license.workspace = true
-description = "High-Throughput Continuous QTPS Transaction Load Generator & Stress Testing Suite"
+description = "Disabled placeholder stress harness; not a throughput benchmark"
 
 [[bin]]
 name = "onuros-stress"
