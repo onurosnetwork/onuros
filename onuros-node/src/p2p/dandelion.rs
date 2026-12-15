@@ -161,7 +161,7 @@ mod tests {
         let sender = MayoKeyPair::generate(&mut rng).expect("sender");
         let recip = MayoKeyPair::generate(&mut rng).expect("recip");
         let note = Note::new(sender.public_key.address(), 500_000, [0x01; 32]);
-        let leaf = tree.append(note.commitment());
+        let leaf = tree.append(note.commitment()).expect("append note");
         let root = tree.root();
         let proof = tree.prove(leaf).expect("proof");
         let out_note = Note::new(recip.public_key.address(), 450_000, [0x02; 32]);
