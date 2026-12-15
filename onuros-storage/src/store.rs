@@ -747,7 +747,7 @@ mod tests {
             aggregate_proof: vec![0xCA, 0xFE],
         };
 
-        store.commit_block(&block).expect("commit block");
+        store.commit_block_for_tests(&block).expect("commit block");
 
         // Verify state after commit
         assert_eq!(store.get_note_count().unwrap(), 2);
@@ -798,7 +798,7 @@ mod tests {
             aggregate_proof: vec![0xBA, 0xBE],
         };
 
-        let err = store.commit_block(&hostile_block);
+        let err = store.commit_block_for_tests(&hostile_block);
         assert!(matches!(err, Err(StorageError::DoubleSpend(1))));
     }
 
@@ -834,7 +834,7 @@ mod tests {
                 public_inputs: vec![pi],
                 aggregate_proof: vec![0xEE; 1000],
             };
-            store.commit_block(&block).expect("commit block");
+            store.commit_block_for_tests(&block).expect("commit block");
             prev_hash = header.hash();
             current_root = store.get_state_root().unwrap();
         }
@@ -901,7 +901,7 @@ mod tests {
                 public_inputs: vec![pi],
                 aggregate_proof: vec![0xFE; 44_800], // 44.8 KB proof per block
             };
-            store.commit_block(&block).expect("commit block");
+            store.commit_block_for_tests(&block).expect("commit block");
             prev_hash = header.hash();
             current_root = store.get_state_root().unwrap();
         }
