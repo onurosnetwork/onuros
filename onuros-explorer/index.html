@@ -464,6 +464,7 @@
   </style>
 </head>
 <body>
+  <div role="alert" style="position:sticky;top:0;z-index:10000;padding:12px 18px;background:#7f1d1d;color:#fff;text-align:center;font:700 14px/1.4 sans-serif;">SECURITY NOTICE: This explorer is informational only. Wallet creation, import, unlock, sending, faucet, compliance proofs, biometric unlock, checkpoint verification, and browser mining are disabled until production cryptography and consensus verification are available.</div>
   <div role="alert" style="position:sticky;top:0;z-index:10000;padding:12px 18px;background:#7f1d1d;color:#fff;text-align:center;font:700 14px/1.4 sans-serif;">SECURITY NOTICE: The bundled WASM verifier and browser miner are disabled because the previous binary did not perform genuine proof verification. Explorer data is informational only; do not treat it as independently verified finality or mining rewards.</div>
 
   <header>
@@ -540,8 +541,8 @@
 
       <div class="metric-card">
         <div class="metric-title">Proof Standard</div>
-        <div class="metric-value" style="font-size: 1.25rem; line-height: 1.75rem;">MAYO-3 + STARK</div>
-        <div class="metric-sub">NIST Level 3 • KoalaBear</div>
+        <div class="metric-value" style="font-size: 1.25rem; line-height: 1.75rem;">Experimental — verification disabled</div>
+        <div class="metric-sub">No production proof verifier</div>
       </div>
     </div>
 
@@ -643,13 +644,13 @@
                 Non-Custodial Post-Quantum Shielded Web Wallet
               </h3>
               <p style="color: var(--text-muted); font-size: 0.88rem;">
-                Zero-Knowledge UTXO Privacy with Client-Side MAYO-3 Signatures &amp; WebAssembly Isolation. Encrypted at rest using AES-GCM-256 via Web Crypto API. Zero server-side custody.
+                Experimental interface only. Wallet operations are disabled; this is not a production wallet.
               </p>
             </div>
             <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
-              <span class="stark-pill" style="border-color: rgba(16, 185, 129, 0.4); color: #86efac;">AES-256-GCM Vault</span>
-              <span class="stark-pill" style="border-color: rgba(0, 242, 254, 0.4); color: var(--accent-cyan);">MAYO-3 Quantum-Safe</span>
-              <span class="stark-pill" style="border-color: rgba(168, 85, 247, 0.4); color: #c084fc;">Zero-Scan BIP 157</span>
+              <span class="stark-pill" style="border-color: rgba(16, 185, 129, 0.4); color: #86efac;">Browser storage — not audited</span>
+              <span class="stark-pill" style="border-color: rgba(0, 242, 254, 0.4); color: var(--accent-cyan);">Experimental MAYO — not independently audited</span>
+              <span class="stark-pill" style="border-color: rgba(168, 85, 247, 0.4); color: #c084fc;">Private scanning not implemented</span>
             </div>
           </div>
         </div>
@@ -665,7 +666,7 @@
                   Create New Shielded Wallet
                 </h4>
                 <p style="color: var(--text-muted); font-size: 0.82rem; line-height: 1.4;">
-                  Generates an institutional-grade post-quantum MAYO-3 keypair inside an isolated WebAssembly memory sandbox.
+                  Wallet creation is disabled until key derivation and the WASM binary are independently reviewed.
                 </p>
                 <div class="form-group" style="margin-top: 0.8rem; margin-bottom: 0.5rem;">
                   <label>Set Vault Password (AES-256 Encryption)</label>
@@ -814,7 +815,7 @@
             </div>
 
             <button class="btn" onclick="handleSendTransfer()" id="btn-send-transfer" style="margin-top: 1.25rem; width: 100%; padding: 0.75rem; font-size: 0.95rem;">
-              Sign &amp; Broadcast Shielded Transfer (MAYO-3)
+              Shielded transfer disabled
             </button>
             <div id="wallet-send-status" style="display: none; margin-top: 0.75rem; padding: 0.75rem; border-radius: 6px; font-family: var(--mono); font-size: 0.8rem;"></div>
           </div>
@@ -831,7 +832,7 @@
                 Official Onuros Wormhole Software Suite &amp; Binaries
               </h3>
               <p style="color: var(--text-muted); font-size: 0.88rem;">
-                Cryptographically compiled and verified binaries for Windows and Linux x86_64. Native post-quantum MAYO-3 signatures, sub-millisecond Zero-Sync STARK finality, and 100% private shielded transactions.
+                No signed production binaries or independently verified finality are currently available.
               </p>
             </div>
             <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
@@ -1275,7 +1276,7 @@
         <div>
           <h3 style="font-size: 1.2rem; margin-bottom: 0.5rem;">Testnet Shielded Coin Faucet</h3>
           <p style="color: var(--text-muted); font-size: 0.88rem;">
-            Request freshly minted testnet ONRS notes directly into your post-quantum MAYO-3 shielded address.
+            Faucet is disabled until secure issuance and consensus validation exist.
           </p>
         </div>
 
@@ -1465,6 +1466,13 @@
       : window.location.origin;
     const WS_BASE = API_BASE.replace(/^http/, 'ws') + '/v1/ws';
     let blockHistory = [];
+    const WALLET_OPERATIONS_ENABLED = false;
+    function walletOperationsDisabled() {
+      if (WALLET_OPERATIONS_ENABLED) return false;
+      alert('This feature is disabled: the current explorer is informational and is not a production wallet or verified light client.');
+      return true;
+    }
+
 
     // Escape all untrusted node/API and cached values before HTML insertion.
     function escapeHtml(value) {
@@ -1544,6 +1552,7 @@
     }
 
     async function verifyComplianceProof() {
+      if (walletOperationsDisabled()) return;
       const resEl = document.getElementById('innocence-result');
       const auditorPk = document.getElementById('innocence-auditor-pk').value.trim();
       const sessionId = document.getElementById('innocence-session-id').value.trim();
@@ -1582,15 +1591,15 @@
           resEl.innerHTML = `
             <div style="font-size: 1.1rem; font-weight: 800; margin-bottom: 0.5rem; display: flex; align-items: center; gap: 0.5rem;">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></svg>
-              VERIFIED COMPLIANT (ZERO TAINT)
+              COMPLIANCE VERIFICATION UNAVAILABLE
             </div>
             <div style="line-height: 1.6; font-size: 0.82rem; color: #f1f5f9;">
               &bull; Mathematical Status: <strong>${escapeHtml(data.status)}</strong><br>
-              &bull; Association Set Anchor: <strong style="color:var(--accent-cyan)">PROVEN (Approved Clean Set)</strong><br>
-              &bull; On-Chain State Anchor: <strong>CONFIRMED CANONICAL</strong><br>
-              &bull; Auditor Scope Binding: <strong>VERIFIED (Non-Replayable)</strong><br>
-              &bull; Plonky3 STARK Proof Frame: <strong>VALID (Soundness 128-bit)</strong><br>
-              &bull; Metadata Leakage: <strong>0 BYTES (Addresses, amounts, and balances remain 100% hidden)</strong>
+              &bull; Association Set Anchor: <strong style="color:var(--accent-cyan)">NOT VERIFIED — proof verifier unavailable</strong><br>
+              &bull; On-Chain State Anchor: <strong>NOT VERIFIED — consensus unavailable</strong><br>
+              &bull; Auditor Scope Binding: <strong>UNAVAILABLE — scope proof not implemented</strong><br>
+              &bull; Plonky3 STARK Proof Frame: <strong>UNAVAILABLE — no production verifier</strong><br>
+              &bull; Metadata Leakage: <strong>NOT MEASURED — privacy leakage analysis unavailable</strong>
             </div>
           `;
         } else {
@@ -1931,7 +1940,7 @@
         <div class="detail-row">
           <span class="detail-label">Aggregate STARK Proof</span>
           <span class="detail-value">
-            <span class="stark-pill" style="font-size: 0.72rem;">STARK Validated (128-bit)</span>
+            <span class="stark-pill" style="font-size: 0.72rem;">Proof verification unavailable</span>
             <span style="font-family: var(--mono); font-size: 0.72rem; color: var(--text-muted); margin-left: 0.4rem;">${escapeHtml(b.aggregate_proof_hash ? b.aggregate_proof_hash.substring(0, 16) + '...' : '')}</span>
           </span>
         </div>
@@ -1954,6 +1963,7 @@
     }
 
     async function requestFaucet() {
+      if (walletOperationsDisabled()) return;
       const addr = document.getElementById('faucet-addr').value.trim();
       const amount = Number(document.getElementById('faucet-amount').value || 100);
       const resEl = document.getElementById('faucet-result');
@@ -2133,6 +2143,7 @@
     }
 
     async function toggleBrowserMiner() {
+      if (walletOperationsDisabled()) return;
       const addrInput = document.getElementById('browser-miner-address');
       const address = addrInput.value.trim();
       
@@ -2258,204 +2269,18 @@
     let sessionEntropyHex = null; // Master entropy stored in memory while active
     let sessionNotes = [];
 
-    async function checkBiometricSupport() {
-      if (window.PublicKeyCredential && PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable) {
-        return await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable();
-      }
-      return false;
-    }
-
-    function bytesToHex(bytes) {
-      return Array.from(bytes).map(b => b.toString(16).padStart(2, '0')).join('');
-    }
-
-    function readWasmString(wasm, ptr) {
-      const memory = new Uint8Array(wasm.exports.memory.buffer);
-      let end = ptr;
-      while (memory[end] !== 0) end++;
-      const str = new TextDecoder().decode(memory.subarray(ptr, end));
-      wasm.exports.free_string(ptr);
-      return str;
-    }
-
-    // Derive 256-bit AES-GCM key from password via PBKDF2 (100,000 iterations)
-    async function deriveAesKey(password, salt) {
-      const enc = new TextEncoder();
-      const keyMaterial = await window.crypto.subtle.importKey(
-        'raw', enc.encode(password), { name: 'PBKDF2' }, false, ['deriveKey']
-      );
-      return await window.crypto.subtle.deriveKey(
-        {
-          name: 'PBKDF2',
-          salt: salt,
-          iterations: 100000,
-          hash: 'SHA-256'
-        },
-        keyMaterial,
-        { name: 'AES-GCM', length: 256 },
-        false,
-        ['encrypt', 'decrypt']
-      );
-    }
-
-    async function encryptEntropy(entropyHex, password) {
-      const salt = window.crypto.getRandomValues(new Uint8Array(16));
-      const iv = window.crypto.getRandomValues(new Uint8Array(12));
-      const key = await deriveAesKey(password, salt);
-      const enc = new TextEncoder();
-      const ciphertext = await window.crypto.subtle.encrypt(
-        { name: 'AES-GCM', iv: iv }, key, enc.encode(entropyHex)
-      );
-      return {
-        salt_hex: bytesToHex(salt),
-        iv_hex: bytesToHex(iv),
-        ciphertext_hex: bytesToHex(new Uint8Array(ciphertext))
-      };
-    }
-
-    async function decryptEntropy(vaultObj, password) {
-      const salt = hexToBytes(vaultObj.salt_hex);
-      const iv = hexToBytes(vaultObj.iv_hex);
-      const ciphertext = hexToBytes(vaultObj.ciphertext_hex);
-      const key = await deriveAesKey(password, new Uint8Array(salt));
-      const decrypted = await window.crypto.subtle.decrypt(
-        { name: 'AES-GCM', iv: new Uint8Array(iv) }, key, new Uint8Array(ciphertext)
-      );
-      return new TextDecoder().decode(decrypted);
-    }
-
-    function initWalletUI() {
-      const rawVault = localStorage.getItem(VAULT_STORAGE_KEY);
-      const bioEnabled = localStorage.getItem('onuros_bio_enabled') === 'true';
-
-      const bioUnlockBtn = document.getElementById('btn-biometric-unlock');
-      if (bioUnlockBtn) {
-        bioUnlockBtn.style.display = (bioEnabled && !sessionKeypair && rawVault) ? 'flex' : 'none';
-      }
-      const bioEnrollBtn = document.getElementById('btn-enroll-bio');
-      if (bioEnrollBtn) {
-        checkBiometricSupport().then(supported => {
-          bioEnrollBtn.style.display = (supported && !bioEnabled && sessionKeypair) ? 'inline-block' : 'none';
-        });
-      }
-
-      if (!rawVault) {
-        document.getElementById('wallet-setup-view').style.display = 'flex';
-        document.getElementById('wallet-locked-view').style.display = 'none';
-        document.getElementById('wallet-active-view').style.display = 'none';
-      } else if (!sessionKeypair) {
-        document.getElementById('wallet-setup-view').style.display = 'none';
-        document.getElementById('wallet-locked-view').style.display = 'flex';
-        document.getElementById('wallet-active-view').style.display = 'none';
-      } else {
-        document.getElementById('wallet-setup-view').style.display = 'none';
-        document.getElementById('wallet-locked-view').style.display = 'none';
-        document.getElementById('wallet-active-view').style.display = 'flex';
-        updateWalletDashboard();
-      }
-    }
+    async function checkBiometricSupport() { return false; }
 
     async function handleEnrollBiometrics() {
-      if (!sessionKeypair || !sessionEntropyHex) {
-        alert("Please unlock or create your wallet first.");
-        return;
-      }
-      try {
-        const supported = await checkBiometricSupport();
-        if (!supported) {
-          alert("Hardware biometrics (FaceID / TouchID / Android Biometrics) are not supported on this device/browser.");
-          return;
-        }
-
-        const challenge = window.crypto.getRandomValues(new Uint8Array(32));
-        const credential = await navigator.credentials.create({
-          publicKey: {
-            challenge: challenge,
-            rp: { name: "Onuros Shielded Wallet" },
-            user: {
-              id: new TextEncoder().encode(sessionKeypair.address),
-              name: sessionKeypair.address.slice(0, 16),
-              displayName: "Onuros Shielded Account"
-            },
-            pubKeyCredParams: [
-              { alg: -7, type: "public-key" },  // ES256 (Apple Secure Enclave & Android Keymaster)
-              { alg: -257, type: "public-key" } // RS256
-            ],
-            authenticatorSelection: {
-              authenticatorAttachment: "platform",
-              userVerification: "required"
-            },
-            timeout: 60000
-          }
-        });
-
-        if (credential) {
-          const credIdHex = bytesToHex(new Uint8Array(credential.rawId));
-          localStorage.setItem('onuros_bio_enabled', 'true');
-          localStorage.setItem(BIO_CRED_ID_KEY, credIdHex);
-
-          // Encrypt entropy using biometric-derived key
-          const bioVault = await encryptEntropy(sessionEntropyHex, 'BIO_SECURE_ENCLAVE_' + credIdHex);
-          localStorage.setItem(BIO_VAULT_KEY, JSON.stringify(bioVault));
-
-          alert("✓ Biometric Security Enrolled! You can now unlock your shielded wallet using FaceID / TouchID / Fingerprint.");
-          initWalletUI();
-        }
-      } catch (err) {
-        console.warn("Biometric enrollment error:", err);
-        alert("Biometric enrollment failed or cancelled: " + err.message);
-      }
+      alert('Biometric unlock is disabled until authenticator-bound secret storage is implemented.');
     }
 
     async function handleBiometricUnlock() {
-      try {
-        const credIdHex = localStorage.getItem(BIO_CRED_ID_KEY);
-        const bioVaultRaw = localStorage.getItem(BIO_VAULT_KEY);
-        if (!credIdHex || !bioVaultRaw) {
-          alert("Biometrics not enrolled yet.");
-          return;
-        }
-
-        const credIdBytes = hexToBytes(credIdHex);
-        const challenge = window.crypto.getRandomValues(new Uint8Array(32));
-
-        const assertion = await navigator.credentials.get({
-          publicKey: {
-            challenge: challenge,
-            allowCredentials: [{
-              id: new Uint8Array(credIdBytes),
-              type: 'public-key'
-            }],
-            userVerification: 'required',
-            timeout: 60000
-          }
-        });
-
-        if (assertion) {
-          // Hardware biometric assertion verified! Decrypt vault
-          const bioVault = JSON.parse(bioVaultRaw);
-          const entropyHex = await decryptEntropy(bioVault, 'BIO_SECURE_ENCLAVE_' + credIdHex);
-          sessionEntropyHex = entropyHex;
-
-          const entropy = hexToBytes(entropyHex);
-          const wasm = await loadWasmVerifier();
-          const ptr = wasm.exports.alloc_memory(32);
-          new Uint8Array(wasm.exports.memory.buffer, ptr, 32).set(entropy);
-          const resPtr = wasm.exports.wasm_wallet_restore_account(ptr);
-          wasm.exports.free_memory(ptr, 32);
-          const accountJson = readWasmString(wasm, resPtr);
-          sessionKeypair = JSON.parse(accountJson);
-
-          initWalletUI();
-          handleSyncWalletFilters();
-        }
-      } catch (err) {
-        console.warn("Biometric unlock error:", err);
-        alert("Biometric unlock failed: " + err.message);
-      }
+      alert('Biometric unlock is disabled. Use a reviewed wallet implementation instead.');
     }
 
     async function handleCreateWallet() {
+      if (walletOperationsDisabled()) return;
       const p1 = document.getElementById('wallet-create-pwd').value;
       const p2 = document.getElementById('wallet-create-pwd-confirm').value;
       if (!p1 || p1.length < 8) {
@@ -2497,6 +2322,7 @@
     }
 
     async function handleImportWallet() {
+      if (walletOperationsDisabled()) return;
       const input = document.getElementById('wallet-import-entropy').value.trim();
       const pwd = document.getElementById('wallet-import-pwd').value;
       if (!input || !pwd || pwd.length < 8) {
@@ -2538,6 +2364,7 @@
     }
 
     async function handleUnlockWallet() {
+      if (walletOperationsDisabled()) return;
       const pwd = document.getElementById('wallet-unlock-pwd').value;
       const rawVault = localStorage.getItem(VAULT_STORAGE_KEY);
       if (!rawVault) return;
@@ -2610,6 +2437,7 @@
     }
 
     async function handleSyncWalletFilters() {
+      if (walletOperationsDisabled()) return;
       if (!sessionKeypair) return;
       const syncBtn = document.getElementById('btn-sync-wallet');
       if (syncBtn) syncBtn.innerHTML = 'Syncing...';
@@ -2642,6 +2470,7 @@
     }
 
     async function handleSendTransfer() {
+      if (walletOperationsDisabled()) return;
       if (!sessionKeypair) return;
       const recipient = document.getElementById('wallet-send-recipient').value.trim();
       const amountVal = parseFloat(document.getElementById('wallet-send-amount').value);
