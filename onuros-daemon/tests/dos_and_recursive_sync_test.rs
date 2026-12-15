@@ -85,7 +85,6 @@ async fn test_multi_node_dos_pressure_recursive_sync_and_receipt_verification() 
     // 3. RECURSIVE CHECKPOINT PROOF (Heights 1 -> 5)
     // =========================================================================
     let _tip1_root = store1.get_state_root().unwrap();
-    let intermediate = vec![([1u8; 32], [2u8; 32]), ([2u8; 32], [5u8; 32])];
     let checkpoint_result = prove_checkpoint_recursive(
         1,
         5,
