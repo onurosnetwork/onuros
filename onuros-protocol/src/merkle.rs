@@ -151,6 +151,15 @@ mod tests {
     }
 
     #[test]
+    fn rejects_leaf_indices_outside_the_32_level_tree() {
+        let proof = MerkleProof {
+            leaf_index: 1u64 << MERKLE_DEPTH,
+            siblings: [[0u8; 32]; MERKLE_DEPTH],
+        };
+        assert!(!proof.verify(&[0x11; 32], &[0x22; 32]));
+    }
+
+    #[test]
     fn test_tree_append_and_proof_verification() {
         let mut tree = IncrementalMerkleTree::new();
 
