@@ -12,7 +12,7 @@ use onuros_protocol::WormholePublicInputs;
 use onuros_storage::{decode_block, encode_block, WormholeStore};
 
 #[tokio::test]
-async fn test_two_node_live_tcp_handshake_sync_and_gossip() {
+async fn test_p2p_transport_with_explicit_test_only_block_acceptor() {
     let dir1 = tempdir().expect("tempdir 1");
     let store1 = WormholeStore::open(&dir1.path().join("n1.redb")).expect("store1");
     let _mempool1 = Arc::new(Mempool::new());
@@ -63,6 +63,8 @@ async fn test_two_node_live_tcp_handshake_sync_and_gossip() {
     let s1_tip = store1.clone();
     let tip1 = Arc::new(move || s1_tip.get_chain_tip().ok().flatten().unwrap_or((0, [0u8; 32])));
 
+    // Transport-layer test only: this callback bypasses consensus intentionally for the test fixture.
+        // Production daemon callbacks reject inbound blocks until a real verifier exists.
     let s1_rx = store1.clone();
     let on_block1 = Arc::new(move |bytes: Vec<u8>| -> bool {
         if let Ok(b) = decode_block(&bytes) {
