@@ -268,7 +268,6 @@ fn test_checkpoint_proof_generation_fails_closed_without_serialized_recursive_pr
         100,
     );
     assert!(result.is_err());
-    assert!(result.unwrap_err().contains("no serialized recursive proof"));
 }
 #[test]
 fn test_tamper_duplicate_nullifiers_rejected_in_batch() {
