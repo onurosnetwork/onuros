@@ -3,7 +3,6 @@
 #[cfg(feature = "std")]
 extern crate std;
 
-#[cfg(not(feature = "std"))]
 extern crate alloc;
 
 pub mod checkpoint;
