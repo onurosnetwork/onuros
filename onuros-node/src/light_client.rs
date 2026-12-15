@@ -5,7 +5,7 @@ use crate::daa::verify_timestamp_guards;
 use crate::mining::check_pow;
 use onuros_protocol::{CheckpointProof, MerkleProof};
 
-/// A light client that syncs via recursive STARK checkpoints and lightweight block headers.
+/// Light-client header tracking. Checkpoint fast-sync is disabled until a real recursive STARK verifier exists.
 #[derive(Clone, Debug, Default)]
 pub struct LightClient {
     pub verified_checkpoint: Option<CheckpointProof>,
@@ -18,8 +18,8 @@ impl LightClient {
         Self::default()
     }
 
-    /// Fast-syncs the light client from genesis up to a checkpoint height by verifying
-    /// a single recursive KoalaBear STARK proof.
+    /// Installs a checkpoint only after protocol-level recursive STARK verification.
+    /// Currently this always fails closed because that verifier is not implemented.
     pub fn install_checkpoint(&mut self, checkpoint: CheckpointProof) -> Result<(), &'static str> {
         checkpoint.verify_checkpoint()?;
         self.verified_checkpoint = Some(checkpoint);
