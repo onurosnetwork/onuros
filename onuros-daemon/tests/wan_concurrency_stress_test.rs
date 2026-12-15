@@ -208,7 +208,7 @@ async fn test_wan_high_concurrency_stress_and_soundness() {
     }
     assert!(delivered, "WAN packet transmission must succeed within retries");
 
-    store.commit_block(&block1).expect("commit block 1");
+    store.commit_block_for_tests(&block1).expect("commit block 1");
     assert!(store.is_nullifier_spent(&nf_test).unwrap());
 
     // Execute atomic rollback to 0
@@ -242,7 +242,7 @@ async fn test_wan_high_concurrency_stress_and_soundness() {
                 aggregate_proof: vec![0],
             };
             prev = b.header.hash();
-            crash_store.commit_block(&b).expect("commit block");
+            crash_store.commit_block_for_tests(&b).expect("commit block");
         }
         // Force-drop without calling sync or graceful shutdown (simulating SIGKILL)
         drop(crash_store);
