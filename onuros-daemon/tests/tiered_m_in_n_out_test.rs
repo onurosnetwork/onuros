@@ -43,7 +43,7 @@ fn test_tiered_transfer_construction_host_side_only() {
 
     for (i, note) in [&n1, &n2, &n3].iter().enumerate() {
         let cm = note.commitment();
-        tree.append(cm);
+        tree.append(cm).expect("append funding note");
         funding_pis.push(WormholePublicInputs {
             anchor: [0; 32],
             nullifier: [(i as u8 + 1); 32],
