@@ -1466,6 +1466,17 @@
     const WS_BASE = API_BASE.replace(/^http/, 'ws') + '/v1/ws';
     let blockHistory = [];
 
+    // Escape all untrusted node/API and cached values before HTML insertion.
+    function escapeHtml(value) {
+      return String(value ?? '').replace(/[&<>"']/g, ch => ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;'
+      })[ch]);
+    }
+
     // Restore cached block history from localStorage immediately on page load
     try {
       const cached = localStorage.getItem('onuros_explorer_blocks');
@@ -1574,7 +1585,7 @@
               VERIFIED COMPLIANT (ZERO TAINT)
             </div>
             <div style="line-height: 1.6; font-size: 0.82rem; color: #f1f5f9;">
-              &bull; Mathematical Status: <strong>${data.status}</strong><br>
+              &bull; Mathematical Status: <strong>${escapeHtml(data.status)}</strong><br>
               &bull; Association Set Anchor: <strong style="color:var(--accent-cyan)">PROVEN (Approved Clean Set)</strong><br>
               &bull; On-Chain State Anchor: <strong>CONFIRMED CANONICAL</strong><br>
               &bull; Auditor Scope Binding: <strong>VERIFIED (Non-Replayable)</strong><br>
@@ -1588,9 +1599,9 @@
           resEl.style.color = '#fca5a5';
           resEl.innerHTML = `
             <div style="font-weight: 700; margin-bottom: 0.3rem;">✗ Verification Failed</div>
-            <div>Reason: ${data.status}</div>
+            <div>Reason: ${escapeHtml(data.status)}</div>
             <div style="font-size: 0.75rem; margin-top: 0.4rem; color: var(--text-muted);">
-              Association Set Valid: ${data.association_set_valid} | Scope Binding: ${data.scope_binding_valid} | Anchor Valid: ${data.chain_anchor_valid}
+              Association Set Valid: ${escapeHtml(data.association_set_valid)} | Scope Binding: ${escapeHtml(data.scope_binding_valid)} | Anchor Valid: ${escapeHtml(data.chain_anchor_valid)}
             </div>
           `;
         }
@@ -1663,7 +1674,7 @@
           tbody.innerHTML = rows.join('');
         }
       } catch (err) {
-        tbody.innerHTML = `<tr><td colspan="6" style="padding: 1rem; color: #fca5a5; text-align: center;">Failed to load genesis allocations: ${err.message}</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="6" style="padding: 1rem; color: #fca5a5; text-align: center;">Failed to load genesis allocations: ${escapeHtml(err.message)}</td></tr>`;
       }
     }
 
@@ -1815,7 +1826,7 @@
         const txs = b.transactions_count || 0;
         return `
           <tr onclick="inspectBlock(${idx})" style="cursor: pointer;">
-            <td><span class="height-link">#${b.height}</span></td>
+            <td><span class="height-link">#${escapeHtml(b.height)}</span></td>
             <td><span class="hash-badge">${shortHash}...</span></td>
             <td>${txs} txs</td>
             <td>
@@ -1891,46 +1902,46 @@
         `;
       }
 
-      document.getElementById('modal-block-title').textContent = `Block #${b.height} Cryptographic Inspector`;
+      document.getElementById('modal-block-title').textContent = `Block #${escapeHtml(b.height)} Cryptographic Inspector`;
       document.getElementById('modal-details').innerHTML = `
         <div class="detail-row">
           <span class="detail-label">Block Height</span>
-          <span class="detail-value">#${b.height}</span>
+          <span class="detail-value">#${escapeHtml(b.height)}</span>
         </div>
         <div class="detail-row">
           <span class="detail-label">PoW Winning Nonce</span>
-          <span class="detail-value" style="color: var(--accent-cyan); font-weight: 800;">${b.nonce || '0'}</span>
+          <span class="detail-value" style="color: var(--accent-cyan); font-weight: 800;">${escapeHtml(b.nonce || '0')}</span>
         </div>
         <div class="detail-row">
           <span class="detail-label">Target Difficulty Bits</span>
-          <span class="detail-value" style="font-family: var(--mono);">0x${(b.target_bits || 520617983).toString(16)}</span>
+          <span class="detail-value" style="font-family: var(--mono);">0x${escapeHtml((b.target_bits || 520617983).toString(16))}</span>
         </div>
         <div class="detail-row">
           <span class="detail-label">Coinbase Reward (+50 ONRS)</span>
-          <span class="detail-value" style="color: #86efac;">${b.coinbase_commitment ? b.coinbase_commitment.substring(0, 24) + '... (Hash-Bound)' : '50 ONRS Shielded Mined'}</span>
+          <span class="detail-value" style="color: #86efac;">${escapeHtml(b.coinbase_commitment ? b.coinbase_commitment.substring(0, 24) + '... (Hash-Bound)' : '50 ONRS Shielded Mined')}</span>
         </div>
         <div class="detail-row">
           <span class="detail-label">Previous Block Hash</span>
-          <span class="detail-value" style="font-family: var(--mono);">${b.previous_hash}</span>
+          <span class="detail-value" style="font-family: var(--mono);">${escapeHtml(b.previous_hash)}</span>
         </div>
         <div class="detail-row">
           <span class="detail-label">State Merkle Root</span>
-          <span class="detail-value" style="font-family: var(--mono);">${b.state_root}</span>
+          <span class="detail-value" style="font-family: var(--mono);">${escapeHtml(b.state_root)}</span>
         </div>
         <div class="detail-row">
           <span class="detail-label">Aggregate STARK Proof</span>
           <span class="detail-value">
             <span class="stark-pill" style="font-size: 0.72rem;">STARK Validated (128-bit)</span>
-            <span style="font-family: var(--mono); font-size: 0.72rem; color: var(--text-muted); margin-left: 0.4rem;">${b.aggregate_proof_hash ? b.aggregate_proof_hash.substring(0, 16) + '...' : ''}</span>
+            <span style="font-family: var(--mono); font-size: 0.72rem; color: var(--text-muted); margin-left: 0.4rem;">${escapeHtml(b.aggregate_proof_hash ? b.aggregate_proof_hash.substring(0, 16) + '...' : '')}</span>
           </span>
         </div>
         <div class="detail-row">
           <span class="detail-label">Total Wire Size</span>
-          <span class="detail-value">${((b.total_size_bytes || 150128) / 1024).toFixed(2)} KB</span>
+          <span class="detail-value">${escapeHtml(((b.total_size_bytes || 150128) / 1024).toFixed(2))} KB</span>
         </div>
         <div class="detail-row">
           <span class="detail-label">Transactions Count</span>
-          <span class="detail-value">${b.transactions_count} Transaction(s)</span>
+          <span class="detail-value">${escapeHtml(b.transactions_count)} Transaction(s)</span>
         </div>
         ${txTable}
       `;
@@ -1958,7 +1969,7 @@
       resEl.style.display = 'block';
       resEl.style.background = 'rgba(0, 242, 254, 0.1)';
       resEl.style.color = 'var(--accent-cyan)';
-      resEl.textContent = `Dispensing ${amount} ONRS to ${addr.substring(0, 16)}... (Submitting to node)`;
+      resEl.textContent = `Dispensing ${escapeHtml(amount)} ONRS to ${addr.substring(0, 16)}... (Submitting to node)`;
 
       try {
         const res = await fetch(`${API_BASE}/v1/faucet/claim`, {
@@ -1970,7 +1981,7 @@
           const data = await res.json();
           resEl.style.background = 'rgba(16, 185, 129, 0.2)';
           resEl.style.color = '#86efac';
-          resEl.innerHTML = `✓ Successfully claimed ${amount} ONRS!<br><span style="font-size:0.75rem; color:#fff;">Note Commitment: ${data.commitment_hex.substring(0, 32)}... (Mining in next block)</span>`;
+          resEl.innerHTML = `✓ Successfully claimed ${escapeHtml(amount)} ONRS!<br><span style="font-size:0.75rem; color:#fff;">Note Commitment: ${escapeHtml(data.commitment_hex.substring(0, 32))}... (Mining in next block)</span>`;
         } else {
           throw new Error('Node error ' + res.status);
         }
@@ -2059,8 +2070,8 @@
             </div>
             <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 0.65rem; margin-top: 0.65rem; font-size: 0.8rem;">
               <div>• Engine: <strong>Plonky3 KoalaBear (WASM-Native)</strong></div>
-              <div>• Verified Block Range: <strong>#1 &rarr; #${tipData.height}</strong></div>
-              <div>• Execution Latency: <strong>${elapsed} ms (Client-Side)</strong></div>
+              <div>• Verified Block Range: <strong>#1 &rarr; #${escapeHtml(tipData.height)}</strong></div>
+              <div>• Execution Latency: <strong>${escapeHtml(elapsed)} ms (Client-Side)</strong></div>
               <div>• Post-Quantum Soundness: <strong>${soundness}-Bit FRI Security</strong></div>
               <div>• State Transition Continuity: <strong>Confirmed (Zero Rollback)</strong></div>
               <div>• Client Footprint: <strong>153 KB (0 Blocks Downloaded)</strong></div>
@@ -2705,7 +2716,7 @@
           const txRes = await submitRes.json();
           statusEl.style.background = 'rgba(16, 185, 129, 0.15)';
           statusEl.style.color = '#86efac';
-          statusEl.innerHTML = `<strong>✓ Shielded Transfer Broadcasted!</strong><br>Tx Hash: ${txRes.tx_hash}<br>Network Fee Paid: 0.001 ONRS (Anti-Spam Security)`;
+          statusEl.innerHTML = `<strong>✓ Shielded Transfer Broadcasted!</strong><br>Tx Hash: ${escapeHtml(txRes.tx_hash)}<br>Network Fee Paid: 0.001 ONRS (Anti-Spam Security)`;
           handleSyncWalletFilters();
         } else {
           const errText = await submitRes.text();
