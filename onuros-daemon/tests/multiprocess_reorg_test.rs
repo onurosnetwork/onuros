@@ -109,7 +109,7 @@ async fn test_four_node_live_tcp_testbed_and_deep_nested_reorg() {
         aggregate_proof: vec![0x1A; 50],
     };
     prev_a = block_1a.header.hash();
-    node1.store.commit_block(&block_1a).expect("commit 1A");
+    node1.store.commit_block_for_tests(&block_1a).expect("commit 1A");
     branch_a_blocks.push(block_1a);
 
     for h in 2..=3 {
@@ -128,7 +128,7 @@ async fn test_four_node_live_tcp_testbed_and_deep_nested_reorg() {
             aggregate_proof: vec![0x2A; 50],
         };
         prev_a = b.header.hash();
-        node1.store.commit_block(&b).expect("commit A");
+        node1.store.commit_block_for_tests(&b).expect("commit A");
         branch_a_blocks.push(b);
     }
     assert_eq!(node1.store.get_chain_tip().unwrap().unwrap().0, 3);
@@ -153,7 +153,7 @@ async fn test_four_node_live_tcp_testbed_and_deep_nested_reorg() {
             aggregate_proof: vec![0x2B; 50],
         };
         prev_b = b.header.hash();
-        node2.store.commit_block(&b).expect("commit B");
+        node2.store.commit_block_for_tests(&b).expect("commit B");
         branch_b_blocks.push(b);
     }
     assert_eq!(node2.store.get_chain_tip().unwrap().unwrap().0, 5);
@@ -183,7 +183,7 @@ async fn test_four_node_live_tcp_testbed_and_deep_nested_reorg() {
 
     // Apply Branch B blocks to Node 1
     for b in &branch_b_blocks {
-        node1.store.commit_block(b).expect("commit branch B on node 1");
+        node1.store.commit_block_for_tests(b).expect("commit branch B on node 1");
     }
 
     // Node 1 converges to Height 5 with exact matching tip hash
