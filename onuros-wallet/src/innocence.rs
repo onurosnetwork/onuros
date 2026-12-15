@@ -6,7 +6,10 @@
 use crate::account::WalletAccount;
 use crate::sync::TrackedNote;
 use serde_json;
-use onuros_protocol::{AuditorScope, InnocenceArtifact, InnocenceStatement, MerkleProof};
+use onuros_protocol::{AuditorScope, InnocenceArtifact, MerkleProof};
+
+/// Format identifier only; it is not evidence of a valid innocence proof.
+pub const INNOCENCE_PROOF_MAGIC: &[u8] = b"ONRS_INNOCENCE_PROOF_V1";
 
 /// Proof generation is disabled until the complete note-ownership, chain-membership,
 /// association-set membership, scope-binding, and recursive verification relation exists.
@@ -44,6 +47,7 @@ pub fn import_artifact_from_json(json_str: &str) -> Result<InnocenceArtifact, St
 #[cfg(test)]
 mod tests {
     use super::*;
+    use onuros_protocol::InnocenceStatement;
 
     #[test]
     fn metadata_and_placeholder_bytes_are_never_accepted_as_proof() {
