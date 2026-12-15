@@ -290,7 +290,8 @@ pub fn generate_recursive_trace(
     RowMajorMatrix::new(values, RECURSIVE_AIR_WIDTH)
 }
 
-/// Proves in-circuit recursive aggregation of two child proofs over KoalaBear.
+/// Disabled placeholder: the current recursive AIR checks state continuity only and
+/// does not verify either child STARK proof.
 pub fn prove_recursive_aggregation(
     child1_in: &[u8; 32],
     child1_out: &[u8; 32],
@@ -302,7 +303,7 @@ pub fn prove_recursive_aggregation(
     Err("Recursive proof aggregation is not implemented: the current AIR checks state continuity only and does not verify child STARK proofs".to_string())
 }
 
-/// Builds a verifiable CheckpointProof folding multiple child batches/blocks into a single recursive proof.
+/// Disabled placeholder: no serialized recursive STARK proof is currently produced.
 pub fn prove_checkpoint_recursive(
     start_height: u64,
     end_height: u64,
@@ -315,14 +316,18 @@ pub fn prove_checkpoint_recursive(
     Err("Checkpoint proof generation is not implemented: no serialized recursive proof is produced".to_string())
 }
 
-/// Verifies a recursive CheckpointProof against its embedded claims and public statements.
+/// Disabled placeholder: the current checkpoint encoding is not a verifiable STARK proof.
 pub fn verify_checkpoint_recursive(
     checkpoint: &onuros_protocol::CheckpointProof,
 ) -> Result<(), String> {
     Err("Checkpoint proof verification is not implemented: the current checkpoint encoding is not a STARK proof".to_string())
 }
 
-/// Proves and verifies a genuine Plonky3 STARK for a batch of Wormhole transactions.
+/// Experimental balance/range AIR demonstration only.
+///
+/// This is NOT a canonical transaction proof: the current AIR does not bind every
+/// transaction public input or prove MAYO authorization, Merkle membership, nullifier
+/// derivation, or state transition semantics. Do not use its output for consensus.
 pub fn prove_and_verify_batch(
     transactions: &[WormholeTransaction],
     log_blowup: usize,
