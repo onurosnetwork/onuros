@@ -426,7 +426,7 @@ mod tests {
 
         // Input note: 100,000 ONRS
         let in_note = Note::new(sender.public_key.address(), 100_000, [0x01; 32]);
-        let leaf = tree.append(in_note.commitment());
+        let leaf = tree.append(in_note.commitment()).expect("append input note");
         let anchor = tree.root();
         let proof = tree.prove(leaf).expect("proof");
 
