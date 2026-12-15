@@ -4,7 +4,8 @@
   "description": "Onuros Wormhole Post-Quantum Shielded Desktop Wallet (MAYO-3 + KoalaBear STARKs)",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "test": "node --test"
   },
   "dependencies": {
     "crypto-js": "^4.2.0"
