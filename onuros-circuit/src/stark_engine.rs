@@ -80,7 +80,7 @@ fn decompose_29bit(val: u64) -> (u32, u32, [Val; 29]) {
     (lo, hi, bits)
 }
 
-/// Generates a genuine Plonky3 STARK execution trace for Wormhole State Transitions with 29-bit range checks.
+/// Generates a trace for the experimental balance/range subrelation only.
 pub fn generate_transition_trace(transactions: &[WormholeTransaction], min_rows: usize) -> RowMajorMatrix<Val> {
     let rows = min_rows.max(transactions.len().next_power_of_two().max(8));
     let mut values = Vec::with_capacity(rows * WORMHOLE_AIR_WIDTH);
