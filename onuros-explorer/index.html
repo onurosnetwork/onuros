@@ -464,6 +464,7 @@
   </style>
 </head>
 <body>
+  <div role="alert" style="position:sticky;top:0;z-index:10000;padding:12px 18px;background:#7f1d1d;color:#fff;text-align:center;font:700 14px/1.4 sans-serif;">SECURITY NOTICE: The bundled WASM verifier and browser miner are disabled because the previous binary did not perform genuine proof verification. Explorer data is informational only; do not treat it as independently verified finality or mining rewards.</div>
 
   <header>
     <a href="/" class="brand">
@@ -2007,20 +2008,7 @@
     }
 
     async function loadWasmVerifier() {
-      if (wasmInstance) return wasmInstance;
-      const importObject = createWasmImportObject();
-      try {
-        const wasmModule = await WebAssembly.instantiateStreaming(fetch('/wormhole_wasm.wasm?v=3'), importObject);
-        wasmInstance = wasmModule.instance;
-        return wasmInstance;
-      } catch (err) {
-        console.warn('WASM instantiateStreaming fallback:', err);
-        const res = await fetch('/wormhole_wasm.wasm?v=3');
-        const bytes = await res.arrayBuffer();
-        const wasmModule = await WebAssembly.instantiate(bytes, importObject);
-        wasmInstance = wasmModule.instance;
-        return wasmInstance;
-      }
+      throw new Error('WASM verification disabled: a reviewed, reproducibly built verifier binary is not available');
     }
 
     async function verifyLightCheckpoint() {
@@ -2039,7 +2027,8 @@
         const tipRes = await fetch(`${API_BASE}/v1/chain/tip`);
         const tipData = await tipRes.json();
 
-        const rootHex = tipData.state_root || "3603e65ad82d032e7327d13e278ada57cf03986b3698eabd356a575f04054682";
+        if (!tipRes.ok || !tipData.state_root || !Number.isSafeInteger(Number(tipData.height)) || !Number.isSafeInteger(Number(tipData.note_count))) throw new Error("Node returned incomplete checkpoint context");
+        const rootHex = tipData.state_root;
         const rootBytes = hexToBytes(rootHex);
 
         // Allocate 32 bytes for state root in WASM linear heap
@@ -2048,8 +2037,8 @@
         mem.set(rootBytes);
 
         const startHeight = BigInt(1);
-        const endHeight = BigInt(tipData.height || 28000);
-        const totalTxs = BigInt(tipData.note_count || 1699);
+        const endHeight = BigInt(tipData.height);
+        const totalTxs = BigInt(tipData.note_count);
 
         // Execute cryptographically verified Checkpoint proof in WASM
         const isValid = wasm.exports.verify_current_tip_checkpoint(startHeight, endHeight, ptr, totalTxs);
