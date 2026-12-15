@@ -81,7 +81,29 @@ fn decompose_29bit(val: u64) -> (u32, u32, [Val; 29]) {
 }
 
 /// Generates a genuine Plonky3 STARK execution trace for Wormhole State Transitions with 29-bit range checks.
-pub fn generate_transition_trace(transactions: &[WormholeTransaction], min_rows: usize) -> RowMajorMatrix<Val> {
+pub fn generate_transition_trace(
+    transactions: &[WormholeTransaction],
+    min_rows: usize,
+) -> Result<RowMajorMatrix<Val>, String> {
+    if transactions.is_empty() {
+        return Err("Cannot prove an empty transaction batch".to_string());
+    }
+
+    // Do not mask values into the 29-bit range. Masking would let a value
+    // outside the circuit's representable domain alias a smaller valid value.
+    for (index, tx) in transactions.iter().enumerate() {
+        if tx.input_note.value > MAX_SAFE_NOTE_VALUE
+            || tx.output_note.value > MAX_SAFE_NOTE_VALUE
+            || tx.public_inputs.fee > MAX_SAFE_NOTE_VALUE
+        {
+            return Err(format!(
+                "Transaction {index} exceeds the circuit's 29-bit value domain"
+            ));
+        }
+        tx.verify_integrity()
+            .map_err(|err| format!("Transaction {index} failed host integrity validation: {err}"))?;
+    }
+
     let rows = min_rows.max(transactions.len().next_power_of_two().max(8));
     let mut values = Vec::with_capacity(rows * WORMHOLE_AIR_WIDTH);
 
@@ -122,7 +144,7 @@ pub fn generate_transition_trace(transactions: &[WormholeTransaction], min_rows:
         values.extend_from_slice(&[Val::new(0); WORMHOLE_AIR_WIDTH]);
     }
 
-    RowMajorMatrix::new(values, WORMHOLE_AIR_WIDTH)
+    Ok(RowMajorMatrix::new(values, WORMHOLE_AIR_WIDTH))
 }
 
 /// Generates an execution trace for Multi-Slot (M-in / N-out) Tiered Transactions.
@@ -366,7 +388,7 @@ pub fn prove_and_verify_batch(
 ) -> Result<(Proof<WormholeStarkConfig>, usize, std::time::Duration, std::time::Duration), String> {
     let config = create_stark_config(log_blowup, num_queries);
     let air = WormholeTransitionAir;
-    let trace = generate_transition_trace(transactions, 8);
+    let trace = generate_transition_trace(transactions, 8)?;
 
     let start_prove = Instant::now();
     let proof = prove(&config, &air, trace, &[])
