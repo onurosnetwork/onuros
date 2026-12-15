@@ -8,7 +8,6 @@ description = "Consensus node, mempool, block templates, and aggregation engine 
 
 [dependencies]
 onuros-protocol = { path = "../onuros-protocol" }
-onuros-circuit = { path = "../onuros-circuit" }
 mayo-core = { git = "https://github.com/onurosnetwork/onuros-mayo.git", rev = "3086b0dce1dc293d931bae8d3575835e38591288" }
 p3-koala-bear = "=0.8.0"
 p3-field = "=0.8.0"
