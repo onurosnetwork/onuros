@@ -19,6 +19,7 @@ rand = "0.10"
 
 [features]
 default = ["std"]
+test-utils = []
 std = [
     "onuros-protocol/std",
     "onuros-node/std",
