@@ -143,6 +143,20 @@ mod tests {
     }
 
     #[test]
+    fn rejects_leaf_indices_with_uncommitted_high_bits() {
+        let mut tree = IncrementalMerkleTree::new();
+        let leaf = [0xA5; 32];
+        let index = tree.append(leaf);
+        let root = tree.root();
+        let mut proof = tree.prove(index).expect("proof");
+        assert!(proof.verify(&leaf, &root));
+
+        proof.leaf_index += 1u64 << MERKLE_DEPTH;
+        assert!(!proof.verify(&leaf, &root));
+        assert!(tree.prove(1u64 << MERKLE_DEPTH).is_err());
+    }
+
+    #[test]
     fn test_tree_append_and_proof_verification() {
         let mut tree = IncrementalMerkleTree::new();
 
