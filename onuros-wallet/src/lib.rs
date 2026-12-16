@@ -16,7 +16,7 @@ pub use innocence::{
 pub use multi_transfer::{build_tiered_transfer, select_coins};
 pub use receipt::PaymentReceipt;
 pub use sync::{TrackedNote, WalletState};
-pub use transfer::{create_gasless_transfer, create_transfer};
+pub use transfer::create_transfer;
 pub use vault::{EncryptedVault, MasterSeed, VaultError};
 
 #[cfg(test)]
@@ -124,59 +124,5 @@ mod tests {
         assert_eq!(updated_balance, 0, "Initial note must now be marked spent!");
     }
 
-    #[test]
-    fn test_gasless_hash_for_gas_wallet_flow() {
-        let mut rng = rand::rng();
-        let store = WormholeStore::open_ephemeral().expect("ephemeral store");
-
-        let master_seed = MasterSeed::generate(&mut rng);
-        let account = WalletAccount::from_seed(master_seed).expect("account");
-        let my_address = account.address();
-
-        let initial_note = Note::new(my_address, 500_000, [0x12; 32]);
-        let genesis_block = Block {
-            header: BlockHeader {
-                previous_hash: [0u8; 32],
-                height: 1,
-                timestamp: 1700000000,
-                state_root: [0u8; 32],
-                transactions_count: 1,
-                aggregate_proof_hash: [0x01; 32],
-                coinbase_commitment: [0u8; 32],
-                target_bits: 0x1f07ffff,
-                nonce: 0,
-            },
-            public_inputs: vec![WormholePublicInputs {
-                anchor: [0u8; 32],
-                nullifier: [0x99; 32],
-                output_commitment: initial_note.commitment(),
-                fee: 0,
-                flags: 0,
-            }],
-            aggregate_proof: vec![0xFF; 100],
-        };
-        store.commit_block(&genesis_block).expect("commit genesis");
-
-        let mut wallet_state = WalletState::new();
-        wallet_state.add_note(TrackedNote::new(500_000, [0x12; 32], [0x34; 32], 0));
-
-        let bob_kp = MayoKeyPair::generate(&mut rng).expect("bob keypair");
-        let bob_address = bob_kp.public_key.address();
-
-        // Create transfer paying mandatory network anti-spam fee
-        let tx = create_gasless_transfer(
-            &account,
-            &wallet_state,
-            &store,
-            bob_address,
-            400_000,
-            &mut rng,
-        )
-        .expect("create transfer");
-
-        assert_eq!(tx.public_inputs.fee, onuros_protocol::MINIMUM_TX_FEE);
-        assert_eq!(tx.output_note.value, 400_000); // 100,000 fee deducted
-        assert!(tx.verify_integrity().is_ok());
-    }
 }
 
