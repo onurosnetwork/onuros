@@ -9,6 +9,16 @@ use onuros_node::p2p::peer::{PENALTY_INVALID_STARK_PROOF, REWARD_VALID_BLOCK};
 use onuros_node::p2p::service::NetworkService;
 use onuros_protocol::Note;
 
+fn mine_header(mut header: BlockHeader) -> BlockHeader {
+    for _ in 0..1_000_000 {
+        if check_pow(&header) {
+            return header;
+        }
+        header.nonce = header.nonce.wrapping_add(1);
+    }
+    panic!("test header did not meet its proof-of-work target");
+}
+
 #[tokio::test]
 async fn test_p2p_gossip_and_peer_management() {
     let node1_net = NetworkService::new(10);
@@ -164,7 +174,7 @@ fn test_fork_choice_longest_chain_reorg() {
     let mut branch_b = Vec::new();
 
     // Common ancestor (Block 0)
-    let genesis = BlockHeader {
+    let genesis = mine_header(BlockHeader {
         previous_hash: [0; 32],
         height: 0,
         timestamp: 1000,
@@ -174,13 +184,13 @@ fn test_fork_choice_longest_chain_reorg() {
             coinbase_commitment: [0u8; 32],
         target_bits: INITIAL_TARGET_BITS,
         nonce: 0,
-    };
+    });
     branch_a.push(genesis.clone());
     branch_b.push(genesis);
 
     // Branch A produces 2 blocks
     for i in 1..=2 {
-        branch_a.push(BlockHeader {
+        branch_a.push(mine_header(BlockHeader {
             previous_hash: branch_a.last().unwrap().hash(),
             height: i,
             timestamp: 1000 + i * 10,
@@ -195,7 +205,7 @@ fn test_fork_choice_longest_chain_reorg() {
 
     // Branch B produces 4 blocks (competing miner network)
     for i in 1..=4 {
-        branch_b.push(BlockHeader {
+        branch_b.push(mine_header(BlockHeader {
             previous_hash: branch_b.last().unwrap().hash(),
             height: i,
             timestamp: 1000 + i * 10,
