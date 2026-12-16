@@ -200,7 +200,7 @@ fn test_fork_choice_longest_chain_reorg() {
             coinbase_commitment: [0u8; 32],
             target_bits: INITIAL_TARGET_BITS,
             nonce: i,
-        });
+        }));
     }
 
     // Branch B produces 4 blocks (competing miner network)
@@ -215,7 +215,7 @@ fn test_fork_choice_longest_chain_reorg() {
             coinbase_commitment: [0u8; 32],
             target_bits: INITIAL_TARGET_BITS,
             nonce: i + 100,
-        });
+        }));
     }
 
     // Branch B is heavier (4 blocks vs 2 blocks)
