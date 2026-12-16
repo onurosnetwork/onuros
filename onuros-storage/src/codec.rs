@@ -210,6 +210,7 @@ mod tests {
         };
 
         let encoded = encode_block(&original_block);
+        assert_eq!(original_block.size_bytes(), encoded.len(), "size_bytes must match canonical encoded length");
         let decoded = decode_block(&encoded).expect("decode failed");
 
         assert_eq!(original_block.header, decoded.header);
