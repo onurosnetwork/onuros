@@ -87,3 +87,16 @@ impl Default for InnocenceArtifact {
         }
     }
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_artifact_never_claims_proven_innocence() {
+        let artifact = InnocenceArtifact::default();
+        assert!(artifact.plonky3_stark_proof_hex.is_empty());
+        assert_eq!(artifact.status, "UNVERIFIED_NO_PROOF_GENERATED");
+    }
+}
