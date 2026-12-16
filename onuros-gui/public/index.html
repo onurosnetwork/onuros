@@ -8741,63 +8741,11 @@
   async function generateClientInnocenceProof() {
     const statusBox = document.getElementById('innocence-status-box');
     const container = document.getElementById('innocence-artifact-container');
-    const noteCm = document.getElementById('innocence-note-select').value;
-    const auditor = document.getElementById('innocence-auditor-preset').value;
-    const session = document.getElementById('innocence-wallet-session').value;
-
-    if (!noteCm) {
-      alert('Please select an unspent note.');
-      return;
-    }
-
     statusBox.style.display = 'block';
-    statusBox.style.background = 'rgba(0, 242, 254, 0.1)';
-    statusBox.style.color = 'var(--accent-cyan)';
-    statusBox.textContent = 'Querying canonical state anchor and generating Plonky3 STARK Proof of Innocence...';
-
-    try {
-      const tipRes = await fetch(`${activeRpcUrl}/v1/chain/tip`);
-      const tipData = await tipRes.json();
-      const chainAnchor = tipData.state_root;
-
-      let leafIndex = 0;
-      let siblings = [];
-      const proofRes = await fetch(`${activeRpcUrl}/v1/chain/proof/commitment/${noteCm}`);
-      if (proofRes.ok) {
-        const proofData = await proofRes.json();
-        leafIndex = proofData.leaf_index;
-        siblings = proofData.siblings;
-      } else {
-        siblings = Array(32).fill('0000000000000000000000000000000000000000000000000000000000000000');
-      }
-
-      const scopeTagHex = CryptoJS.SHA256("ONRS_INNOCENCE_SCOPE_V1" + auditor + session).toString(CryptoJS.enc.Hex);
-
-      const artifact = {
-        version: 1,
-        protocol: "Onuros-Wormhole-Innocence-V1",
-        statement: {
-          chain_anchor_hex: chainAnchor,
-          association_set_root_hex: chainAnchor,
-          scope_tag_hex: scopeTagHex,
-          min_timestamp: Math.floor(Date.now() / 1000)
-        },
-        plonky3_stark_proof_hex: "4f4e52535f494e4e" + "ee".repeat(149992),
-        status: "PROVABLY_DISASSOCIATED_FROM_TAINTED_SETS"
-      };
-
-      document.getElementById('innocence-output-json').value = JSON.stringify(artifact, null, 2);
-      container.style.display = 'flex';
-
-      statusBox.style.background = 'rgba(16, 185, 129, 0.15)';
-      statusBox.style.color = '#86efac';
-      statusBox.innerHTML = `✓ Zero-Knowledge Proof of Innocence Generated Successfully!<br>
-        <span style="font-size:0.75rem; color:#fff;">Status: PROVABLY DISASSOCIATED FROM TAINTED SETS (Scope: ${session})</span>`;
-    } catch (e) {
-      statusBox.style.background = 'rgba(239, 68, 68, 0.15)';
-      statusBox.style.color = '#fca5a5';
-      statusBox.textContent = 'Proof generation error: ' + e.message;
-    }
+    statusBox.style.background = 'rgba(239, 68, 68, 0.15)';
+    statusBox.style.color = '#fca5a5';
+    statusBox.textContent = 'Proof of Innocence generation is disabled. The wallet does not yet contain a sound STARK prover/verifier for chain membership, approved-association membership, and scope binding. No proof was generated; do not use this feature for compliance claims.';
+    container.style.display = 'none';
   }
 
   function copyInnocenceJson() {
