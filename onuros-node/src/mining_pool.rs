@@ -101,6 +101,7 @@ pub struct MinerShare {
     pub miner_address: mayo_core::MayoAddress,
     pub nonce: u64,
     pub blinding: [u8; 32],
+    pub header_hash: [u8; 32],
 }
 
 /// Result of a share submission to the protocol-native mini-pool.
@@ -127,7 +128,7 @@ pub struct MiniPoolCoordinator {
     template_manager: std::sync::Arc<TemplateManager>,
     round_height: RwLock<u64>,
     shares: RwLock<Vec<MinerShare>>,
-    seen_nonces: RwLock<std::collections::HashSet<u64>>,
+    seen_shares: RwLock<std::collections::HashSet<[u8; 32]>>,
 }
 
 impl MiniPoolCoordinator {
@@ -136,7 +137,7 @@ impl MiniPoolCoordinator {
             template_manager,
             round_height: RwLock::new(0),
             shares: RwLock::new(Vec::new()),
-            seen_nonces: RwLock::new(std::collections::HashSet::new()),
+            seen_shares: RwLock::new(std::collections::HashSet::new()),
         }
     }
 
@@ -163,15 +164,7 @@ impl MiniPoolCoordinator {
             if *h_guard != template.height {
                 *h_guard = template.height;
                 self.shares.write().clear();
-                self.seen_nonces.write().clear();
-            }
-        }
-
-        // Anti-replay: Reject duplicate nonces within the same round
-        {
-            let mut nonces_guard = self.seen_nonces.write();
-            if !nonces_guard.insert(nonce) {
-                return Err("Duplicate share nonce rejected");
+                self.seen_shares.write().clear();
             }
         }
 
@@ -194,21 +187,31 @@ impl MiniPoolCoordinator {
             nonce,
         };
 
-        // Check share difficulty target
+        // Verify work before reserving its identity. Otherwise an invalid submission
+        // can poison a nonce and prevent a miner from later submitting valid work.
         if !check_share_pow(&header, POOL_SHARE_TARGET_BITS) {
             return Err("Share rejected: Proof of work does not meet minimum pool share difficulty");
         }
 
-        // Record share (PPLNS sliding window: bound memory footprint to < 2 MB)
+        // The header hash, not the nonce alone, identifies a share: different miners
+        // legitimately produce different headers with the same nonce.
+        // Keep the replay set bounded with the PPLNS share window.
+        let header_hash = header.hash();
         {
             let mut shares_guard = self.shares.write();
+            let mut seen_guard = self.seen_shares.write();
+            if !seen_guard.insert(header_hash) {
+                return Err("Duplicate share rejected");
+            }
             if shares_guard.len() >= MAX_POOL_ROUND_SHARES {
-                shares_guard.remove(0);
+                let evicted = shares_guard.remove(0);
+                seen_guard.remove(&evicted.header_hash);
             }
             shares_guard.push(MinerShare {
                 miner_address,
                 nonce,
                 blinding,
+                header_hash,
             });
         }
 
@@ -232,7 +235,7 @@ impl MiniPoolCoordinator {
 
             // Reset round state
             self.shares.write().clear();
-            self.seen_nonces.write().clear();
+            self.seen_shares.write().clear();
 
             let solved_block = Block {
                 header,
