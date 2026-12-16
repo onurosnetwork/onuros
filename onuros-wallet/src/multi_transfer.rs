@@ -19,7 +19,7 @@ pub fn select_coins(
 ) -> Result<(Vec<TrackedNote>, u64), &'static str> {
     let needed = target_amount.checked_add(fee).ok_or("Amount + fee overflow")?;
 
-    let mut unspent: Vec<_> = notes.iter().filter(|n| !n.is_spent).cloned().collect();
+    let mut unspent: Vec<_> = notes.iter().filter(|n| !n.is_spent && n.pending_tx_hash_hex.is_empty()).cloned().collect();
     // Sort descending by note value to minimize number of inputs
     unspent.sort_by(|a, b| b.value.cmp(&a.value));
 
