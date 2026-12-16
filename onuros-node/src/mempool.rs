@@ -121,18 +121,25 @@ impl Mempool {
             if is_faucet {
                 return Err("Mempool full: No capacity for fee-exempt transaction");
             }
+
+            // Remove stale empty fee buckets before selecting the eviction
+            // candidate, otherwise an empty first bucket can block eviction.
+            by_fee.retain(|_, hashes| !hashes.is_empty());
             let lowest_fee = by_fee.keys().next().copied();
             if lowest_fee.is_some_and(|lowest| fee <= lowest) {
                 return Err("Mempool full: Fee too low for priority admission");
             }
 
-            if let Some((_lowest_fee, hashes)) = by_fee.iter_mut().next() {
-                if let Some(evict_hash) = hashes.pop() {
-                    if let Some(evicted_tx) = pending.remove(&evict_hash) {
-                        nullifiers.remove(&evicted_tx.public_inputs.nullifier);
-                    }
+            let evict_hash = by_fee
+                .iter_mut()
+                .next()
+                .and_then(|(_, hashes)| hashes.pop());
+            if let Some(evict_hash) = evict_hash {
+                if let Some(evicted_tx) = pending.remove(&evict_hash) {
+                    nullifiers.remove(&evicted_tx.public_inputs.nullifier);
                 }
             }
+            by_fee.retain(|_, hashes| !hashes.is_empty());
         }
 
         let tx_hash = tx.public_inputs.nullifier;
