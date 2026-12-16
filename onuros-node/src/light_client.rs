@@ -33,6 +33,16 @@ impl LightClient {
         // 1. Timestamp and MTP guards
         verify_timestamp_guards(&header, &self.headers_chain, current_time)?;
 
+        // A non-genesis checkpoint must carry authenticated difficulty history
+        // (or an equivalent authenticated DAA context) before headers can extend it.
+        // The checkpoint format currently has neither, so falling back to the
+        // genesis target would accept an incorrectly easy first post-checkpoint block.
+        if let Some(checkpoint) = &self.verified_checkpoint {
+            if checkpoint.end_height > 0 && self.headers_chain.is_empty() {
+                return Err("Cannot extend non-genesis checkpoint without authenticated difficulty context");
+            }
+        }
+
         // 2. Enforce the deterministic next difficulty target. Checking only
         // that the supplied compact target is syntactically valid would allow
         // a peer to choose an easier target and present a low-work header.
@@ -147,6 +157,35 @@ mod tests {
 
         assert_eq!(client.apply_header(next, 1_001), Err("Non-sequential header height"));
         assert_eq!(client.tip_header.as_ref().unwrap().height, u64::MAX);
+    }
+
+    #[test]
+    fn non_genesis_checkpoint_cannot_extend_without_difficulty_context() {
+        let checkpoint = CheckpointProof::create(
+            0, 100, [0; 32], [0x11; 32], [0x22; 32], 10,
+        );
+        let mut client = LightClient {
+            verified_checkpoint: Some(checkpoint),
+            tip_header: None,
+            headers_chain: Vec::new(),
+        };
+        let header = BlockHeader {
+            previous_hash: [0; 32],
+            height: 101,
+            timestamp: 1_700_000_000,
+            state_root: [0x33; 32],
+            transactions_count: 0,
+            aggregate_proof_hash: [0; 32],
+            coinbase_commitment: [0x44; 32],
+            target_bits: crate::mining::INITIAL_TARGET_BITS,
+            nonce: 0,
+        };
+        assert_eq!(
+            client.apply_header(header, 1_700_000_000),
+            Err("Cannot extend non-genesis checkpoint without authenticated difficulty context")
+        );
+        assert!(client.tip_header.is_none());
+        assert!(client.headers_chain.is_empty());
     }
 
     #[test]
