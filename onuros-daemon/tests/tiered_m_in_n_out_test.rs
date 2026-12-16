@@ -21,24 +21,24 @@ fn test_tiered_multi_in_multi_out_end_to_end() {
 
     // =========================================================================
     // 1. FUND WALLET WITH 3 SMALL NOTES (Consolidation scenario)
-    // Note 1: 30,000 ONRS
-    // Note 2: 40,000 ONRS
-    // Note 3: 50,000 ONRS (Total balance: 120,000 ONRS)
+    // Note 1: 100,000 ONRS
+    // Note 2: 100,000 ONRS
+    // Note 3: 100,000 ONRS (Total balance: 300,000 ONRS)
     // =========================================================================
     let mut tree = IncrementalMerkleTree::new();
     let mut funding_pis = Vec::new();
 
     let blind1 = account.derive_blinding(1);
     let secret1 = account.derive_spending_secret(1);
-    let n1 = Note::new(my_addr, 30_000, blind1);
+    let n1 = Note::new(my_addr, 100_000, blind1);
 
     let blind2 = account.derive_blinding(2);
     let secret2 = account.derive_spending_secret(2);
-    let n2 = Note::new(my_addr, 40_000, blind2);
+    let n2 = Note::new(my_addr, 100_000, blind2);
 
     let blind3 = account.derive_blinding(3);
     let secret3 = account.derive_spending_secret(3);
-    let n3 = Note::new(my_addr, 50_000, blind3);
+    let n3 = Note::new(my_addr, 100_000, blind3);
 
     for (i, note) in [&n1, &n2, &n3].iter().enumerate() {
         let cm = note.commitment();
@@ -70,19 +70,19 @@ fn test_tiered_multi_in_multi_out_end_to_end() {
     store.commit_block(&genesis_block).expect("commit genesis");
 
     let mut wallet_state = WalletState::new();
-    wallet_state.add_note(TrackedNote::new(30_000, blind1, secret1, 0));
-    wallet_state.add_note(TrackedNote::new(40_000, blind2, secret2, 1));
-    wallet_state.add_note(TrackedNote::new(50_000, blind3, secret3, 2));
+    wallet_state.add_note(TrackedNote::new(100_000, blind1, secret1, 0));
+    wallet_state.add_note(TrackedNote::new(100_000, blind2, secret2, 1));
+    wallet_state.add_note(TrackedNote::new(100_000, blind3, secret3, 2));
 
-    assert_eq!(wallet_state.spendable_balance(), 120_000);
+    assert_eq!(wallet_state.spendable_balance(), 300_000);
 
     // =========================================================================
     // 2. SEND-MANY MULTI-RECIPIENT TRANSFER (Batch 4-in / 8-out Tier)
     // Pay Recip1: 25,000
     // Pay Recip2: 35,000
     // Pay Recip3: 20,000
-    // Fee:        10,000
-    // Total Send: 90,000 (Requires spending Note 3 [50k] + Note 2 [40k] = 90k, change = 0)
+    // Fee:       100,000 (protocol minimum)
+    // Total Send: 180,000 (funded by the 300,000 ONRS wallet)
     // =========================================================================
     let recipients = vec![
         (recip1.public_key.address(), 25_000, [0xAA; 64]),
@@ -95,7 +95,7 @@ fn test_tiered_multi_in_multi_out_end_to_end() {
         &mut wallet_state,
         &store,
         &recipients,
-        10_000,
+        100_000,
         &mut rng,
     )
     .expect("build send-many");
@@ -104,8 +104,8 @@ fn test_tiered_multi_in_multi_out_end_to_end() {
     assert_eq!(receipts.len(), 3);
     assert!(tiered_tx.verify_integrity().is_ok());
 
-    // Remaining balance in wallet must be Note 1 (30,000)
-    assert_eq!(wallet_state.spendable_balance(), 30_000);
+    // The transfer spends 180,000 ONRS and returns the remaining balance.
+    assert_eq!(wallet_state.spendable_balance(), 120_000);
 
     // Commit tiered transaction in Block 2
     let mut block2_pis = Vec::new();
@@ -114,7 +114,7 @@ fn test_tiered_multi_in_multi_out_end_to_end() {
             anchor: store.get_state_root().unwrap(),
             nullifier: tiered_tx.public_inputs.nullifiers[i.min(tiered_tx.public_inputs.nullifiers.len() - 1)],
             output_commitment: *cm,
-            fee: if i == 0 { 10_000 } else { 0 },
+            fee: if i == 0 { 100_000 } else { 0 },
             flags: 0,
         });
     }
@@ -159,11 +159,11 @@ fn test_tiered_multi_in_multi_out_end_to_end() {
     // Re-sync wallet against rolled-back chain state:
     // Spent notes (Note 2 and Note 3) are resurrected as UNSPENT on disk!
     let mut resynced_state = WalletState::new();
-    resynced_state.add_note(TrackedNote::new(30_000, blind1, secret1, 0));
-    resynced_state.add_note(TrackedNote::new(40_000, blind2, secret2, 1));
-    resynced_state.add_note(TrackedNote::new(50_000, blind3, secret3, 2));
+    resynced_state.add_note(TrackedNote::new(100_000, blind1, secret1, 0));
+    resynced_state.add_note(TrackedNote::new(100_000, blind2, secret2, 1));
+    resynced_state.add_note(TrackedNote::new(100_000, blind3, secret3, 2));
 
     let balance = resynced_state.sync_with_store(&store, my_addr).expect("resync");
-    assert_eq!(balance, 120_000, "All 3 notes must be resurrected upon rollback");
+    assert_eq!(balance, 300_000, "All 3 notes must be resurrected upon rollback");
 }
 
