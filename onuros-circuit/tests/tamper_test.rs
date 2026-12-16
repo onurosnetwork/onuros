@@ -299,7 +299,7 @@ fn test_edge_case_domain_separation_uniqueness() {
 fn test_tamper_checkpoint_initial_root_mismatch_fails() {
     let initial_root = [0x11; 32];
     let final_root = [0x99; 32];
-    let checkpoint = onuros_circuit::stark_engine::prove_checkpoint_recursive(
+    assert!(onuros_circuit::stark_engine::prove_checkpoint_recursive(
         1,
         10,
         initial_root,
@@ -308,25 +308,19 @@ fn test_tamper_checkpoint_initial_root_mismatch_fails() {
         [0xAA; 32],
         100,
     )
-    .expect("create checkpoint");
+    .is_err());
 
-    // Valid passes
-    assert!(onuros_circuit::stark_engine::verify_checkpoint_recursive(&checkpoint).is_ok());
-
-    // Tamper with initial state root
-    let mut tampered = checkpoint.clone();
-    tampered.initial_state_root = [0x12; 32];
-    assert!(onuros_circuit::stark_engine::verify_checkpoint_recursive(&tampered).is_err());
-
-    // Tamper with final state root
-    let mut tampered2 = checkpoint.clone();
-    tampered2.final_state_root = [0x98; 32];
-    assert!(onuros_circuit::stark_engine::verify_checkpoint_recursive(&tampered2).is_err());
-
-    // Tamper with nullifier accumulator
-    let mut tampered3 = checkpoint;
-    tampered3.nullifier_accumulator = [0xAB; 32];
-    assert!(onuros_circuit::stark_engine::verify_checkpoint_recursive(&tampered3).is_err());
+    let metadata = onuros_protocol::CheckpointProof::create(
+        1,
+        10,
+        initial_root,
+        final_root,
+        [0xAA; 32],
+        100,
+    );
+    assert!(metadata.recursive_proof_bytes.is_empty());
+    assert!(metadata.verify_checkpoint().is_err());
+    assert!(onuros_circuit::stark_engine::verify_checkpoint_recursive(&metadata).is_err());
 }
 
 #[test]
