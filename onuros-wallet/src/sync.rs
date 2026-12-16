@@ -76,11 +76,9 @@ impl WalletState {
         let mut total_spendable = 0u64;
 
         for tracked in &self.notes {
-            if tracked.is_spent {
-                spend_status.push(true);
-                continue;
-            }
-
+            // Re-check every note against canonical storage. A previously spent
+            // note may become unspent after a reorg or after an unconfirmed
+            // local spend is rejected; cached state must not make it permanent.
             let (note, secret) = tracked
                 .to_note(owner)
                 .map_err(|_| StorageError::InconsistentState("Invalid tracked wallet note encoding"))?;
@@ -151,6 +149,19 @@ mod tests {
         assert!(wallet.sync_with_store(&store, owner()).is_err());
         assert!(!wallet.notes[0].is_spent);
         assert!(!wallet.notes[1].is_spent);
+    }
+
+    #[test]
+    fn sync_reactivates_note_when_canonical_store_says_unspent() {
+        let store = WormholeStore::open_ephemeral().expect("store");
+        let mut wallet = WalletState::new();
+        let mut note = TrackedNote::new(25, [1; 32], [2; 32], 0);
+        note.is_spent = true;
+        wallet.add_note(note);
+
+        let balance = wallet.sync_with_store(&store, owner()).expect("sync");
+        assert_eq!(balance, 25);
+        assert!(!wallet.notes[0].is_spent);
     }
 
     #[test]
