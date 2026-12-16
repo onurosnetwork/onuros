@@ -256,7 +256,7 @@ impl StratumServer {
                                     error: Some(serde_json::json!([20, "Block proof verification is unavailable; share is not accepted as a canonical block", null])),
                                 };
                                 if let Ok(mut json) = serde_json::to_string(&res) {
-                                    json.push('\\n');
+                                    json.push('\n');
                                     let _ = writer.write_all(json.as_bytes()).await;
                                 }
                                 continue;
