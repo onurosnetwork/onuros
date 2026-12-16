@@ -212,7 +212,8 @@ impl MiniPoolCoordinator {
             height: template.height,
             timestamp: template.timestamp,
             state_root: template.state_root,
-            transactions_count: template.public_inputs.len() as u32,
+            transactions_count: u32::try_from(template.public_inputs.len())
+                .map_err(|_| "Too many transactions in pool share template")?,
             aggregate_proof_hash: template.aggregate_proof_hash,
             coinbase_commitment: coinbase_note.commitment(),
             target_bits: template.target_bits,
