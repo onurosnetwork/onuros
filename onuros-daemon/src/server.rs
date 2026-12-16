@@ -497,12 +497,21 @@ async fn get_mining_work(
     
     template.shielded_coinbase_note = coinbase_note;
     
-    // Construct dummy header just for serialization
+    // Commit the exact post-block tree, including this miner's unique coinbase note.
+    let post_state_root = state.store.preview_state_root(
+        &template.public_inputs,
+        &coinbase_note.commitment(),
+    ).map_err(|error| (
+        StatusCode::INTERNAL_SERVER_ERROR,
+        format!("Failed to calculate mining state root: {error}"),
+    ))?;
+
+    // Construct the exact header miners must hash.
     let header = onuros_node::BlockHeader {
         previous_hash: template.previous_hash,
         height: template.height,
         timestamp: template.timestamp,
-        state_root: template.state_root,
+        state_root: post_state_root,
         transactions_count: u32::try_from(template.public_inputs.len())
             .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "Too many transactions in mining template".to_string()))?,
         aggregate_proof_hash: template.aggregate_proof_hash,
@@ -559,9 +568,18 @@ async fn submit_mining_solution(
     ))?;
     let coinbase_reward = active_template.coinbase_reward;
     let coinbase_note = onuros_protocol::Note::new(miner_address, coinbase_reward, blinding);
+    // Recompute the miner-specific post-state root at submission. Storage independently
+    // recomputes it again inside commit_block before accepting the block.
+    let post_state_root = state.store.preview_state_root(
+        &active_template.public_inputs,
+        &coinbase_note.commitment(),
+    ).map_err(|error| (
+        StatusCode::INTERNAL_SERVER_ERROR,
+        format!("Failed to validate mining state root: {error}"),
+    ))?;
 
-    // Validate PoW and finalize block
-    let block = state.template_manager.submit_solution(version, payload.nonce, coinbase_note)
+    // Validate PoW and finalize block using the same post-state commitment miners hashed.
+    let block = state.template_manager.submit_solution(version, payload.nonce, coinbase_note, post_state_root)
         .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
 
     let block_hash_hex = hex::encode(block.header.hash());
