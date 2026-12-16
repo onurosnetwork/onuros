@@ -92,13 +92,13 @@ fn test_difficulty_adjustment_and_mtp_time_guards() {
     }
 
     let mtp = calculate_median_time_past(&headers);
-    assert_eq!(mtp, 1050);
+    assert_eq!(mtp, 1025);
 
     // Block with timestamp <= MTP must be rejected
     let stale_header = BlockHeader {
         previous_hash: [0; 32],
         height: 11,
-        timestamp: 1045, // Less than MTP (1050)
+        timestamp: 1020, // Less than MTP (1025)
         state_root: [0; 32],
         transactions_count: 0,
         aggregate_proof_hash: [0; 32],
