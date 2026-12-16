@@ -57,8 +57,17 @@ impl BlockAssemblerService {
             .as_secs();
 
         // 2. Invoke Plonky3 STARK circuit proof assembly
-        let aggregate_proof = CircuitProver::assemble_aggregate_stark_proof(next_height, &valid_txs)
-            .map_err(|e| format!("Circuit proof generation error: {e}"))?;
+        let aggregate_proof = match CircuitProver::assemble_aggregate_stark_proof(next_height, &valid_txs) {
+            Ok(proof) => proof,
+            Err(error) => {
+                // Proof generation is fail-closed. Preserve valid transactions
+                // in the mempool so an unavailable prover does not destroy them.
+                for tx in valid_txs {
+                    self.mempool.reinsert_orphaned(tx);
+                }
+                return Err(format!("Circuit proof generation error: {error}"));
+            }
+        };
 
         let mut proof_hasher = blake3::Hasher::new();
         proof_hasher.update(&aggregate_proof);
