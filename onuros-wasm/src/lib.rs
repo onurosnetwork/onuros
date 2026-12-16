@@ -78,7 +78,7 @@ pub extern "C" fn verify_innocence_bytes(_ptr: *const u8, _len: usize) -> u32 {
     0
 }
 
-/// Returns the 128-bit soundness constant of the Plonky3 STARK verifier.
+/// Returns the configured STARK soundness level; zero means no soundness claim is available.
 #[no_mangle]
 pub extern "C" fn stark_soundness_bits() -> u32 {
     0
@@ -116,16 +116,19 @@ pub extern "C" fn verify_current_tip_checkpoint(
 
 /// Converts compact target bits into a 256-bit target threshold: `[u8; 32]`.
 fn bits_to_target(bits: u32) -> [u8; 32] {
-    let mut target = [0u8; 32];
     let exponent = (bits >> 24) as usize;
     let mantissa = bits & 0x007f_ffff;
+    if (bits & 0x0080_0000) != 0 || mantissa == 0 || exponent == 0 || exponent > 32 {
+        return [0; 32];
+    }
 
+    let mut target = [0u8; 32];
     if exponent <= 3 {
         let val = mantissa >> (8 * (3 - exponent));
         target[31] = (val & 0xFF) as u8;
         target[30] = ((val >> 8) & 0xFF) as u8;
         target[29] = ((val >> 16) & 0xFF) as u8;
-    } else if exponent <= 32 {
+    } else {
         let offset = 32 - exponent;
         target[offset] = ((mantissa >> 16) & 0xFF) as u8;
         if offset + 1 < 32 {
@@ -134,10 +137,37 @@ fn bits_to_target(bits: u32) -> [u8; 32] {
         if offset + 2 < 32 {
             target[offset + 2] = (mantissa & 0xFF) as u8;
         }
-    } else {
-        target = [0xFF; 32];
+    }
+
+    if target_to_bits(&target) != bits {
+        return [0; 32];
     }
     target
+}
+
+fn target_to_bits(target: &[u8; 32]) -> u32 {
+    let Some(first_nonzero) = target.iter().position(|byte| *byte != 0) else {
+        return 0;
+    };
+    let exponent = (32 - first_nonzero) as u32;
+    let mut mantissa = (target[first_nonzero] as u32) << 16;
+    if first_nonzero + 1 < 32 {
+        mantissa |= (target[first_nonzero + 1] as u32) << 8;
+    }
+    if first_nonzero + 2 < 32 {
+        mantissa |= target[first_nonzero + 2] as u32;
+    }
+    if mantissa & 0x0080_0000 != 0 {
+        mantissa >>= 8;
+        (exponent + 1) << 24 | mantissa
+    } else {
+        exponent << 24 | mantissa
+    }
+}
+
+fn is_valid_compact_target(bits: u32) -> bool {
+    let target = bits_to_target(bits);
+    target != [0; 32] && target_to_bits(&target) == bits
 }
 
 /// Accelerates PoW mining directly inside WebAssembly.
@@ -155,6 +185,9 @@ pub extern "C" fn mine_pow_chunk(
     }
 
     let header = unsafe { std::slice::from_raw_parts_mut(header_ptr, 160) };
+    if !is_valid_compact_target(target_bits) {
+        return 0;
+    }
     let target = bits_to_target(target_bits);
     
     let mut nonce = start_nonce;
@@ -185,7 +218,8 @@ pub extern "C" fn mine_pow_chunk(
 
 // ----------------------------------------------------------------------------
 // Client-Side In-Browser Shielded Web Wallet Operations
-// Isolated in WebAssembly memory to guarantee zero private key leakage to JS.
+// Secret entropy is explicitly exchanged through the JSON ABI below; this module
+// does not isolate wallet secrets from JavaScript or browser developer tools.
 // ----------------------------------------------------------------------------
 
 #[derive(Serialize, Deserialize)]
@@ -339,6 +373,9 @@ pub extern "C" fn wasm_wallet_create_transfer(json_ptr: *const u8, json_len: usi
     let mut anchor = [0u8; 32];
     anchor.copy_from_slice(&anchor_b);
 
+    if req.merkle_siblings_hex.len() != onuros_protocol::MERKLE_DEPTH {
+        return string_to_ptr(format!("{{\"error\":\"Merkle proof must contain exactly {} siblings\"}}", onuros_protocol::MERKLE_DEPTH));
+    }
     let mut siblings = [[0u8; 32]; onuros_protocol::MERKLE_DEPTH];
     for (i, sib_hex) in req.merkle_siblings_hex.iter().enumerate().take(onuros_protocol::MERKLE_DEPTH) {
         let b = match hex::decode(sib_hex) {
