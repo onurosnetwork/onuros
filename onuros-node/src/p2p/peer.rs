@@ -100,4 +100,37 @@ impl PeerManager {
     pub fn active_peers_count(&self) -> usize {
         self.peers.read().values().filter(|p| !p.is_banned).count()
     }
+
+    pub fn contains_peer(&self, peer_id: &str) -> bool {
+        self.peers.read().contains_key(peer_id)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn peer_limit_is_reusable_after_disconnect() {
+        let peers = PeerManager::new(1);
+        peers.update_peer("peer-a", 1, [1; 32]).expect("first peer");
+        assert!(peers.update_peer("peer-b", 1, [2; 32]).is_err());
+
+        peers.remove_peer("peer-a");
+        peers.update_peer("peer-b", 1, [2; 32]).expect("slot freed");
+        assert!(peers.contains_peer("peer-b"));
+        assert_eq!(peers.active_peers_count(), 1);
+    }
+
+    #[test]
+    fn peer_score_updates_are_saturating_and_reject_negative_penalties() {
+        let peers = PeerManager::new(1);
+        peers.update_peer("peer-a", 1, [1; 32]).expect("peer");
+
+        peers.reward_peer("peer-a", i32::MAX);
+        assert_eq!(peers.peers.read().get("peer-a").unwrap().score, 200);
+
+        peers.penalize_peer("peer-a", -1);
+        assert_eq!(peers.peers.read().get("peer-a").unwrap().score, 200);
+    }
 }
