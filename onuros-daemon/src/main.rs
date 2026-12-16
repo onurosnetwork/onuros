@@ -247,11 +247,9 @@ async fn main() {
     if cfg.mine {
         let assembler = Arc::new(BlockAssemblerService::new(store.clone(), mempool.clone(), ws_sender.clone()));
         let tm_for_assembler = template_manager.clone();
-        let mini_pool_for_assembler = mini_pool.clone();
         let store_for_mine = store.clone();
         let network_for_mine = network.clone();
         let ws_sender_for_mine = ws_sender.clone();
-        let address_notes_for_mine = state.address_notes.clone();
 
         tokio::spawn(async move {
             info!(
@@ -270,7 +268,7 @@ async fn main() {
 
                 let tip = store_for_mine.get_chain_tip().ok().flatten().map(|(h, _)| h).unwrap_or(0);
                 match assembler.produce_template(cfg.max_block_txs) {
-                    Ok(Some(mut template)) => {
+                    Ok(Some(template) => {
                         // Publish fresh template for next round
                         tm_for_assembler.update_template(template.clone());
 
@@ -281,11 +279,10 @@ async fn main() {
                                 if solved_block.header.height > current_tip {
                                     if onuros_daemon::CircuitProver::verify_block_stark_proof(&solved_block).is_ok() && store_for_mine.commit_block(&solved_block).is_ok() {
                                         info!(
-                                            "Consensus block #{} mined ({} txs, PoW nonce: {}, pool distributions: {})",
+                                            "Consensus block #{} mined ({} txs, PoW nonce: {})",
                                             solved_block.header.height,
                                             solved_block.header.transactions_count,
-                                            solved_block.header.nonce,
-                                            distribution.len()
+                                            solved_block.header.nonce
                                         );
 
                                         // Epoch-level proof aggregation and proof pruning remain disabled.
