@@ -249,7 +249,7 @@ mod tests {
         // The smallest canonical compact target is 1, whose exact work is 2^255.
         // Summing two such blocks crosses 2^255 and exceeds the old u128 ceiling.
         let maximum = target_to_work(0x0101_0000);
-        assert_eq!(maximum.0, [0, 0, 0, 0, 1u64 << 63]);
+        assert_eq!(maximum.0, [0, 0, 0, 1u64 << 63, 0]);
         let doubled = maximum.checked_add(maximum).expect("wide work addition");
         assert_eq!(doubled.0, [0, 0, 0, 0, 1]);
 
