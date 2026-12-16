@@ -184,7 +184,15 @@ pub async fn start_p2p_listener(
     let listener = TcpListener::bind(bind_addr).await?;
     let inbound_slots = Arc::new(Semaphore::new(MAX_INBOUND_CONNECTIONS));
     tokio::spawn(async move {
-        while let Ok((stream, addr)) = listener.accept().await {
+        loop {
+            let (stream, addr) = match listener.accept().await {
+                Ok(connection) => connection,
+                Err(error) => {
+                    tracing::warn!(error = %error, "P2P listener accept failed; retrying");
+                    sleep(Duration::from_secs(1)).await;
+                    continue;
+                }
+            };
             let permit = match inbound_slots.clone().try_acquire_owned() {
                 Ok(permit) => permit,
                 Err(_) => {
