@@ -527,6 +527,9 @@ async fn submit_mining_solution(
     State(state): State<AppState>,
     Json(payload): Json<MiningSubmitRequest>,
 ) -> Result<Json<MiningSubmitResponse>, (StatusCode, String)> {
+    // A single daemon must not commit two competing solutions for one template.
+    // Hold this lock through validation and durable commit.
+    let _submission_guard = state.template_manager.lock_submission();
     let version = payload.job_id.parse::<u64>().map_err(|_| {
         (StatusCode::BAD_REQUEST, "Invalid job ID".to_string())
     })?;
@@ -569,6 +572,15 @@ async fn submit_mining_solution(
     ))?;
     state.store.commit_block(&block)
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to commit block: {}", e)))?;
+
+    // Retire only the template that produced this committed block. The submission
+    // lock prevents another request from committing a competing solution meanwhile.
+    if !state.template_manager.clear_active_work(version) {
+        return Err((
+            StatusCode::CONFLICT,
+            "Mining template changed before its committed work could be retired".to_string(),
+        ));
+    }
 
     // Keep mempool reservations synchronized with the committed canonical block.
     // Templates are now non-destructive snapshots, so only a successfully committed
