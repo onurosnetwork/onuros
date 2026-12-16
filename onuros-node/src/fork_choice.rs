@@ -1,7 +1,7 @@
 //! Canonical Fork Choice & Cumulative Work Chain Selection
 
 use crate::block::BlockHeader;
-use crate::mining::{bits_to_target, is_valid_compact_target};
+use crate::mining::{bits_to_target, check_pow, is_valid_compact_target};
 
 /// Computes the approximate 128-bit work represented by a difficulty target.
 pub fn target_to_work(target_bits: u32) -> u128 {
@@ -33,7 +33,7 @@ pub const MAX_REORG_DEPTH: u64 = 100;
 /// The first header may begin at any height; subsequent headers must be consecutive
 /// and each must reference the preceding header hash.
 fn is_well_formed_branch(branch: &[BlockHeader]) -> bool {
-    if branch.iter().any(|header| !is_valid_compact_target(header.target_bits)) {
+    if branch.iter().any(|header| !is_valid_compact_target(header.target_bits) || !check_pow(header)) {
         return false;
     }
 
@@ -133,9 +133,19 @@ impl ForkChoiceSelector {
 mod tests {
     use super::*;
 
+    fn mine_header(mut header: BlockHeader) -> BlockHeader {
+        for _ in 0..1_000_000 {
+            if check_pow(&header) {
+                return header;
+            }
+            header.nonce = header.nonce.wrapping_add(1);
+        }
+        panic!("test header did not meet its proof-of-work target");
+    }
+
     #[test]
     fn test_work_computation_and_fork_choice() {
-        let header_easy = BlockHeader {
+        let header_easy = mine_header(BlockHeader {
             previous_hash: [0; 32],
             height: 1,
             timestamp: 1000,
@@ -145,9 +155,9 @@ mod tests {
             coinbase_commitment: [0u8; 32],
             target_bits: 0x207fffff,
             nonce: 0,
-        };
+        });
 
-        let header_hard = BlockHeader {
+        let header_hard = mine_header(BlockHeader {
             previous_hash: [0; 32],
             height: 1,
             timestamp: 1000,
@@ -157,7 +167,7 @@ mod tests {
             coinbase_commitment: [0u8; 32],
             target_bits: 0x1e07ffff, // Harder target (smaller target value)
             nonce: 0,
-        };
+        });
 
         let work_easy = target_to_work(header_easy.target_bits);
         let work_hard = target_to_work(header_hard.target_bits);
@@ -251,7 +261,7 @@ mod tests {
     fn test_invalid_compact_target_never_receives_maximum_work() {
         assert_eq!(target_to_work(0x2100ffff), 0);
 
-        let valid = BlockHeader {
+        let valid = mine_header(BlockHeader {
             previous_hash: [0; 32],
             height: 1,
             timestamp: 1000,
@@ -261,7 +271,7 @@ mod tests {
             coinbase_commitment: [0u8; 32],
             target_bits: 0x207fffff,
             nonce: 0,
-        };
+        });
         let mut invalid = valid.clone();
         invalid.target_bits = 0x2100ffff;
 
@@ -270,7 +280,7 @@ mod tests {
 
     #[test]
     fn test_deep_reorg_rejection_at_local_policy_horizon() {
-        let h_a = BlockHeader {
+        let h_a = mine_header(BlockHeader {
             previous_hash: [0; 32],
             height: 150,
             timestamp: 1000,
@@ -280,8 +290,8 @@ mod tests {
             coinbase_commitment: [0u8; 32],
             target_bits: 0x207fffff,
             nonce: 0,
-        };
-        let h_b = BlockHeader {
+        });
+        let h_b = mine_header(BlockHeader {
             previous_hash: [0; 32],
             height: 150,
             timestamp: 1000,
@@ -291,7 +301,7 @@ mod tests {
             coinbase_commitment: [0u8; 32],
             target_bits: 0x1e07ffff,
             nonce: 0,
-        };
+        });
 
         // Reorg of 50 blocks (< 100) is permitted
         let valid_reorg = ForkChoiceSelector::should_reorganize(150, 100, &[h_a.clone()], &[h_b.clone()]);
@@ -313,6 +323,27 @@ mod tests {
             result,
             Err("Fork height cannot exceed the current canonical tip")
         );
+    }
+
+    #[test]
+    fn fork_choice_rejects_header_with_valid_target_but_insufficient_pow() {
+        let mut header = BlockHeader {
+            previous_hash: [0; 32],
+            height: 1,
+            timestamp: 1000,
+            state_root: [0; 32],
+            transactions_count: 0,
+            aggregate_proof_hash: [0; 32],
+            coinbase_commitment: [0; 32],
+            target_bits: 0x1d00ffff,
+            nonce: 0,
+        };
+        while check_pow(&header) {
+            header.nonce = header.nonce.wrapping_add(1);
+        }
+        let mut heavier_claim = header.clone();
+        heavier_claim.target_bits = 0x1c00ffff;
+        assert!(!ForkChoiceSelector::is_heavier(&[header], &[heavier_claim]));
     }
 
 }
