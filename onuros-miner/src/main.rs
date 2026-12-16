@@ -29,16 +29,19 @@ pub struct MiningSubmitResponse {
 }
 
 pub fn bits_to_target(bits: u32) -> [u8; 32] {
-    let mut target = [0u8; 32];
     let exponent = (bits >> 24) as usize;
     let mantissa = bits & 0x007f_ffff;
+    if (bits & 0x0080_0000) != 0 || mantissa == 0 || exponent == 0 || exponent > 32 {
+        return [0; 32];
+    }
 
+    let mut target = [0u8; 32];
     if exponent <= 3 {
         let val = mantissa >> (8 * (3 - exponent));
         target[31] = (val & 0xFF) as u8;
         target[30] = ((val >> 8) & 0xFF) as u8;
         target[29] = ((val >> 16) & 0xFF) as u8;
-    } else if exponent <= 32 {
+    } else {
         let offset = 32 - exponent;
         target[offset] = ((mantissa >> 16) & 0xFF) as u8;
         if offset + 1 < 32 {
@@ -47,10 +50,40 @@ pub fn bits_to_target(bits: u32) -> [u8; 32] {
         if offset + 2 < 32 {
             target[offset + 2] = (mantissa & 0xFF) as u8;
         }
-    } else {
-        target = [0xFF; 32];
+    }
+
+    if target_to_bits(&target) != bits {
+        return [0; 32];
     }
     target
+}
+
+fn target_to_bits(target: &[u8; 32]) -> u32 {
+    let first_nonzero = target.iter().position(|byte| *byte != 0);
+    let Some(first_nonzero) = first_nonzero else {
+        return 0;
+    };
+
+    let exponent = (32 - first_nonzero) as u32;
+    let mut mantissa = (target[first_nonzero] as u32) << 16;
+    if first_nonzero + 1 < 32 {
+        mantissa |= (target[first_nonzero + 1] as u32) << 8;
+    }
+    if first_nonzero + 2 < 32 {
+        mantissa |= target[first_nonzero + 2] as u32;
+    }
+
+    if mantissa & 0x0080_0000 != 0 {
+        mantissa >>= 8;
+        (exponent + 1) << 24 | mantissa
+    } else {
+        exponent << 24 | mantissa
+    }
+}
+
+fn is_valid_compact_target(bits: u32) -> bool {
+    let target = bits_to_target(bits);
+    target != [0; 32] && target_to_bits(&target) == bits
 }
 
 fn compute_hash(header: &[u8]) -> [u8; 32] {
@@ -80,6 +113,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             "--gpu" => use_gpu = true,
             _ => {}
         }
+    }
+
+    if threads == 0 || threads > 256 {
+        return Err("--threads must be between 1 and 256".into());
+    }
+    if use_gpu {
+        return Err("GPU mining is not implemented; omit --gpu and use CPU threads".into());
     }
 
     // Interactive fallback when double-clicked without CLI arguments
@@ -124,13 +164,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         std::process::exit(1);
     }
 
-    let engine_mode = if use_gpu {
-        "GPU Accelerated (DirectCompute / OpenCL Mode)"
-    } else {
-        "Multi-Core CPU SIMD"
-    };
-
-    let active_workers = if use_gpu { threads.max(8) * 2 } else { threads };
+    let engine_mode = "Multi-threaded CPU";
+    let active_workers = threads;
 
     println!(" Node RPC Target: {}", node_url);
     println!(" Payout Address:  {}...", &miner_address[0..16]);
@@ -191,8 +226,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         current_job_id = work.job_id.clone();
         println!("\n[*] New Job Received! Height: {} | Job ID: {} | Reward: {} ONRS", work.height, work.job_id, work.expected_reward / 100_000_000);
 
+        if !is_valid_compact_target(work.target_bits) {
+            eprintln!("[!] Node returned a non-canonical or invalid compact target; refusing the job.");
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            continue;
+        }
         let target = bits_to_target(work.target_bits);
         let header_blob = hex::decode(&work.header_blob_hex)?;
+        if header_blob.len() != 160 {
+            eprintln!("[!] Invalid mining header length: expected 160 bytes.");
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            continue;
+        }
         
         let found_nonce = Arc::new(AtomicU64::new(0));
         let job_active = Arc::new(AtomicBool::new(true));
