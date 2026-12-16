@@ -29,6 +29,20 @@ pub fn target_to_work(target_bits: u32) -> u128 {
 /// producing divergent locally accepted chains.
 pub const MAX_REORG_DEPTH: u64 = 100;
 
+/// Returns whether a supplied branch is internally linked and has valid compact targets.
+/// The first header may begin at any height; subsequent headers must be consecutive
+/// and each must reference the preceding header hash.
+fn is_well_formed_branch(branch: &[BlockHeader]) -> bool {
+    if branch.iter().any(|header| !is_valid_compact_target(header.target_bits)) {
+        return false;
+    }
+
+    branch.windows(2).all(|pair| {
+        pair[1].height == pair[0].height.saturating_add(1)
+            && pair[1].previous_hash == pair[0].hash()
+    })
+}
+
 /// Evaluates competing chain branches and selects the canonical chain based on cumulative work.
 pub struct ForkChoiceSelector;
 
@@ -53,8 +67,13 @@ impl ForkChoiceSelector {
     /// cumulative work than `branch_a`. Invalid compact targets invalidate the
     /// candidate branch; sums saturate because this API intentionally caps work at u128.
     pub fn is_heavier(branch_a: &[BlockHeader], branch_b: &[BlockHeader]) -> bool {
-        if branch_b.iter().any(|h| !is_valid_compact_target(h.target_bits)) {
+        if !is_well_formed_branch(branch_a) || !is_well_formed_branch(branch_b) {
             return false;
+        }
+        if let (Some(a), Some(b)) = (branch_a.first(), branch_b.first()) {
+            if a.height != b.height || a.previous_hash != b.previous_hash {
+                return false;
+            }
         }
         let work_a = branch_a.iter().fold(0u128, |sum, h| {
             sum.saturating_add(target_to_work(h.target_bits))
@@ -183,6 +202,46 @@ mod tests {
 
         assert_eq!(ForkChoiceSelector::find_fork_point(&[a], &[b]), None);
         assert_eq!(ForkChoiceSelector::find_fork_point(&[], &[]), None);
+    }
+
+    #[test]
+    fn test_fork_choice_rejects_disconnected_candidate_headers() {
+        let first = BlockHeader {
+            previous_hash: [0; 32],
+            height: 1,
+            timestamp: 1000,
+            state_root: [1; 32],
+            transactions_count: 0,
+            aggregate_proof_hash: [0; 32],
+            coinbase_commitment: [0; 32],
+            target_bits: 0x207fffff,
+            nonce: 1,
+        };
+        let mut disconnected = first.clone();
+        disconnected.height = 2;
+        disconnected.previous_hash = [0xFF; 32];
+
+        assert!(!ForkChoiceSelector::is_heavier(&[first], &[disconnected]));
+    }
+
+    #[test]
+    fn test_fork_choice_rejects_branches_with_different_starting_parent() {
+        let a = BlockHeader {
+            previous_hash: [1; 32],
+            height: 10,
+            timestamp: 1000,
+            state_root: [1; 32],
+            transactions_count: 0,
+            aggregate_proof_hash: [0; 32],
+            coinbase_commitment: [0; 32],
+            target_bits: 0x207fffff,
+            nonce: 1,
+        };
+        let mut b = a.clone();
+        b.previous_hash = [2; 32];
+        b.target_bits = 0x1e07ffff;
+
+        assert!(!ForkChoiceSelector::is_heavier(&[a], &[b]));
     }
 
     #[test]
