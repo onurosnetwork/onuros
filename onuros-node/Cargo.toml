@@ -8,7 +8,6 @@ description = "Consensus node, mempool, block templates, and aggregation engine 
 
 [dependencies]
 onuros-protocol = { path = "../onuros-protocol" }
-onuros-circuit = { path = "../onuros-circuit" }
 mayo-core = { path = "../../onuros-mayo/crates/mayo-core" }
 p3-koala-bear = "=0.8.0"
 p3-field = "=0.8.0"
@@ -30,7 +29,6 @@ tempfile = "3.10"
 default = ["std"]
 std = [
     "onuros-protocol/std",
-    "onuros-circuit/std",
     "mayo-core/std",
     "blake3/std",
     "hex/std",
