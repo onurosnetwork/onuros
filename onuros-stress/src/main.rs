@@ -17,7 +17,8 @@ mod tests {
     fn synthetic_faucet_harness_is_not_reported_as_throughput() {
         let source = include_str!("main.rs");
         assert!(source.contains("measured faucet HTTP responses"));
-        assert!(!source.contains("/v1/faucet/claim"));
+        let server = include_str!("../../onuros-daemon/src/server.rs");
+        assert!(!server.contains(".route(\"/v1/faucet/claim\""));
         assert!(!source.contains("100% MAYO-3 signatures"));
     }
 }
