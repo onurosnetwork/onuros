@@ -2,12 +2,14 @@
 
 use crate::block::{Block, BlockHeader};
 use crate::mining::{check_pow, BlockTemplate};
-use parking_lot::RwLock;
+use parking_lot::{Mutex, RwLock};
 
 /// Manages active mining templates, versioning, and staleness detection for miners.
 pub struct TemplateManager {
     active_template: RwLock<Option<(u64, BlockTemplate)>>, // (version, template)
     current_version: RwLock<u64>,
+    // Serializes the complete validate -> verify -> commit path in the daemon.
+    submission_lock: Mutex<()>,
 }
 
 impl Default for TemplateManager {
@@ -21,6 +23,7 @@ impl TemplateManager {
         Self {
             active_template: RwLock::new(None),
             current_version: RwLock::new(0),
+            submission_lock: Mutex::new(()),
         }
     }
 
@@ -40,6 +43,22 @@ impl TemplateManager {
     /// Fetches the latest work template for miners.
     pub fn get_active_work(&self) -> Option<(u64, BlockTemplate)> {
         self.active_template.read().clone()
+    }
+
+    /// Serializes mining submissions through proof verification and durable commit.
+    pub fn lock_submission(&self) -> parking_lot::MutexGuard<'_, ()> {
+        self.submission_lock.lock()
+    }
+
+    /// Invalidates the successfully committed template, but never a newer one.
+    pub fn clear_active_work(&self, version: u64) -> bool {
+        let mut active = self.active_template.write();
+        if active.as_ref().map(|(active_version, _)| *active_version) == Some(version) {
+            *active = None;
+            true
+        } else {
+            false
+        }
     }
 
     /// Validates and commits a miner's PoW solution.
