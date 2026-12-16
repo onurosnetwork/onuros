@@ -21,7 +21,7 @@ pub fn select_coins(
 
     let mut unspent: Vec<_> = notes.iter().filter(|n| !n.is_spent).cloned().collect();
     // Sort descending by note value to minimize number of inputs
-    unspent.sort_by(|a, b| b.value.cmp(&a.value));
+    unspent.sort_by_key(|a| std::cmp::Reverse(a.value));
 
     let mut selected = Vec::new();
     let mut accumulated = 0u64;
