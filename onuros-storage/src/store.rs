@@ -899,6 +899,92 @@ mod tests {
     }
 
     #[test]
+    fn test_block_supports_output_only_and_input_only_slots() {
+        let store = WormholeStore::open_ephemeral().expect("open store");
+        let initial_root = store.get_state_root().expect("initial root");
+        let block = Block {
+            header: BlockHeader {
+                previous_hash: [0; 32],
+                height: 1,
+                timestamp: 1_700_000_000,
+                state_root: [0; 32],
+                transactions_count: 3,
+                aggregate_proof_hash: [0; 32],
+                coinbase_commitment: [0; 32],
+                target_bits: 0x207fffff,
+                nonce: 0,
+            },
+            public_inputs: vec![
+                WormholePublicInputs {
+                    anchor: initial_root,
+                    nullifier: [0xA1; 32],
+                    output_commitment: [0xB1; 32],
+                    fee: 100_000,
+                    flags: 0,
+                },
+                WormholePublicInputs {
+                    anchor: initial_root,
+                    nullifier: [0xA2; 32],
+                    output_commitment: [0xB2; 32],
+                    fee: 0,
+                    flags: 0,
+                },
+                WormholePublicInputs {
+                    anchor: initial_root,
+                    nullifier: [0; 32],
+                    output_commitment: [0xB3; 32],
+                    fee: 0,
+                    flags: 0,
+                },
+            ],
+            aggregate_proof: Vec::new(),
+        };
+
+        store.commit_block(&block).expect("commit multi-output actions");
+        assert_eq!(store.get_note_count().expect("note count"), 3);
+        assert!(store.is_nullifier_spent(&[0xA1; 32]).expect("nf A1"));
+        assert!(store.is_nullifier_spent(&[0xA2; 32]).expect("nf A2"));
+        assert!(!store.is_nullifier_spent(&[0; 32]).expect("zero sentinel"));
+        for (index, commitment) in [[0xB1; 32], [0xB2; 32], [0xB3; 32]].iter().enumerate() {
+            let proof = store.get_merkle_proof(index as u64).expect("output proof");
+            let root = store.get_state_root().expect("state root");
+            assert!(proof.verify(commitment, &root));
+        }
+    }
+
+    #[test]
+    fn test_block_rejects_empty_action_slot_atomically() {
+        let store = WormholeStore::open_ephemeral().expect("open store");
+        let initial_root = store.get_state_root().expect("initial root");
+        let block = Block {
+            header: BlockHeader {
+                previous_hash: [0; 32],
+                height: 1,
+                timestamp: 1_700_000_000,
+                state_root: [0; 32],
+                transactions_count: 1,
+                aggregate_proof_hash: [0; 32],
+                coinbase_commitment: [0; 32],
+                target_bits: 0x207fffff,
+                nonce: 0,
+            },
+            public_inputs: vec![WormholePublicInputs {
+                anchor: initial_root,
+                nullifier: [0; 32],
+                output_commitment: [0; 32],
+                fee: 0,
+                flags: 0,
+            }],
+            aggregate_proof: Vec::new(),
+        };
+
+        assert!(matches!(store.commit_block(&block), Err(StorageError::EmptyTransition)));
+        assert_eq!(store.get_chain_tip().expect("tip"), None);
+        assert_eq!(store.get_note_count().expect("note count"), 0);
+        assert!(!store.is_nullifier_spent(&[0; 32]).expect("zero nullifier"));
+    }
+
+    #[test]
     fn test_stateless_storage_pruning_lifecycle() {
         let store = WormholeStore::open_ephemeral().expect("open ephemeral");
         let initial_root = store.get_state_root().unwrap();
