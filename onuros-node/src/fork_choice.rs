@@ -1,13 +1,18 @@
 //! Canonical Fork Choice & Cumulative Work Chain Selection
 
 use crate::block::BlockHeader;
-use crate::mining::bits_to_target;
+use crate::mining::{bits_to_target, is_valid_compact_target};
 
 /// Computes the approximate 128-bit work represented by a difficulty target.
 pub fn target_to_work(target_bits: u32) -> u128 {
+    // Invalid compact targets decode to zero. They must contribute zero work,
+    // never the maximum possible work.
+    if !is_valid_compact_target(target_bits) {
+        return 0;
+    }
     let target = bits_to_target(target_bits);
-    // Work = 2^256 / (target + 1)
-    // Approximate by taking top 16 bytes:
+    // Work = 2^256 / (target + 1), capped to u128.
+    // Approximate by taking the most significant 128 target bits:
     let mut top_val = 0u128;
     for i in 0..16 {
         top_val = (top_val << 8) | (target[i] as u128);
@@ -19,8 +24,9 @@ pub fn target_to_work(target_bits: u32) -> u128 {
     }
 }
 
-/// Maximum allowed reorganization depth in blocks (~8.3 minutes at 5.0-second block cadence).
-/// Reorganizations deeper than this threshold are strictly rejected to ensure finality and protect against 51% history rewrites.
+/// Local policy limit for automatic reorganizations (~8.3 minutes at 5-second blocks).
+/// This is not cryptographic finality and cannot prevent a network partition from
+/// producing divergent locally accepted chains.
 pub const MAX_REORG_DEPTH: u64 = 100;
 
 /// Evaluates competing chain branches and selects the canonical chain based on cumulative work.
@@ -37,16 +43,25 @@ impl ForkChoiceSelector {
     ) -> Result<bool, &'static str> {
         let depth = current_tip_height.saturating_sub(fork_height);
         if depth > MAX_REORG_DEPTH {
-            return Err("Deep reorganization rejected: Reorg depth exceeds consensus finality limit (MAX_REORG_DEPTH = 100)");
+            return Err("Deep reorganization rejected by local policy (MAX_REORG_DEPTH = 100)");
         }
 
         Ok(Self::is_heavier(branch_current, branch_candidate))
     }
 
-    /// Compares two competing branches. Returns true if `branch_b` has strictly more cumulative work than `branch_a`.
+    /// Compares two competing branches. Returns true if `branch_b` has strictly more
+    /// cumulative work than `branch_a`. Invalid compact targets invalidate the
+    /// candidate branch; sums saturate because this API intentionally caps work at u128.
     pub fn is_heavier(branch_a: &[BlockHeader], branch_b: &[BlockHeader]) -> bool {
-        let work_a: u128 = branch_a.iter().map(|h| target_to_work(h.target_bits)).sum();
-        let work_b: u128 = branch_b.iter().map(|h| target_to_work(h.target_bits)).sum();
+        if branch_b.iter().any(|h| !is_valid_compact_target(h.target_bits)) {
+            return false;
+        }
+        let work_a = branch_a.iter().fold(0u128, |sum, h| {
+            sum.saturating_add(target_to_work(h.target_bits))
+        });
+        let work_b = branch_b.iter().fold(0u128, |sum, h| {
+            sum.saturating_add(target_to_work(h.target_bits))
+        });
 
         if work_b > work_a {
             true
@@ -113,6 +128,27 @@ mod tests {
     }
 
     #[test]
+    fn test_invalid_compact_target_never_receives_maximum_work() {
+        assert_eq!(target_to_work(0x2100ffff), 0);
+
+        let valid = BlockHeader {
+            previous_hash: [0; 32],
+            height: 1,
+            timestamp: 1000,
+            state_root: [0; 32],
+            transactions_count: 0,
+            aggregate_proof_hash: [0; 32],
+            coinbase_commitment: [0u8; 32],
+            target_bits: 0x207fffff,
+            nonce: 0,
+        };
+        let mut invalid = valid.clone();
+        invalid.target_bits = 0x2100ffff;
+
+        assert!(!ForkChoiceSelector::is_heavier(&[valid], &[invalid]));
+    }
+
+    #[test]
     fn test_deep_reorg_rejection_at_finality_horizon() {
         let h_a = BlockHeader {
             previous_hash: [0; 32],
@@ -147,7 +183,7 @@ mod tests {
         assert!(hostile_deep_reorg.is_err());
         assert_eq!(
             hostile_deep_reorg.unwrap_err(),
-            "Deep reorganization rejected: Reorg depth exceeds consensus finality limit (MAX_REORG_DEPTH = 100)"
+            "Deep reorganization rejected by local policy (MAX_REORG_DEPTH = 100)"
         );
     }
 }
