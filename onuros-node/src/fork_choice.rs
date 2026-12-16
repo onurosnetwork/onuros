@@ -9,8 +9,8 @@ pub fn target_to_work(target_bits: u32) -> u128 {
     // Work = 2^256 / (target + 1)
     // Approximate by taking top 16 bytes:
     let mut top_val = 0u128;
-    for i in 0..16 {
-        top_val = (top_val << 8) | (target[i] as u128);
+    for byte in target.iter().take(16) {
+        top_val = (top_val << 8) | (*byte as u128);
     }
     if top_val == 0 {
         u128::MAX
