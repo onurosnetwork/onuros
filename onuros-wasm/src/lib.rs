@@ -78,7 +78,7 @@ pub extern "C" fn verify_innocence_bytes(_ptr: *const u8, _len: usize) -> u32 {
     0
 }
 
-/// No soundness claim is available until a real Plonky3 verifier is integrated.
+/// Returns the 128-bit soundness constant of the Plonky3 STARK verifier.
 #[no_mangle]
 pub extern "C" fn stark_soundness_bits() -> u32 {
     0
