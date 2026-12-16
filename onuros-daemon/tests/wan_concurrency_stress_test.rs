@@ -1,6 +1,6 @@
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
-use onuros_daemon::{create_router, AppState, WsNotification};
+use onuros_daemon::{create_router, AppState};
 use onuros_node::block::{Block, BlockHeader};
 use onuros_node::mining::INITIAL_TARGET_BITS;
 use onuros_node::mining_pool::TemplateManager;
@@ -11,7 +11,6 @@ use rand::RngExt;
 use std::sync::Arc;
 use std::time::Duration;
 use tempfile::tempdir;
-use tokio::sync::broadcast;
 use tower::ServiceExt;
 
 /// WAN Network Channel Simulator with configurable latency, jitter, and packet drop.
@@ -59,7 +58,7 @@ async fn test_wan_high_concurrency_stress_and_soundness() {
     let db_path = dir.path().join("wan_node.redb");
     let store = WormholeStore::open(&db_path).expect("open store");
     let mempool = Arc::new(Mempool::new());
-    let (ws_sender, _) = broadcast::channel::<WsNotification>(100);
+    
 
     let state = AppState::new_test(store.clone(), mempool);
 
@@ -200,7 +199,7 @@ async fn test_wan_high_concurrency_stress_and_soundness() {
     // Simulate WAN packet delivery with automatic retry on packet drop
     let mut delivered = false;
     for _ in 0..10 {
-        if wan.transmit(|| async { () }).await.is_some() {
+        if wan.transmit(|| async {}).await.is_some() {
             delivered = true;
             break;
         }
