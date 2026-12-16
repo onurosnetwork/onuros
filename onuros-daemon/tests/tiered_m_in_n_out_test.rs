@@ -104,8 +104,9 @@ fn test_tiered_multi_in_multi_out_end_to_end() {
     assert_eq!(receipts.len(), 3);
     assert!(tiered_tx.verify_integrity().is_ok());
 
-    // The transfer spends 180,000 ONRS and returns the remaining balance.
-    assert_eq!(wallet_state.spendable_balance(), 120_000);
+    // Inputs are reserved while the transaction is pending. The change output
+    // is not credited until its commitment is confirmed in canonical storage.
+    assert_eq!(wallet_state.spendable_balance(), 0);
 
     // Commit the real input/output slots as paired block actions. The block
     // statement has one row per max(inputs, outputs); zero values are explicit
