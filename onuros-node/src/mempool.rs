@@ -136,9 +136,12 @@ impl Mempool {
                 .next()
                 .and_then(|(_, hashes)| hashes.pop())
                 .ok_or("Mempool index inconsistent: missing eviction candidate")?;
-            let evicted_tx = pending
-                .remove(&evict_hash)
-                .ok_or("Mempool index inconsistent: fee entry has no pending transaction")?;
+            let Some(evicted_tx) = pending.remove(&evict_hash) else {
+                // Repair both stale indices before rejecting this admission.
+                nullifiers.remove(&evict_hash);
+                by_fee.retain(|_, hashes| !hashes.is_empty());
+                return Err("Mempool index inconsistent: fee entry has no pending transaction");
+            };
             nullifiers.remove(&evicted_tx.public_inputs.nullifier);
             by_fee.retain(|_, hashes| !hashes.is_empty());
         }
