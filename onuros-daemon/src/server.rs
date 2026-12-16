@@ -485,7 +485,7 @@ async fn get_mining_work(
     }
     let miner_address = mayo_core::MayoAddress(address_bytes);
 
-    let (version, mut template) = state.template_manager.get_active_work().ok_or((
+    let (version, template) = state.template_manager.get_active_work().ok_or((
         StatusCode::SERVICE_UNAVAILABLE,
         "No active mining template".to_string(),
     ))?;
