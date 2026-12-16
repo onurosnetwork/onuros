@@ -57,11 +57,12 @@ fn bench_disk_storage_scale() {
             coinbase_commitment: [0u8; 32],
         };
 
-        let block = Block {
+        let mut block = Block {
             header,
             public_inputs,
             aggregate_proof: vec![0xAB; 150_000],
         };
+    block.header.state_root = store.preview_state_root(&block.public_inputs, &block.header.coinbase_commitment).expect("preview post-block state root");
 
         let start_commit = Instant::now();
         store.commit_block(&block).expect("commit block");
