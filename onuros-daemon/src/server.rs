@@ -17,14 +17,10 @@ use axum::{
     routing::{get, post},
     Json, Router,
 };
-use mayo_core::{MayoAddress, MayoPublicKey, MayoSignature, MAYO3_PUBLIC_KEY_BYTES, MAYO3_SIGNATURE_BYTES};
 use std::sync::Arc;
 use tokio::sync::broadcast;
 use onuros_node::Mempool;
-use onuros_protocol::{
-    CheckpointProof, FuzzyNoteCandidate, FuzzySyncQuery, MerkleProof, Note, WormholePublicInputs,
-    WormholeTransaction, MERKLE_DEPTH, WORMHOLE_PUBLIC_INPUT_BYTES,
-};
+use onuros_protocol::{CheckpointProof, FuzzyNoteCandidate, FuzzySyncQuery};
 use onuros_storage::WormholeStore;
 
 #[derive(Clone)]
