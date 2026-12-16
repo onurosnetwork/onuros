@@ -22,11 +22,11 @@ fn mine_header(mut header: BlockHeader) -> BlockHeader {
 #[tokio::test]
 async fn test_p2p_gossip_and_peer_management() {
     let node1_net = NetworkService::new(10);
-    let (tx1_to_2, mut rx2_from_1) = mpsc::unbounded_channel::<P2pMessage>();
+    let (tx1_to_2, mut rx2_from_1) = mpsc::channel::<P2pMessage>(8);
 
-    // Register bidirectional peer channel
+    // Complete peer admission before registering its bounded bidirectional channel.
+    node1_net.peer_manager.update_peer("node2", 0, [0; 32]).expect("admit peer");
     node1_net.register_peer("node2", tx1_to_2).expect("register peer");
-    node1_net.peer_manager.update_peer("node2", 0, [0; 32]).expect("update peer");
 
     // 1. Broadcast Block payload from Node 1
     let dummy_block_bytes = vec![0xAA, 0xBB, 0xCC, 0xDD];
