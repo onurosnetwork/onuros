@@ -75,6 +75,9 @@ fn handle_create_transfer(body: &[u8]) -> Result<Vec<u8>, String> {
         serde_json::from_slice(body).map_err(|e| format!("Invalid JSON: {e}"))?;
 
     let seed_bytes = hex::decode(&params.seed_hex).map_err(|e| format!("Invalid seed hex: {e}"))?;
+    if seed_bytes.len() != 32 {
+        return Err("Seed must be exactly 32 bytes".to_string());
+    }
     let mut seed = [0u8; 32];
     seed.copy_from_slice(&seed_bytes);
 
@@ -89,6 +92,9 @@ fn handle_create_transfer(body: &[u8]) -> Result<Vec<u8>, String> {
         .map_err(|e| format!("Invalid in blinding: {e}"))?;
     let in_secret_b = hex::decode(&params.spending_secret_hex)
         .map_err(|e| format!("Invalid in secret: {e}"))?;
+    if in_blinding_b.len() != 32 || in_secret_b.len() != 32 {
+        return Err("Input blinding and spending secret must each be exactly 32 bytes".to_string());
+    }
     let mut in_blinding = [0u8; 32];
     in_blinding.copy_from_slice(&in_blinding_b);
     let mut spending_secret = [0u8; 32];
@@ -103,6 +109,9 @@ fn handle_create_transfer(body: &[u8]) -> Result<Vec<u8>, String> {
         &params.recipient_address
     };
     let recip_bytes = hex::decode(recip_hex).map_err(|e| format!("Invalid recipient hex: {e}"))?;
+    if recip_bytes.len() != 32 {
+        return Err("Recipient address must be exactly 32 bytes".to_string());
+    }
     let mut recip_arr = [0u8; 32];
     recip_arr.copy_from_slice(&recip_bytes);
     let recip_addr = mayo_core::MayoAddress(recip_arr);
@@ -113,6 +122,12 @@ fn handle_create_transfer(body: &[u8]) -> Result<Vec<u8>, String> {
     let output_note = onuros_protocol::Note::new(recip_addr, params.amount, out_blinding);
 
     let anchor_b = hex::decode(&params.anchor_hex).map_err(|e| format!("Invalid anchor hex: {e}"))?;
+    if anchor_b.len() != 32 {
+        return Err("Anchor must be exactly 32 bytes".to_string());
+    }
+    if params.merkle_siblings_hex.len() != onuros_protocol::MERKLE_DEPTH {
+        return Err(format!("Merkle proof must contain exactly {} siblings", onuros_protocol::MERKLE_DEPTH));
+    }
     let mut anchor = [0u8; 32];
     anchor.copy_from_slice(&anchor_b);
 
@@ -124,6 +139,9 @@ fn handle_create_transfer(body: &[u8]) -> Result<Vec<u8>, String> {
         .take(onuros_protocol::MERKLE_DEPTH)
     {
         let b = hex::decode(sib_hex).map_err(|e| format!("Invalid sibling hex: {e}"))?;
+        if b.len() != 32 {
+            return Err("Each Merkle sibling must be exactly 32 bytes".to_string());
+        }
         siblings[i].copy_from_slice(&b);
     }
     let merkle_proof = onuros_protocol::MerkleProof {
@@ -229,7 +247,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         })
         .with_url("wormhole://localhost")
-        .with_devtools(true)
+        .with_devtools(cfg!(debug_assertions))
         .build(&window)?;
 
     event_loop.run(move |event, _, control_flow| {
