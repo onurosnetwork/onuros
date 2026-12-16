@@ -41,23 +41,24 @@ impl LightClient {
             return Err("Header target does not match the consensus difficulty adjustment");
         }
 
-        // 3. Proof of Work check
-        if !check_pow(&header) {
-            return Err("Header failed Proof of Work check");
-        }
-
-        // 4. Chain continuity check
+        // 3. Chain continuity check. Checked arithmetic prevents a malicious
+        // maximum-height tip/checkpoint from wrapping the expected next height.
         if let Some(tip) = &self.tip_header {
-            if header.height != tip.height + 1 {
+            if tip.height.checked_add(1) != Some(header.height) {
                 return Err("Non-sequential header height");
             }
             if header.previous_hash != tip.hash() {
                 return Err("Header does not chain to current tip hash");
             }
         } else if let Some(cp) = &self.verified_checkpoint {
-            if header.height != cp.end_height + 1 {
+            if cp.end_height.checked_add(1) != Some(header.height) {
                 return Err("Header height does not match checkpoint end height");
             }
+        }
+
+        // 4. Proof of Work check
+        if !check_pow(&header) {
+            return Err("Header failed Proof of Work check");
         }
 
         self.tip_header = Some(header.clone());
@@ -113,6 +114,40 @@ mod tests {
         );
         assert!(client.tip_header.is_none());
         assert!(client.headers_chain.is_empty());
+    }
+
+    #[test]
+    fn test_light_client_rejects_height_overflow_without_wrapping() {
+        let tip = BlockHeader {
+            previous_hash: [0; 32],
+            height: u64::MAX,
+            timestamp: 1_000,
+            state_root: [0; 32],
+            transactions_count: 0,
+            aggregate_proof_hash: [0; 32],
+            coinbase_commitment: [0; 32],
+            target_bits: crate::mining::INITIAL_TARGET_BITS,
+            nonce: 0,
+        };
+        let mut client = LightClient {
+            verified_checkpoint: None,
+            tip_header: Some(tip.clone()),
+            headers_chain: Vec::new(),
+        };
+        let next = BlockHeader {
+            previous_hash: tip.hash(),
+            height: 0,
+            timestamp: 1_001,
+            state_root: [0; 32],
+            transactions_count: 0,
+            aggregate_proof_hash: [0; 32],
+            coinbase_commitment: [0; 32],
+            target_bits: crate::mining::INITIAL_TARGET_BITS,
+            nonce: 0,
+        };
+
+        assert_eq!(client.apply_header(next, 1_001), Err("Non-sequential header height"));
+        assert_eq!(client.tip_header.as_ref().unwrap().height, u64::MAX);
     }
 
     #[test]
