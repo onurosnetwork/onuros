@@ -104,9 +104,10 @@ fn test_tiered_multi_in_multi_out_end_to_end() {
     assert_eq!(receipts.len(), 3);
     assert!(tiered_tx.verify_integrity().is_ok());
 
-    // Inputs are reserved while the transaction is pending. The change output
+    // Only the two selected 100,000-unit inputs are reserved. The third
+    // 100,000-unit note was not needed and remains spendable; pending change
     // is not credited until its commitment is confirmed in canonical storage.
-    assert_eq!(wallet_state.spendable_balance(), 0);
+    assert_eq!(wallet_state.spendable_balance(), 100_000);
 
     // Commit the real input/output slots as paired block actions. The block
     // statement has one row per max(inputs, outputs); zero values are explicit
