@@ -238,7 +238,7 @@ fn test_multi_slot_air_rejects_early_final_row_marker() {
     trace.values[5] = Val::new(1);
     let config = create_stark_config(2, 16);
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        prove(&config, &MultiSlotTransitionAir, trace)
+        prove(&config, &MultiSlotTransitionAir, trace, &[])
     }));
     assert!(matches!(result, Ok(Err(_))), "an early terminal marker must be rejected");
 }
