@@ -38,7 +38,7 @@ fn is_well_formed_branch(branch: &[BlockHeader]) -> bool {
     }
 
     branch.windows(2).all(|pair| {
-        pair[1].height == pair[0].height.saturating_add(1)
+        pair[0].height.checked_add(1) == Some(pair[1].height)
             && pair[1].previous_hash == pair[0].hash()
     })
 }
@@ -55,7 +55,10 @@ impl ForkChoiceSelector {
         branch_current: &[BlockHeader],
         branch_candidate: &[BlockHeader],
     ) -> Result<bool, &'static str> {
-        let depth = current_tip_height.saturating_sub(fork_height);
+        if fork_height > current_tip_height {
+            return Err("Fork height cannot exceed the current canonical tip");
+        }
+        let depth = current_tip_height - fork_height;
         if depth > MAX_REORG_DEPTH {
             return Err("Deep reorganization rejected by local policy (MAX_REORG_DEPTH = 100)");
         }
@@ -303,4 +306,13 @@ mod tests {
             "Deep reorganization rejected by local policy (MAX_REORG_DEPTH = 100)"
         );
     }
+    #[test]
+    fn fork_choice_rejects_fork_height_above_current_tip() {
+        let result = ForkChoiceSelector::should_reorganize(10, 11, &[], &[]);
+        assert_eq!(
+            result,
+            Err("Fork height cannot exceed the current canonical tip")
+        );
+    }
+
 }
