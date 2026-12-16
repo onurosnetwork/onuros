@@ -269,6 +269,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                         hashes.fetch_add(100_000, Ordering::Relaxed);
                     }
                 }
+                hashes.fetch_add(local_hashes % 100_000, Ordering::Relaxed);
             }));
         }
 
@@ -287,6 +288,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
 
         job_active.store(false, Ordering::Relaxed);
+        for worker in workers {
+            if worker.join().is_err() {
+                eprintln!("[!] A mining worker thread terminated unexpectedly.");
+            }
+        }
 
         if solved_nonce != 0 {
             println!("    [!] Valid nonce found! Nonce: {}", solved_nonce);
@@ -315,6 +321,29 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         } else {
             // Check for new job immediately
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn compact_target_round_trips_canonical_values() {
+        for bits in [0x1f07_ffff, 0x1f1f_ffff] {
+            assert!(is_valid_compact_target(bits), "expected valid target {bits:#010x}");
+            let target = bits_to_target(bits);
+            assert_ne!(target, [0; 32]);
+            assert_eq!(target_to_bits(&target), bits);
+        }
+    }
+
+    #[test]
+    fn compact_target_rejects_zero_negative_and_overflow() {
+        for bits in [0, 0x1f00_0000, 0x1f80_7fff, 0x2100_7fff] {
+            assert!(!is_valid_compact_target(bits), "accepted invalid target {bits:#010x}");
+            assert_eq!(bits_to_target(bits), [0; 32]);
         }
     }
 }
