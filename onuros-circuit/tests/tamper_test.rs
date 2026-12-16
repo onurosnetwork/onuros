@@ -193,6 +193,28 @@ fn test_tamper_multi_slot_dummy_with_value_fails_stark() {
 }
 
 
+
+#[test]
+fn test_multi_slot_trace_rejects_values_outside_29_bit_total_range() {
+    let mut rng = rand::rng();
+    let mut tree = IncrementalMerkleTree::new();
+    let sender = MayoKeyPair::generate(&mut rng).expect("sender");
+    let recipient = MayoKeyPair::generate(&mut rng).expect("recipient");
+    let input = Note::new(sender.public_key.address(), 600_000_000, [0x39; 32]);
+    let leaf = tree.append(input.commitment());
+    let proof = tree.prove(leaf).expect("proof");
+    let output = Note::new(recipient.public_key.address(), 590_000_000, [0x3A; 32]);
+    let tx = TieredTransaction::create(
+        TransactionTier::Standard2x2, &sender,
+        vec![(input, [0x3B; 32], proof)], vec![(output, [0u8; 64])],
+        tree.root(), 10_000_000, &mut rng,
+    ).expect("transaction construction");
+    assert!(
+        generate_multi_slot_trace(&tx, 8).is_err(),
+        "multi-slot trace generation must reject totals that cannot be represented safely in the AIR"
+    );
+}
+
 #[test]
 fn test_multi_slot_air_rejects_missing_final_row_marker() {
     let mut rng = rand::rng();
