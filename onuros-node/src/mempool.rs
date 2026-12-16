@@ -125,20 +125,21 @@ impl Mempool {
             // Remove stale empty fee buckets before selecting the eviction
             // candidate, otherwise an empty first bucket can block eviction.
             by_fee.retain(|_, hashes| !hashes.is_empty());
-            let lowest_fee = by_fee.keys().next().copied();
-            if lowest_fee.is_some_and(|lowest| fee <= lowest) {
+            let lowest_fee = by_fee.keys().next().copied()
+                .ok_or("Mempool index inconsistent: pending transactions have no fee entries")?;
+            if fee <= lowest_fee {
                 return Err("Mempool full: Fee too low for priority admission");
             }
 
             let evict_hash = by_fee
                 .iter_mut()
                 .next()
-                .and_then(|(_, hashes)| hashes.pop());
-            if let Some(evict_hash) = evict_hash {
-                if let Some(evicted_tx) = pending.remove(&evict_hash) {
-                    nullifiers.remove(&evicted_tx.public_inputs.nullifier);
-                }
-            }
+                .and_then(|(_, hashes)| hashes.pop())
+                .ok_or("Mempool index inconsistent: missing eviction candidate")?;
+            let evicted_tx = pending
+                .remove(&evict_hash)
+                .ok_or("Mempool index inconsistent: fee entry has no pending transaction")?;
+            nullifiers.remove(&evicted_tx.public_inputs.nullifier);
             by_fee.retain(|_, hashes| !hashes.is_empty());
         }
 
@@ -231,6 +232,10 @@ impl Mempool {
                 if let Some(tx) = pending.remove(&hash) {
                     nullifiers.remove(&tx.public_inputs.nullifier);
                     batch.push(tx);
+                } else {
+                    // Repair a stale fee-index entry so it cannot leave a
+                    // phantom nullifier reservation blocking future spends.
+                    nullifiers.remove(&hash);
                 }
                 if batch.len() >= max_count {
                     break;
@@ -366,6 +371,29 @@ mod tests {
         mempool.submit(replacement).expect("new transaction uses freed slot");
         assert!(mempool.reinsert_orphaned(orphaned));
         assert_eq!(mempool.size(), 2, "restoration must not silently drop an admitted transaction");
+    }
+
+    #[test]
+    fn draining_stale_fee_entry_clears_phantom_nullifier_reservation() {
+        let mempool = Mempool::new();
+        let phantom = [0xE1; 32];
+        mempool.spent_nullifiers.write().insert(phantom);
+        mempool.by_fee.write().entry(MIN_FEE_ATOMIC_ONRS).or_default().push(phantom);
+
+        assert!(mempool.drain_batch(1).is_empty());
+        assert!(!mempool.spent_nullifiers.read().contains(&phantom));
+        assert!(mempool.by_fee.read().is_empty());
+    }
+
+    #[test]
+    fn full_mempool_fails_closed_when_fee_index_is_inconsistent() {
+        let mempool = Mempool::new_with_capacity(1);
+        let existing = dummy_tx(1_000_000, MIN_FEE_ATOMIC_ONRS);
+        let candidate = dummy_tx(1_000_000, MIN_FEE_ATOMIC_ONRS + 1);
+        mempool.pending.write().insert(existing.public_inputs.nullifier, existing);
+        let result = mempool.submit(candidate);
+        assert!(result.is_err());
+        assert_eq!(mempool.size(), 1);
     }
 
 }
