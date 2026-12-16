@@ -259,7 +259,7 @@ mod tests {
         let accepted = handles
             .into_iter()
             .map(|handle| handle.join().expect("submission thread"))
-            .filter(Result::is_ok)
+            .filter(|result| result.is_ok())
             .count();
 
         assert_eq!(accepted, 1, "only one concurrent spend may reserve a nullifier");
