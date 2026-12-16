@@ -293,7 +293,7 @@ async fn main() {
                             if let Some(solved_block) = template.mine_solution(0, 50_000_000) {
                                 let current_tip = store_for_mine.get_chain_tip().ok().flatten().map(|(h, _)| h).unwrap_or(0);
                                 if solved_block.header.height > current_tip {
-                                    if let Ok(()) = store_for_mine.commit_block(&solved_block) {
+                                    if onuros_daemon::CircuitProver::verify_block_stark_proof(&solved_block).is_ok() && store_for_mine.commit_block(&solved_block).is_ok() {
                                         info!(
                                             "Consensus block #{} mined ({} txs, PoW nonce: {}, pool distributions: {})",
                                             solved_block.header.height,
