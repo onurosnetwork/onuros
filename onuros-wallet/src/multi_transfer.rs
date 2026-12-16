@@ -167,7 +167,7 @@ mod tests {
             TrackedNote::new(1, [1; 32], [2; 32], 0),
             TrackedNote::new(u64::MAX, [3; 32], [4; 32], 1),
         ];
-        assert_eq!(select_coins(&notes, u64::MAX, 0, 2).unwrap_err(), "Selected note total overflow");
+        assert_eq!(select_coins(&notes, u64::MAX, 0, 2).err().expect("overflow must be rejected"), "Selected note total overflow");
     }
 
     #[test]
