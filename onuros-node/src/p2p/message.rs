@@ -49,7 +49,14 @@ impl P2pMessage {
     /// Serializes message into length-prefixed bytes for TCP streaming.
     pub fn encode_frame(&self) -> Result<Vec<u8>, serde_json::Error> {
         let payload = serde_json::to_vec(self)?;
-        let len = payload.len() as u32;
+        if payload.len() > MAX_P2P_FRAME_SIZE {
+            return Err(<serde_json::Error as serde::ser::Error>::custom(
+                "P2P frame exceeded max allowable size",
+            ));
+        }
+        let len = u32::try_from(payload.len()).map_err(|_| {
+            <serde_json::Error as serde::ser::Error>::custom("P2P frame length exceeds u32")
+        })?;
         let mut frame = Vec::with_capacity(4 + payload.len());
         frame.extend_from_slice(&len.to_be_bytes());
         frame.extend_from_slice(&payload);
