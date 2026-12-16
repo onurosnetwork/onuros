@@ -1,7 +1,7 @@
 //! Canonical Fork Choice & Cumulative Work Chain Selection
 
 use crate::block::BlockHeader;
-use crate::mining::{bits_to_target, check_pow, is_valid_compact_target};
+use crate::mining::{bits_to_target, check_pow, is_valid_compact_target, INITIAL_TARGET_BITS};
 
 /// Computes the approximate 128-bit work represented by a difficulty target.
 pub fn target_to_work(target_bits: u32) -> u128 {
