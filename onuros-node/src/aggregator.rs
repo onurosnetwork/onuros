@@ -2,24 +2,19 @@
 
 use crate::block::Block;
 use crate::mempool::Mempool;
-use std::collections::HashSet;
 use onuros_protocol::{IncrementalMerkleTree, WormholeTransaction};
 
 /// Aggregator responsible for batching Wormhole transactions into canonical blocks.
 pub struct BlockAggregator {
     current_height: u64,
-    previous_block_hash: [u8; 32],
     state_tree: IncrementalMerkleTree,
-    spent_nullifiers: HashSet<[u8; 32]>,
 }
 
 impl BlockAggregator {
     pub fn new(initial_tree: IncrementalMerkleTree) -> Self {
         Self {
             current_height: 0,
-            previous_block_hash: [0u8; 32],
             state_tree: initial_tree,
-            spent_nullifiers: HashSet::new(),
         }
     }
 
