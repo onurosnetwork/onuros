@@ -29,6 +29,9 @@ impl NetworkService {
         if self.peer_manager.is_banned(peer_id) {
             return Err("Cannot connect banned peer");
         }
+        if !self.peer_manager.contains_peer(peer_id) {
+            return Err("Peer must complete handshake admission before channel registration");
+        }
         self.outbound_channels.write().insert(peer_id.to_string(), sender);
         Ok(())
     }
