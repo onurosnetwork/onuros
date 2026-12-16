@@ -34,6 +34,8 @@ pub enum StorageError {
     DoubleSpend(u64),
     #[error("Block contains duplicate nullifiers within the same block")]
     DuplicateNullifierInBlock,
+    #[error("Block contains an empty transition with neither a nullifier nor an output commitment")]
+    EmptyTransition,
     #[error("State inconsistency: {0}")]
     InconsistentState(&'static str),
     #[error("Rollback error: {0}")]
@@ -174,18 +176,28 @@ impl WormholeStore {
             let mut spent_nullifiers = Vec::with_capacity(block.public_inputs.len());
             let mut block_nullifiers = HashSet::with_capacity(block.public_inputs.len());
             for pi in &block.public_inputs {
-                if !block_nullifiers.insert(pi.nullifier) {
-                    return Err(StorageError::DuplicateNullifierInBlock);
+                let has_nullifier = pi.nullifier != [0u8; 32];
+                let has_output = pi.output_commitment != [0u8; 32];
+                if !has_nullifier && !has_output {
+                    return Err(StorageError::EmptyTransition);
                 }
-                if let Some(entry) = nullifiers_tab.get(&pi.nullifier)? {
-                    return Err(StorageError::DoubleSpend(entry.value()));
+                // An all-zero nullifier is the canonical "no input in this
+                // slot" marker used when a transaction has more outputs than
+                // inputs. It is never inserted into the spent-nullifier set.
+                if has_nullifier {
+                    if !block_nullifiers.insert(pi.nullifier) {
+                        return Err(StorageError::DuplicateNullifierInBlock);
+                    }
+                    if let Some(entry) = nullifiers_tab.get(&pi.nullifier)? {
+                        return Err(StorageError::DoubleSpend(entry.value()));
+                    }
+                    spent_nullifiers.push(pi.nullifier);
                 }
-                spent_nullifiers.push(pi.nullifier);
             }
 
-            // 3. Mark nullifiers as spent at this block height
-            for pi in &block.public_inputs {
-                nullifiers_tab.insert(&pi.nullifier, block.header.height)?;
+            // 3. Mark only real (non-zero) nullifiers as spent at this block height.
+            for nullifier in &spent_nullifiers {
+                nullifiers_tab.insert(nullifier, block.header.height)?;
             }
 
             // 4. Append output note commitments to persistent state tree and track deltas
@@ -194,6 +206,12 @@ impl WormholeStore {
             let mut new_root = prior_state_root;
 
             for pi in &block.public_inputs {
+                // An all-zero commitment is the canonical "no output in this
+                // slot" marker used when a transaction has more inputs than
+                // outputs. It is not a note and must not enter the Merkle tree.
+                if pi.output_commitment == [0u8; 32] {
+                    continue;
+                }
                 new_root = self.state_tree.append_with_deltas(
                     &mut leaves_tab,
                     &mut nodes_tab,
@@ -243,7 +261,10 @@ impl WormholeStore {
             undo_tab.insert(block.header.height, undo_encoded.as_slice())?;
 
             // 8. Store 32-byte compact block filter for Zero-Scan oblivious wallet sync
-            let commitments: Vec<[u8; 32]> = block.public_inputs.iter().map(|pi| pi.output_commitment).collect();
+            let commitments: Vec<[u8; 32]> = block.public_inputs.iter()
+                .map(|pi| pi.output_commitment)
+                .filter(|commitment| *commitment != [0u8; 32])
+                .collect();
             let filter = onuros_protocol::CompactBlockFilter::build(&commitments, &block.header.coinbase_commitment);
             filters_tab.insert(block.header.height, &filter.bytes)?;
 
