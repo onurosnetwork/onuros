@@ -170,6 +170,13 @@ impl TieredPublicInputs {
         let mut flags_b = [0u8; 8];
         flags_b.copy_from_slice(&bytes[cursor..cursor + 8]);
         let flags = u64::from_le_bytes(flags_b);
+        cursor += 8;
+
+        // Reject trailing bytes so each public statement has exactly one
+        // canonical wire encoding. Ignoring suffixes permits malleable payloads.
+        if cursor != bytes.len() {
+            return Err("Trailing bytes in tiered public inputs");
+        }
 
         Ok(Self {
             tier,
@@ -474,6 +481,26 @@ mod tests {
         let decoded_pi = TieredPublicInputs::decode(&bytes).expect("decode pi");
         assert_eq!(tx.public_inputs, decoded_pi);
     }
+
+    #[test]
+    fn test_decode_rejects_trailing_bytes() {
+        let statement = TieredPublicInputs {
+            tier: TransactionTier::Standard2x2,
+            anchor: [0xA1; 32],
+            nullifiers: vec![[0xB1; 32]; 2],
+            output_commitments: vec![[0xC1; 32]; 2],
+            fee: 10_000,
+            flags: 0,
+        };
+        let mut encoded = statement.encode();
+        encoded.push(0);
+
+        assert_eq!(
+            TieredPublicInputs::decode(&encoded),
+            Err("Trailing bytes in tiered public inputs")
+        );
+    }
+
     #[test]
     fn test_integrity_rejects_malformed_public_statement_lengths_without_panicking() {
         let mut rng = rand::rng();
