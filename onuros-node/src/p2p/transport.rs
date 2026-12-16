@@ -2,6 +2,7 @@
 
 use crate::p2p::message::{P2pMessage, MAX_P2P_FRAME_SIZE, P2P_MAGIC, PROTOCOL_VERSION};
 use crate::p2p::service::NetworkService;
+use crate::p2p::peer::PENALTY_PROTOCOL_VIOLATION;
 use std::sync::Arc;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -149,7 +150,13 @@ pub async fn handle_p2p_connection(
         let msg = tokio::select! {
             result = timeout(P2P_IDLE_TIMEOUT, read_p2p_message(&mut reader)) => match result {
                 Ok(Ok(message)) => message,
-                Ok(Err(_)) | Err(_) => break,
+                Ok(Err(error)) => {
+                    if error.kind() == std::io::ErrorKind::InvalidData {
+                        network.peer_manager.penalize_peer(&peer_addr, PENALTY_PROTOCOL_VIOLATION);
+                    }
+                    break;
+                }
+                Err(_) => break,
             },
             _ = &mut writer_handle => break,
         };
@@ -178,6 +185,7 @@ pub async fn handle_p2p_connection(
                         maximum = MAX_BLOCKS_PER_RESPONSE,
                         "Rejecting oversized P2P blocks response"
                     );
+                    network.peer_manager.penalize_peer(&peer_addr, PENALTY_PROTOCOL_VIOLATION);
                     break;
                 }
                 for payload in blocks_payload {
@@ -197,7 +205,12 @@ pub async fn handle_p2p_connection(
                     network.broadcast_tx(tx_bytes);
                 }
             }
-            P2pMessage::Hello { .. } => {}
+            P2pMessage::Hello { .. } => {
+                // Hello is legal only as the first message. Repeated handshakes
+                // after admission are protocol violations, not harmless gossip.
+                network.peer_manager.penalize_peer(&peer_addr, PENALTY_PROTOCOL_VIOLATION);
+                break;
+            }
         }
     }
 
