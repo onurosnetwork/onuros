@@ -3,7 +3,8 @@
 //! reported as network capacity or production throughput.
 
 use onuros_daemon::{BlockAssemblerService, CircuitProver, WsNotification};
-use onuros_node::{Block, Mempool};
+use onuros_node::{Block, BlockHeader, Mempool};
+use onuros_node::mining::INITIAL_TARGET_BITS;
 use onuros_storage::WormholeStore;
 use std::sync::Arc;
 use tokio::sync::broadcast;
@@ -11,7 +12,17 @@ use tokio::sync::broadcast;
 #[test]
 fn proof_and_block_production_paths_fail_closed() {
     let block = Block {
-        header: Default::default(),
+        header: BlockHeader {
+            previous_hash: [0; 32],
+            height: 1,
+            timestamp: 1_700_000_000,
+            state_root: [0; 32],
+            transactions_count: 0,
+            aggregate_proof_hash: [0; 32],
+            coinbase_commitment: [0; 32],
+            target_bits: INITIAL_TARGET_BITS,
+            nonce: 0,
+        },
         public_inputs: Vec::new(),
         aggregate_proof: vec![0xAB; 150_000],
     };
