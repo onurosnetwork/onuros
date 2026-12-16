@@ -230,7 +230,7 @@ async fn get_network_stats_route(
     let recent_headers = state
         .store
         .get_recent_headers(60)
-        .unwrap_or_default();
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     let mut avg_block_time = 5.0f64;
     let mut current_target_bits = 0x1f07ffffu32;
 
@@ -358,8 +358,12 @@ async fn verify_checkpoint_route(
 async fn get_prune_status(
     State(state): State<AppState>,
 ) -> Result<Json<PruneStatusResponse>, (StatusCode, String)> {
-    let pruned_height = state.store.get_pruned_height().unwrap_or(0);
-    let current_tip = state.store.get_chain_tip().ok().flatten().map(|(h, _)| h).unwrap_or(0);
+    let pruned_height = state.store.get_pruned_height()
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let current_tip = state.store.get_chain_tip()
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .map(|(height, _)| height)
+        .unwrap_or(0);
     Ok(Json(PruneStatusResponse {
         pruned_height,
         current_tip,
