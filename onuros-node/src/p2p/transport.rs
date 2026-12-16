@@ -148,6 +148,18 @@ pub async fn handle_p2p_connection(
                 }
             }
             P2pMessage::BlocksResponse { blocks_payload } => {
+                // A peer must not exceed the maximum response size requested
+                // by this protocol version. Reject the whole response before
+                // invoking any block-import callbacks.
+                if blocks_payload.len() > MAX_BLOCKS_PER_RESPONSE as usize {
+                    tracing::warn!(
+                        peer = %peer_addr,
+                        received = blocks_payload.len(),
+                        maximum = MAX_BLOCKS_PER_RESPONSE,
+                        "Rejecting oversized P2P blocks response"
+                    );
+                    break;
+                }
                 for payload in blocks_payload {
                     on_block_received(payload);
                 }
@@ -172,6 +184,17 @@ pub async fn handle_p2p_connection(
     writer_handle.abort();
     network.unregister_peer(&peer_addr);
     Ok(())
+}
+
+#[cfg(test)]
+mod response_limit_tests {
+    use super::MAX_BLOCKS_PER_RESPONSE;
+
+    #[test]
+    fn blocks_response_limit_is_exactly_the_protocol_maximum() {
+        assert!(MAX_BLOCKS_PER_RESPONSE as usize == 500);
+        assert!((MAX_BLOCKS_PER_RESPONSE as usize) <= u16::MAX as usize);
+    }
 }
 
 /// Starts an inbound TCP listener accepting incoming peer connections.
