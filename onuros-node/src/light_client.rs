@@ -30,20 +30,20 @@ impl LightClient {
 
     /// Verifies and appends a new block header extending the light client's tip.
     pub fn apply_header(&mut self, header: BlockHeader, current_time: u64) -> Result<(), &'static str> {
-        // 1. Proof of Work check
-        if !check_pow(&header) {
-            return Err("Header failed Proof of Work check");
-        }
-
-        // 2. Timestamp and MTP guards
+        // 1. Timestamp and MTP guards
         verify_timestamp_guards(&header, &self.headers_chain, current_time)?;
 
-        // 3. Enforce the deterministic next difficulty target. Checking only
+        // 2. Enforce the deterministic next difficulty target. Checking only
         // that the supplied compact target is syntactically valid would allow
         // a peer to choose an easier target and present a low-work header.
         let expected_target_bits = calculate_next_target_bits(&self.headers_chain);
         if expected_target_bits == 0 || header.target_bits != expected_target_bits {
             return Err("Header target does not match the consensus difficulty adjustment");
+        }
+
+        // 3. Proof of Work check
+        if !check_pow(&header) {
+            return Err("Header failed Proof of Work check");
         }
 
         // 4. Chain continuity check
