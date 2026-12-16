@@ -168,6 +168,18 @@ mod tests {
         )
         .expect("tx");
 
+        // Direct block construction must re-verify transactions instead of
+        // trusting that every caller used the mempool first.
+        let mut tampered_tx = tx.clone();
+        tampered_tx.output_note.value += 1;
+        let mut bypassed_mempool_aggregator = BlockAggregator::new(IncrementalMerkleTree::new());
+        let untouched_root = bypassed_mempool_aggregator.state_root();
+        assert!(bypassed_mempool_aggregator
+            .build_block_from_transactions(&[tampered_tx], 1_700_000_000)
+            .is_err());
+        assert_eq!(bypassed_mempool_aggregator.current_height(), 0);
+        assert_eq!(bypassed_mempool_aggregator.state_root(), untouched_root);
+
         // 3. Mempool submission
         let mempool = Mempool::new();
         mempool.submit(tx.clone()).expect("mempool submit");
