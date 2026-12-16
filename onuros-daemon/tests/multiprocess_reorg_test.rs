@@ -245,7 +245,8 @@ async fn test_storage_reorg_fork_choice_and_template_staleness_with_test_fixture
     template_mgr.update_template(t2);
 
     // Miner submitting solution for obsolete version 1 must be rejected
-    let stale_res = template_mgr.submit_solution(v1, mined.header.nonce, work1.shielded_coinbase_note.clone());
+    let stale_res =
+        template_mgr.submit_solution(v1, mined.header.nonce, work1.shielded_coinbase_note.clone());
     assert!(
         stale_res.is_err(),
         "Stale template solution must be rejected under rapid block turnover"
