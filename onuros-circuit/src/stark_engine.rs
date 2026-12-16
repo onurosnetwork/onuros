@@ -82,7 +82,7 @@ fn decompose_29bit(val: u64) -> (u32, u32, [Val; 29]) {
 
 /// Generates a genuine Plonky3 STARK execution trace for Wormhole State Transitions with 29-bit range checks.
 pub fn generate_transition_trace(transactions: &[WormholeTransaction], min_rows: usize) -> RowMajorMatrix<Val> {
-    let rows = min_rows.max(transactions.len().next_power_of_two().max(8));
+    let rows = min_rows.max(transactions.len().next_power_of_two().max(8)).next_power_of_two();
     let mut values = Vec::with_capacity(rows * WORMHOLE_AIR_WIDTH);
 
     for tx in transactions {
@@ -201,7 +201,7 @@ pub fn generate_multi_slot_trace(
 
 /// Generates a genuine Plonky3 STARK execution trace for MAYO-3 Quadratic Form Evaluations with 4-bit nibble proofs.
 pub fn generate_mayo_air_trace(terms: &[(Val, Val, Val, Val)], min_rows: usize) -> RowMajorMatrix<Val> {
-    let rows = min_rows.max(terms.len().next_power_of_two().max(8));
+    let rows = min_rows.max(terms.len().next_power_of_two().max(8)).next_power_of_two();
     let mut values = Vec::with_capacity(rows * MAYO_AIR_WIDTH);
     let mut acc = Val::new(0);
 
@@ -255,7 +255,7 @@ pub fn generate_recursive_trace(
     child2_out: &[u8; 32],
     min_rows: usize,
 ) -> RowMajorMatrix<Val> {
-    let rows = min_rows.max(8);
+    let rows = min_rows.max(8).next_power_of_two();
     let mut values = Vec::with_capacity(rows * RECURSIVE_AIR_WIDTH);
 
     let c1_in = hash_to_limbs(child1_in);
