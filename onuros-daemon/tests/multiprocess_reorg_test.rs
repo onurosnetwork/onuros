@@ -98,6 +98,7 @@ async fn test_four_node_live_tcp_testbed_and_deep_nested_reorg() {
         fee: 50,
         flags: 0,
     };
+    let root_1a = node1.store.preview_state_root(&[pi_a1.clone()], &[0; 32]).expect("preview branch A root");
     let block_1a = mine_block(Block {
         header: BlockHeader {
             previous_hash: prev_a,
@@ -217,7 +218,7 @@ async fn test_four_node_live_tcp_testbed_and_deep_nested_reorg() {
     };
     template_mgr.update_template(t1.clone());
     let (v1, work1) = template_mgr.get_active_work().unwrap();
-    let mined = work1.mine_solution(0, 10_000).unwrap();
+    let mined = work1.mine_solution([0; 32], 0, 10_000).unwrap();
 
     // New block arrives rapidly -> template version increments to 2
     let mut t2 = t1;
@@ -227,7 +228,7 @@ async fn test_four_node_live_tcp_testbed_and_deep_nested_reorg() {
 
     // Miner submitting solution for obsolete version 1 must be rejected
     let stale_note = Note::new(mayo_core::MayoAddress([0; 32]), 50, [0; 32]);
-    let stale_res = template_mgr.submit_solution(v1, mined.header.nonce, stale_note);
+    let stale_res = template_mgr.submit_solution(v1, mined.header.nonce, stale_note, [0; 32]);
     assert!(stale_res.is_err(), "Stale template solution must be rejected under rapid block turnover");
 
     // Clean shutdown of all 4 node tasks
