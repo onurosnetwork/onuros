@@ -107,14 +107,28 @@ fn test_tiered_multi_in_multi_out_end_to_end() {
     // The transfer spends 180,000 ONRS and returns the remaining balance.
     assert_eq!(wallet_state.spendable_balance(), 120_000);
 
-    // Commit tiered transaction in Block 2
-    let mut block2_pis = Vec::new();
-    for (i, cm) in tiered_tx.public_inputs.output_commitments.iter().enumerate() {
+    // Commit the real input/output slots as paired block actions. The block
+    // statement has one row per max(inputs, outputs); zero values are explicit
+    // no-input / no-output markers and are not persisted as state elements.
+    let real_nullifiers: Vec<[u8; 32]> = tiered_tx.input_slots.iter()
+        .enumerate()
+        .filter(|(_, slot)| !slot.is_dummy)
+        .map(|(index, _)| tiered_tx.public_inputs.nullifiers[index])
+        .collect();
+    let real_commitments: Vec<[u8; 32]> = tiered_tx.output_slots.iter()
+        .enumerate()
+        .filter(|(_, slot)| !slot.is_dummy)
+        .map(|(index, _)| tiered_tx.public_inputs.output_commitments[index])
+        .collect();
+    let action_count = real_nullifiers.len().max(real_commitments.len());
+    let anchor = store.get_state_root().expect("state root");
+    let mut block2_pis = Vec::with_capacity(action_count);
+    for index in 0..action_count {
         block2_pis.push(WormholePublicInputs {
-            anchor: store.get_state_root().unwrap(),
-            nullifier: tiered_tx.public_inputs.nullifiers[i.min(tiered_tx.public_inputs.nullifiers.len() - 1)],
-            output_commitment: *cm,
-            fee: if i == 0 { 100_000 } else { 0 },
+            anchor,
+            nullifier: real_nullifiers.get(index).copied().unwrap_or([0u8; 32]),
+            output_commitment: real_commitments.get(index).copied().unwrap_or([0u8; 32]),
+            fee: if index == 0 { 100_000 } else { 0 },
             flags: 0,
         });
     }
