@@ -107,6 +107,7 @@ impl ForkChoiceSelector {
         let first_b = &branch_b[0];
         let mut fork_height = if first_a.height == first_b.height
             && first_a.previous_hash == first_b.previous_hash
+            && first_a.previous_hash != [0; 32]
             && first_a.height > 0
         {
             Some(first_a.height - 1)
