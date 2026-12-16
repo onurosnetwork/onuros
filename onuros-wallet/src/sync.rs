@@ -70,21 +70,33 @@ impl WalletState {
         store: &WormholeStore,
         owner: mayo_core::MayoAddress,
     ) -> Result<u64, StorageError> {
+        // Stage the complete result first: a corrupt note or storage error must not
+        // leave half of the wallet marked as spent.
+        let mut spend_status = Vec::with_capacity(self.notes.len());
         let mut total_spendable = 0u64;
 
-        for tracked in &mut self.notes {
+        for tracked in &self.notes {
             if tracked.is_spent {
+                spend_status.push(true);
                 continue;
             }
 
-            if let Ok((note, secret)) = tracked.to_note(owner) {
-                let nullifier = note.derive_nullifier(&secret);
-                if store.is_nullifier_spent(&nullifier)? {
-                    tracked.is_spent = true;
-                } else {
-                    total_spendable += tracked.value;
-                }
+            let (note, secret) = tracked
+                .to_note(owner)
+                .map_err(|_| StorageError::InconsistentState("Invalid tracked wallet note encoding"))?;
+            let nullifier = note.derive_nullifier(&secret);
+            let is_spent = store.is_nullifier_spent(&nullifier)?;
+            spend_status.push(is_spent);
+
+            if !is_spent {
+                total_spendable = total_spendable
+                    .checked_add(tracked.value)
+                    .ok_or(StorageError::InconsistentState("Wallet spendable balance overflow"))?;
             }
+        }
+
+        for (tracked, is_spent) in self.notes.iter_mut().zip(spend_status) {
+            tracked.is_spent = is_spent;
         }
 
         Ok(total_spendable)
@@ -96,7 +108,7 @@ impl WalletState {
             .iter()
             .filter(|n| !n.is_spent)
             .map(|n| n.value)
-            .sum()
+            .fold(0u64, u64::saturating_add)
     }
 
     /// Selects an unspent note capable of funding `amount + fee`.
@@ -105,3 +117,47 @@ impl WalletState {
     }
 }
 
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn owner() -> mayo_core::MayoAddress {
+        mayo_core::MayoAddress([7; 32])
+    }
+
+    #[test]
+    fn invalid_note_does_not_partially_update_spend_status() {
+        let store = WormholeStore::open_ephemeral().expect("store");
+        let mut wallet = WalletState::new();
+        wallet.add_note(TrackedNote::new(10, [1; 32], [2; 32], 0));
+        let mut invalid = TrackedNote::new(20, [3; 32], [4; 32], 1);
+        invalid.blinding_hex = "not-hex".to_string();
+        wallet.add_note(invalid);
+
+        assert!(wallet.sync_with_store(&store, owner()).is_err());
+        assert!(!wallet.notes[0].is_spent);
+        assert!(!wallet.notes[1].is_spent);
+    }
+
+    #[test]
+    fn balance_overflow_does_not_partially_update_spend_status() {
+        let store = WormholeStore::open_ephemeral().expect("store");
+        let mut wallet = WalletState::new();
+        wallet.add_note(TrackedNote::new(u64::MAX, [1; 32], [2; 32], 0));
+        wallet.add_note(TrackedNote::new(1, [3; 32], [4; 32], 1));
+
+        assert!(wallet.sync_with_store(&store, owner()).is_err());
+        assert!(!wallet.notes[0].is_spent);
+        assert!(!wallet.notes[1].is_spent);
+    }
+
+    #[test]
+    fn spendable_balance_saturates_instead_of_wrapping() {
+        let mut wallet = WalletState::new();
+        wallet.add_note(TrackedNote::new(u64::MAX, [1; 32], [2; 32], 0));
+        wallet.add_note(TrackedNote::new(1, [3; 32], [4; 32], 1));
+        assert_eq!(wallet.spendable_balance(), u64::MAX);
+    }
+}
