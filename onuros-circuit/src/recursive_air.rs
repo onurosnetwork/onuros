@@ -1,7 +1,12 @@
-//! Plonky3 AIR for In-Circuit Recursive STARK Proof Aggregation over KoalaBear
+//! Experimental continuity-only AIR over KoalaBear.
 //!
-//! Verifies child STARK proof claims, out-of-domain quotient evaluations,
-//! and state continuity (Root_1_final == Root_2_initial) inside an outer STARK circuit.
+//! SECURITY LIMITATION: this module is NOT a recursive STARK verifier. Its trace
+//! contains no child proof bytes, commitments, transcript state, FRI queries,
+//! Merkle authentication paths, or authenticated OOD evaluations. The is_valid
+//! and ood_quotient columns are witness-supplied values, not cryptographic
+//! verification results. The constraints below only check that those witness
+//! flags have chosen values and that two supplied state-root limb arrays match.
+//! Production recursive proving and verification must remain disabled.
 
 use p3_air::{Air, AirBuilder, BaseAir, WindowAccess};
 use p3_field::PrimeCharacteristicRing;
@@ -9,12 +14,12 @@ use p3_field::PrimeCharacteristicRing;
 pub const ROOTS_LIMBS: usize = 8; // 256 bits = 8 x 32-bit field elements
 pub const RECURSIVE_AIR_WIDTH: usize = 8 * 4 + 4; // child1_in (8), child1_out (8), child2_in (8), child2_out (8), is_active (1), valid (1), ood_quotient (1), step (1) = 36 columns
 
-/// AIR enforcing 2-to-1 recursive STARK proof aggregation over KoalaBear.
+/// Experimental AIR for checking continuity between two supplied state roots.
 ///
-/// Ensures:
-/// 1. Child 1 final state root matches Child 2 initial state root (State Continuity).
-/// 2. Out-of-domain quotient polynomial checks for both child proofs evaluate to 0.
-/// 3. Validated spend authorization and balance conservation flags are active.
+/// This does not verify either child STARK proof. In particular, is_valid and
+/// ood_quotient are witness claims apart from being required to equal one and
+/// zero respectively on active rows. Do not use this AIR to accept blocks,
+/// checkpoints, spends, or any consensus statement.
 pub struct RecursiveAggregationAir;
 
 impl<F> BaseAir<F> for RecursiveAggregationAir {
@@ -45,13 +50,13 @@ impl<AB: AirBuilder> Air<AB> for RecursiveAggregationAir {
         builder.assert_bool(is_active);
         builder.assert_bool(is_valid);
 
-        // 1. In-circuit OOD quotient check: OOD evaluation must equal 0
+        // This constrains a witness column; it does NOT evaluate a child OOD quotient.
         builder.when(is_active).assert_eq(ood_quotient, AB::Expr::ZERO);
 
-        // 2. Proof validity check: validity flag must be 1
+        // This constrains a witness-supplied flag; it does NOT verify a child proof.
         builder.when(is_active).assert_eq(is_valid, AB::Expr::ONE);
 
-        // 3. State Continuity: For each 32-bit limb k, child1_final_root[k] == child2_initial_root[k]
+        // Continuity only: for each limb, the two supplied root values must match.
         for k in 0..ROOTS_LIMBS {
             let child1_final_limb = local[8 + k];
             let child2_init_limb = local[16 + k];
