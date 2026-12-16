@@ -34,6 +34,8 @@ pub enum StorageError {
     DoubleSpend(u64),
     #[error("Block contains duplicate nullifiers within the same block")]
     DuplicateNullifierInBlock,
+    #[error("Block reuses a coinbase note commitment already recorded on the canonical chain")]
+    DuplicateCoinbaseCommitment,
     #[error("Block contains an empty transition with neither a nullifier nor an output commitment")]
     EmptyTransition,
     #[error("State inconsistency: {0}")]
@@ -224,8 +226,12 @@ impl WormholeStore {
                     .ok_or(StorageError::InconsistentState("Note count overflow"))?;
             }
 
-            // Append coinbase note commitment if non-zero
+            // Append coinbase note commitment if non-zero. A commitment
+            // must identify exactly one mined reward on the canonical chain.
             if block.header.coinbase_commitment != [0u8; 32] {
+                if coinbase_tab.get(&block.header.coinbase_commitment)?.is_some() {
+                    return Err(StorageError::DuplicateCoinbaseCommitment);
+                }
                 coinbase_tab.insert(&block.header.coinbase_commitment, block.header.height)?;
                 new_root = self.state_tree.append_with_deltas(
                     &mut leaves_tab,
@@ -1188,6 +1194,50 @@ mod tests {
             store.get_block_filters(u64::MAX, 1),
             Err(StorageError::InconsistentState("Filter range height overflow"))
         ));
+    }
+
+    #[test]
+    fn block_commit_rejects_reused_coinbase_commitment_atomically() {
+        let store = WormholeStore::open_ephemeral().expect("open store");
+        let commitment = [0xC8; 32];
+        let first = Block {
+            header: BlockHeader {
+                previous_hash: [0; 32],
+                height: 1,
+                timestamp: 1_700_000_000,
+                state_root: [0; 32],
+                transactions_count: 0,
+                aggregate_proof_hash: [0; 32],
+                coinbase_commitment: commitment,
+                target_bits: 0x1f07ffff,
+                nonce: 0,
+            },
+            public_inputs: Vec::new(),
+            aggregate_proof: Vec::new(),
+        };
+        store.commit_block(&first).expect("first coinbase");
+        let tip = store.get_chain_tip().unwrap().unwrap();
+        let second = Block {
+            header: BlockHeader {
+                previous_hash: tip.1,
+                height: 2,
+                timestamp: 1_700_000_005,
+                state_root: [0; 32],
+                transactions_count: 0,
+                aggregate_proof_hash: [0; 32],
+                coinbase_commitment: commitment,
+                target_bits: 0x1f07ffff,
+                nonce: 0,
+            },
+            public_inputs: Vec::new(),
+            aggregate_proof: Vec::new(),
+        };
+        assert!(matches!(
+            store.commit_block(&second),
+            Err(StorageError::DuplicateCoinbaseCommitment)
+        ));
+        assert_eq!(store.get_chain_tip().unwrap().unwrap().0, 1);
+        assert_eq!(store.is_coinbase_immature(&commitment, 1, 60).unwrap(), Some(61));
     }
 
 }
