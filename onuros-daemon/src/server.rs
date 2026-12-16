@@ -103,7 +103,21 @@ async fn submit_transaction(
     pi_arr.copy_from_slice(&pi_bytes);
     let public_inputs = WormholePublicInputs::from_bytes(&pi_arr);
 
-    // 2. Fast O(1) nullifier check against persistent storage
+    // 2. Require the anchor to be the current canonical state root. The
+    // block assembler also enforces this; reject stale/untrusted anchors early
+    // so they cannot occupy mempool capacity.
+    let canonical_root = state
+        .store
+        .get_state_root()
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("State-root storage error: {e}")))?;
+    if public_inputs.anchor != canonical_root {
+        return Err((
+            StatusCode::CONFLICT,
+            "Transaction anchor does not match the current canonical state root".to_string(),
+        ));
+    }
+
+    // 3. Fast O(1) nullifier check against persistent storage.
     let is_spent = state
         .store
         .is_nullifier_spent(&public_inputs.nullifier)
@@ -154,10 +168,21 @@ async fn submit_transaction(
 
     let input_note = Note::new(sender_pk.address(), payload.input_value, input_blinding);
 
-    // 5b. Consensus Coinbase Maturity Guard (60 blocks window)
+    // 5b. Consensus Coinbase Maturity Guard (60 blocks window).
+    // Storage failures must fail closed; silently defaulting the height to zero
+    // or ignoring an error here would bypass the maturity rule.
     let input_cm = input_note.commitment();
-    let current_h = state.store.get_chain_tip().ok().flatten().map(|(h, _)| h).unwrap_or(0);
-    if let Ok(Some(mature_at)) = state.store.is_coinbase_immature(&input_cm, current_h, onuros_node::COINBASE_MATURITY_BLOCKS) {
+    let current_h = state
+        .store
+        .get_chain_tip()
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Chain-tip storage error: {e}")))?
+        .map(|(height, _)| height)
+        .unwrap_or(0);
+    if let Some(mature_at) = state
+        .store
+        .is_coinbase_immature(&input_cm, current_h, onuros_node::COINBASE_MATURITY_BLOCKS)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Coinbase maturity storage error: {e}")))?
+    {
         return Err((
             StatusCode::BAD_REQUEST,
             format!("Coinbase maturity consensus violation: Mined note cannot be spent until block #{mature_at} (current height: #{current_h})")
@@ -207,9 +232,16 @@ async fn submit_transaction(
         signature,
     };
 
+    // Use the median of recent canonical headers for timelock enforcement.
+    // A wall-clock timestamp is not a consensus substitute for MTP.
+    let recent_headers = state
+        .store
+        .get_recent_headers(11)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Recent-header storage error: {e}")))?;
+    let median_time_past = onuros_node::daa::calculate_median_time_past(&recent_headers);
     state
         .mempool
-        .submit(tx)
+        .submit_with_mtp(tx, median_time_past)
         .map_err(|e| (StatusCode::BAD_REQUEST, format!("Mempool submission failed: {e}")))?;
 
     let tx_hash = hex::encode(digest);
