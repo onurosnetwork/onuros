@@ -320,10 +320,10 @@ impl WormholeStore {
 
             let count_to_revert = current_height - target_height;
 
-            // Enforce finality depth limit (prevent deep reorg / 51% history rewrite attacks)
+            // Enforce the local rollback policy. This is not network-wide or cryptographic finality.
             if count_to_revert > MAX_REORG_DEPTH {
                 return Err(StorageError::Rollback(
-                    "Deep reorganization rejected: Reorg depth exceeds consensus finality limit (MAX_REORG_DEPTH = 100 blocks)",
+                    "Deep reorganization rejected: local rollback policy limit exceeded (MAX_REORG_DEPTH = 100 blocks)",
                 ));
             }
 
@@ -626,7 +626,7 @@ impl WormholeStore {
                     pruned_count += 1;
                 }
 
-                // 2. Remove undo record since reorg beyond cutoff is forbidden by finality
+                // 2. Remove undo record; the local rollback policy prevents reorgs beyond this cutoff.
                 let _ = undo_tab.remove(h)?;
             }
 
