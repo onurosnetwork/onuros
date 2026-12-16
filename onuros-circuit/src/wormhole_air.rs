@@ -14,8 +14,8 @@ pub const TOTAL_RANGE_BITS: usize = BITS_PER_VAL * 3; // 29 * 3 = 87 bits
 pub const WORMHOLE_AIR_WIDTH: usize = WORMHOLE_AIR_BASE_COLS + TOTAL_RANGE_BITS; // 11 + 87 = 98 columns
 
 pub const MULTI_SLOT_BASE_COLS: usize = 8;
-pub const MULTI_SLOT_RANGE_BITS: usize = BITS_PER_VAL * 2; // 29 in + 29 out = 58 bits
-pub const MULTI_SLOT_AIR_WIDTH: usize = MULTI_SLOT_BASE_COLS + MULTI_SLOT_RANGE_BITS; // 8 + 58 = 66 columns
+pub const MULTI_SLOT_RANGE_BITS: usize = BITS_PER_VAL * 4; // input, output, fee, and accumulator: 4 * 29 = 116 bits
+pub const MULTI_SLOT_AIR_WIDTH: usize = MULTI_SLOT_BASE_COLS + MULTI_SLOT_RANGE_BITS; // 8 + 116 = 124 columns
 
 /// Reconstructs a field expression from an array of boolean bit variables.
 pub fn reconstruct_bits<AB: AirBuilder>(bits: &[AB::Var]) -> AB::Expr {
