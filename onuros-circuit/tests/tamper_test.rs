@@ -353,7 +353,7 @@ fn test_tamper_duplicate_nullifiers_rejected_in_batch() {
     let root = tree.root();
     let proof = tree.prove(leaf).expect("proof");
 
-    let out_note = Note::new(recip.public_key.address(), 450_000, [0x02; 32]);
+    let out_note = Note::new(recip.public_key.address(), 400_000, [0x02; 32]);
     let tx1 = WormholeTransaction::create(
         &sender,
         [0x99; 32],
@@ -361,7 +361,7 @@ fn test_tamper_duplicate_nullifiers_rejected_in_batch() {
         proof.clone(),
         root,
         out_note.clone(),
-        50_000,
+        100_000,
         &mut rng,
     )
     .expect("tx1");
@@ -373,7 +373,7 @@ fn test_tamper_duplicate_nullifiers_rejected_in_batch() {
         proof,
         root,
         out_note,
-        50_000,
+        100_000,
         &mut rng,
     )
     .expect("tx2");
@@ -407,7 +407,7 @@ fn test_benchmark_wall_clock_stark_scaling() {
             let root = tree.root();
             let proof = tree.prove(leaf).expect("proof");
 
-            let out_note = Note::new(recip.public_key.address(), 950_000, [(i & 0xFF) as u8; 32]);
+            let out_note = Note::new(recip.public_key.address(), 900_000, [(i & 0xFF) as u8; 32]);
             let tx = WormholeTransaction::create(
                 &sender,
                 [(i as u8).wrapping_add(1); 32],
@@ -415,7 +415,7 @@ fn test_benchmark_wall_clock_stark_scaling() {
                 proof,
                 root,
                 out_note,
-                50_000,
+                100_000,
                 &mut rng,
             )
             .expect("tx");
