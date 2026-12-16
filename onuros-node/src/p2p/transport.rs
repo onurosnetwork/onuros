@@ -94,7 +94,7 @@ pub async fn handle_p2p_connection(
         .map_err(|error| std::io::Error::new(std::io::ErrorKind::ConnectionRefused, error))?;
 
     // 3. Register Outbound Channel
-    let (outbound_tx, mut outbound_rx) = mpsc::unbounded_channel::<P2pMessage>();
+    let (outbound_tx, mut outbound_rx) = mpsc::channel::<P2pMessage>(128);
     network.register_peer(&peer_addr, outbound_tx.clone())
         .map_err(|error| std::io::Error::new(std::io::ErrorKind::ConnectionRefused, error))?;
 
@@ -105,7 +105,7 @@ pub async fn handle_p2p_connection(
                 start_height,
                 max_count: MAX_BLOCKS_PER_RESPONSE,
             };
-            let _ = outbound_tx.send(req);
+            outbound_tx.try_send(req).map_err(|_| std::io::Error::new(std::io::ErrorKind::WouldBlock, "Outbound P2P queue is full"))?;
         }
     }
 
@@ -129,7 +129,7 @@ pub async fn handle_p2p_connection(
                 let resp = P2pMessage::BlocksResponse {
                     blocks_payload: blocks,
                 };
-                let _ = outbound_tx.send(resp);
+                outbound_tx.try_send(resp).map_err(|_| std::io::Error::new(std::io::ErrorKind::WouldBlock, "Outbound P2P queue is full"))?;
             }
             P2pMessage::BlocksResponse { blocks_payload } => {
                 for payload in blocks_payload {
