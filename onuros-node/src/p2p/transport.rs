@@ -95,7 +95,7 @@ pub async fn handle_p2p_connection(
 
     // 3. Register Outbound Channel
     let (outbound_tx, mut outbound_rx) = mpsc::channel::<P2pMessage>(128);
-    network.register_peer(&peer_addr, outbound_tx.clone())
+    network.register_peer(&peer_addr, outbound_tx)
         .map_err(|error| std::io::Error::new(std::io::ErrorKind::ConnectionRefused, error))?;
 
     // 4. Initial Block Sync: If peer is ahead, request missing blocks
@@ -105,7 +105,7 @@ pub async fn handle_p2p_connection(
                 start_height,
                 max_count: MAX_BLOCKS_PER_RESPONSE,
             };
-            if outbound_tx.try_send(req).is_err() {
+            if network.send_to(&peer_addr, req).is_err() {
                 network.unregister_peer(&peer_addr);
                 return Err(std::io::Error::new(std::io::ErrorKind::WouldBlock, "Outbound P2P queue is full"));
             }
@@ -113,7 +113,7 @@ pub async fn handle_p2p_connection(
     }
 
     // 5. Spawn Outbound Writer Task
-    let writer_handle = tokio::spawn(async move {
+    let mut writer_handle = tokio::spawn(async move {
         while let Some(msg) = outbound_rx.recv().await {
             if write_p2p_message(&mut writer, &msg).await.is_err() {
                 break;
@@ -122,7 +122,14 @@ pub async fn handle_p2p_connection(
     });
 
     // 6. Read Loop for Incoming Gossip & Sync
-    while let Ok(msg) = read_p2p_message(&mut reader).await {
+    loop {
+        let msg = tokio::select! {
+            result = read_p2p_message(&mut reader) => match result {
+                Ok(message) => message,
+                Err(_) => break,
+            },
+            _ = &mut writer_handle => break,
+        };
         match msg {
             P2pMessage::GetBlocks {
                 start_height,
@@ -132,7 +139,7 @@ pub async fn handle_p2p_connection(
                 let resp = P2pMessage::BlocksResponse {
                     blocks_payload: blocks,
                 };
-                if outbound_tx.try_send(resp).is_err() {
+                if network.send_to(&peer_addr, resp).is_err() {
                     // Leave the loop through the shared cleanup path below.
                     break;
                 }
