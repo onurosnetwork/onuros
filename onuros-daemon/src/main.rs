@@ -247,7 +247,6 @@ async fn main() {
     if cfg.mine {
         let assembler = Arc::new(BlockAssemblerService::new(store.clone(), mempool.clone(), ws_sender.clone()));
         let tm_for_assembler = template_manager.clone();
-        let store_for_mine = store.clone();
 
         tokio::spawn(async move {
             info!(
