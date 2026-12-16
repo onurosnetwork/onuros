@@ -214,7 +214,7 @@ fn test_multi_slot_air_rejects_missing_final_row_marker() {
     }
     let config = create_stark_config(2, 16);
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        prove(&config, &MultiSlotTransitionAir, trace)
+        prove(&config, &MultiSlotTransitionAir, trace, &[])
     }));
     assert!(matches!(result, Ok(Err(_))), "a trace without a terminal marker must be rejected");
 }
