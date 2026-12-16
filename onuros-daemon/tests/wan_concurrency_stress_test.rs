@@ -208,7 +208,7 @@ async fn test_wan_high_concurrency_stress_and_soundness() {
         fee: 50,
         flags: 0,
     };
-    let block1 = Block {
+    let mut block1 = Block {
         header: BlockHeader {
             previous_hash: [0; 32],
             height: 1,
@@ -223,6 +223,7 @@ async fn test_wan_high_concurrency_stress_and_soundness() {
         public_inputs: vec![pi1],
         aggregate_proof: vec![0],
     };
+    block1.header.state_root = store.preview_state_root(&block1.public_inputs, &block1.header.coinbase_commitment).expect("preview WAN block root");
 
     // Simulate WAN packet delivery with automatic retry on packet drop
     let mut delivered = false;
@@ -253,7 +254,7 @@ async fn test_wan_high_concurrency_stress_and_soundness() {
         let crash_store = WormholeStore::open(&crash_db_path).expect("open crash store");
         let mut prev = [0u8; 32];
         for h in 1..=5 {
-            let b = Block {
+            let mut b = Block {
                 header: BlockHeader {
                     previous_hash: prev,
                     height: h,
@@ -268,6 +269,7 @@ async fn test_wan_high_concurrency_stress_and_soundness() {
                 public_inputs: Vec::new(),
                 aggregate_proof: vec![0],
             };
+            b.header.state_root = crash_store.preview_state_root(&b.public_inputs, &b.header.coinbase_commitment).expect("preview crash-recovery root");
             prev = b.header.hash();
             crash_store.commit_block(&b).expect("commit block");
         }
