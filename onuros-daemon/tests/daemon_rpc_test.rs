@@ -5,8 +5,6 @@ use std::sync::Arc;
 use tokio::sync::broadcast;
 use tower::ServiceExt;
 use onuros_daemon::{create_router, AppState, BlockAssemblerService, TxSubmitRequest, WsNotification};
-use onuros_node::block::{Block, BlockHeader};
-use onuros_node::mining::INITIAL_TARGET_BITS;
 use onuros_node::Mempool;
 use onuros_protocol::{IncrementalMerkleTree, Note, WormholeTransaction};
 use onuros_storage::WormholeStore;
