@@ -104,6 +104,37 @@ impl BlockAssemblerService {
                 .checked_add(total_fees)
                 .ok_or_else(|| "Block reward plus fees overflow".to_string())?;
 
+            // Apply consensus timestamp rules before publishing work. Miners cannot
+            // change this timestamp when submitting a nonce, so validating the
+            // template here covers both RPC miners and the daemon's local solver.
+            let coinbase_note = onuros_protocol::Note::new(
+                mayo_core::MayoAddress([0; 32]),
+                block_reward,
+                [0; 32],
+            );
+            let candidate_header = onuros_node::BlockHeader {
+                previous_hash,
+                height: next_height,
+                timestamp,
+                state_root: current_state_root,
+                transactions_count: u32::try_from(public_inputs.len())
+                    .map_err(|_| "Too many transactions in mining template".to_string())?,
+                aggregate_proof_hash,
+                coinbase_commitment: coinbase_note.commitment(),
+                target_bits,
+                nonce: 0,
+            };
+            let validation_time = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_err(|e| format!("System clock is before UNIX epoch: {e}"))?
+                .as_secs();
+            onuros_node::verify_timestamp_guards(
+                &candidate_header,
+                &recent_headers,
+                validation_time,
+            )
+            .map_err(|error| format!("Block timestamp rejected by consensus rules: {error}"))?;
+
             Ok(onuros_node::BlockTemplate {
                 height: next_height,
                 previous_hash,
