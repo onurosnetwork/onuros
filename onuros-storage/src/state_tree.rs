@@ -1,9 +1,9 @@
 //! Persistent 32-Level Merkle Tree on Disk
 
 use crate::schema::encode_node_key;
-use redb::{ReadableTable, Table};
-use std::collections::HashMap;
 use onuros_protocol::{hash_nodes, MerkleProof, MERKLE_DEPTH};
+use redb::{ReadableTable, Table};
+use std::collections::{hash_map::Entry, HashMap};
 
 /// Persistent Merkle tree engine that operates directly against a redb transaction.
 pub struct PersistentMerkleTree {
@@ -42,7 +42,13 @@ impl PersistentMerkleTree {
         commitment: [u8; 32],
     ) -> Result<[u8; 32], redb::StorageError> {
         let mut dummy_deltas = HashMap::new();
-        self.append_with_deltas(leaves_table, nodes_table, &mut dummy_deltas, leaf_index, commitment)
+        self.append_with_deltas(
+            leaves_table,
+            nodes_table,
+            &mut dummy_deltas,
+            leaf_index,
+            commitment,
+        )
     }
 
     /// Appends a note commitment, updating ancestor nodes while tracking original state in `deltas` for rollback.
@@ -59,9 +65,9 @@ impl PersistentMerkleTree {
 
         // Store level 0 node
         let key_0 = encode_node_key(0, leaf_index);
-        if !deltas.contains_key(&key_0) {
+        if let Entry::Vacant(entry) = deltas.entry(key_0) {
             let old_0 = nodes_table.get(key_0)?.map(|e| *e.value());
-            deltas.insert(key_0, old_0);
+            entry.insert(old_0);
         }
         nodes_table.insert(key_0, &commitment)?;
 
@@ -69,7 +75,7 @@ impl PersistentMerkleTree {
         let mut current_hash = commitment;
         let mut current_idx = leaf_index;
 
-        for level in 0..MERKLE_DEPTH {
+        for (level, zero_hash) in self.zero_hashes.iter().enumerate().take(MERKLE_DEPTH) {
             let sibling_idx = current_idx ^ 1;
             let is_right = (current_idx & 1) == 1;
 
@@ -78,7 +84,7 @@ impl PersistentMerkleTree {
             let sibling_hash = if let Some(entry) = nodes_table.get(sibling_key)? {
                 *entry.value()
             } else {
-                self.zero_hashes[level]
+                *zero_hash
             };
 
             let parent_hash = if is_right {
@@ -90,9 +96,9 @@ impl PersistentMerkleTree {
             let parent_idx = current_idx >> 1;
             let parent_key = encode_node_key((level + 1) as u8, parent_idx);
 
-            if !deltas.contains_key(&parent_key) {
+            if let Entry::Vacant(entry) = deltas.entry(parent_key) {
                 let old_parent = nodes_table.get(parent_key)?.map(|e| *e.value());
-                deltas.insert(parent_key, old_parent);
+                entry.insert(old_parent);
             }
             nodes_table.insert(parent_key, &parent_hash)?;
 
@@ -112,14 +118,14 @@ impl PersistentMerkleTree {
         let mut siblings = [[0u8; 32]; MERKLE_DEPTH];
         let mut current_idx = leaf_index;
 
-        for level in 0..MERKLE_DEPTH {
+        for (level, zero_hash) in self.zero_hashes.iter().enumerate().take(MERKLE_DEPTH) {
             let sibling_idx = current_idx ^ 1;
             let sibling_key = encode_node_key(level as u8, sibling_idx);
 
             siblings[level] = if let Some(entry) = nodes_table.get(sibling_key)? {
                 *entry.value()
             } else {
-                self.zero_hashes[level]
+                *zero_hash
             };
 
             current_idx >>= 1;
@@ -131,4 +137,3 @@ impl PersistentMerkleTree {
         })
     }
 }
-

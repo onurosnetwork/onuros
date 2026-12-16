@@ -11,7 +11,7 @@ name = "onuros-daemon"
 path = "src/main.rs"
 
 [dependencies]
-mayo-core = { path = "../../onuros-mayo/crates/mayo-core" }
+mayo-core = { git = "https://github.com/onurosnetwork/onuros-mayo.git", rev = "8d209ba0905f0b678e232809d8700a0f9b32b594" }
 onuros-protocol = { path = "../onuros-protocol" }
 onuros-circuit = { path = "../onuros-circuit" }
 onuros-storage = { path = "../onuros-storage" }

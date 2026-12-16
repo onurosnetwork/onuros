@@ -1,7 +1,8 @@
-//! Plonky3 AIR for Wormhole State Transitions with Strict 29-bit Range Checks
+//! Experimental Plonky3 AIR for balance and 29-bit range subrelations only.
 //!
-//! Enforces exact balance conservation and proves each value < 2^29 < p/2,
-//! preventing finite-field wrap-around inflation attacks modulo KoalaBear prime p.
+//! It does not prove Merkle membership, note ownership, nullifier derivation,
+//! output openings, BLAKE3 semantics, canonical state transition, or full
+//! transaction authorization. It must not be used as a transaction-validity proof.
 
 use p3_air::{Air, AirBuilder, BaseAir, WindowAccess};
 use p3_field::PrimeCharacteristicRing;
@@ -145,7 +146,9 @@ impl<AB: AirBuilder> Air<AB> for MultiSlotTransitionAir {
 
         // 3. Dummy slot value checks: Dummy slots MUST have 0 value
         builder.when(in_is_dummy).assert_eq(in_val, AB::Expr::ZERO);
-        builder.when(out_is_dummy).assert_eq(out_val, AB::Expr::ZERO);
+        builder
+            .when(out_is_dummy)
+            .assert_eq(out_val, AB::Expr::ZERO);
 
         // 4. Accumulator transitions:
         // When not final: next_acc == acc + in_val - out_val
@@ -171,7 +174,13 @@ mod tests {
 
     #[test]
     fn test_air_widths() {
-        assert_eq!(BaseAir::<KoalaBear>::width(&WormholeTransitionAir), WORMHOLE_AIR_WIDTH);
-        assert_eq!(BaseAir::<KoalaBear>::width(&MultiSlotTransitionAir), MULTI_SLOT_AIR_WIDTH);
+        assert_eq!(
+            BaseAir::<KoalaBear>::width(&WormholeTransitionAir),
+            WORMHOLE_AIR_WIDTH
+        );
+        assert_eq!(
+            BaseAir::<KoalaBear>::width(&MultiSlotTransitionAir),
+            MULTI_SLOT_AIR_WIDTH
+        );
     }
 }

@@ -1,8 +1,8 @@
 //! RPC Request and Response DTOs
 
-use serde::{Deserialize, Serialize};
 use onuros_node::Block;
 use onuros_protocol::{AuditorScope, InnocenceArtifact, WormholePublicInputs};
+use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct TxSubmitRequest {
@@ -140,7 +140,11 @@ impl From<&Block> for BlockResponse {
             nonce: b.header.nonce,
             total_size_bytes: b.size_bytes(),
             is_pruned,
-            public_inputs: b.public_inputs.iter().map(WormholePublicInputsDto::from).collect(),
+            public_inputs: b
+                .public_inputs
+                .iter()
+                .map(WormholePublicInputsDto::from)
+                .collect(),
         }
     }
 }
@@ -275,4 +279,3 @@ pub struct PoolStatsResponse {
     pub round_shares: usize,
     pub share_target_bits: u32,
 }
-

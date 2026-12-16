@@ -1,9 +1,11 @@
 [package]
+description = "CPU BLAKE3 proof-of-work client with validated target and work input"
 name = "onuros-miner"
 version = "0.1.0"
 edition = "2021"
 
 [dependencies]
+url = "2"
 reqwest = { version = "0.11", default-features = false, features = ["json", "rustls-tls"] }
 tokio = { version = "1.0", features = ["full", "rt-multi-thread"] }
 serde = { version = "1.0", features = ["derive"] }

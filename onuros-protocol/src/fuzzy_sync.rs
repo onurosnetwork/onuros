@@ -31,7 +31,10 @@ mod tests {
 
     #[test]
     fn test_bucket_derivation() {
-        let addr = MayoAddress([0x35, 0x29, 0x00, 0x00, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        let addr = MayoAddress([
+            0x35, 0x29, 0x00, 0x00, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0,
+        ]);
         let bucket = address_to_bucket(&addr);
         assert_eq!(bucket, 0x3529);
     }

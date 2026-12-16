@@ -17,22 +17,13 @@ pub enum P2pMessage {
         tip_hash: [u8; 32],
     },
     /// Request blocks starting from a given height
-    GetBlocks {
-        start_height: u64,
-        max_count: u32,
-    },
+    GetBlocks { start_height: u64, max_count: u32 },
     /// Response containing canonical encoded blocks
-    BlocksResponse {
-        blocks_payload: Vec<Vec<u8>>,
-    },
+    BlocksResponse { blocks_payload: Vec<Vec<u8>> },
     /// Gossip a newly assembled or mined block payload
-    BroadcastBlock {
-        block_bytes: Vec<u8>,
-    },
+    BroadcastBlock { block_bytes: Vec<u8> },
     /// Gossip a raw transaction wire payload across the mempool
-    BroadcastTx {
-        tx_bytes: Vec<u8>,
-    },
+    BroadcastTx { tx_bytes: Vec<u8> },
 }
 
 impl P2pMessage {

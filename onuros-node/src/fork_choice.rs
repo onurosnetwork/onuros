@@ -9,8 +9,8 @@ pub fn target_to_work(target_bits: u32) -> u128 {
     // Work = 2^256 / (target + 1)
     // Approximate by taking top 16 bytes:
     let mut top_val = 0u128;
-    for i in 0..16 {
-        top_val = (top_val << 8) | (target[i] as u128);
+    for byte in target.iter().take(16) {
+        top_val = (top_val << 8) | (*byte as u128);
     }
     if top_val == 0 {
         u128::MAX
@@ -108,8 +108,14 @@ mod tests {
         let work_easy = target_to_work(header_easy.target_bits);
         let work_hard = target_to_work(header_hard.target_bits);
 
-        assert!(work_hard > work_easy, "Harder target must yield more cumulative work");
-        assert!(ForkChoiceSelector::is_heavier(&[header_easy.clone()], &[header_hard.clone()]));
+        assert!(
+            work_hard > work_easy,
+            "Harder target must yield more cumulative work"
+        );
+        assert!(ForkChoiceSelector::is_heavier(
+            &[header_easy.clone()],
+            &[header_hard.clone()]
+        ));
     }
 
     #[test]
@@ -138,7 +144,8 @@ mod tests {
         };
 
         // Reorg of 50 blocks (< 100) is permitted
-        let valid_reorg = ForkChoiceSelector::should_reorganize(150, 100, &[h_a.clone()], &[h_b.clone()]);
+        let valid_reorg =
+            ForkChoiceSelector::should_reorganize(150, 100, &[h_a.clone()], &[h_b.clone()]);
         assert!(valid_reorg.is_ok());
         assert!(valid_reorg.unwrap());
 

@@ -3,9 +3,9 @@
 use crate::account::WalletAccount;
 use crate::sync::WalletState;
 use mayo_core::MayoAddress;
-use rand::{CryptoRng, Rng, RngExt};
 use onuros_protocol::{Note, WormholeTransaction};
 use onuros_storage::WormholeStore;
+use rand::{CryptoRng, Rng, RngExt};
 
 /// Constructs, funds, and signs a shielded Wormhole transfer.
 pub fn create_transfer<R: CryptoRng + Rng>(
@@ -75,7 +75,12 @@ pub fn create_gasless_transfer<R: CryptoRng + Rng>(
         .notes
         .iter()
         .find(|n| !n.is_spent && n.value == amount)
-        .or_else(|| wallet_state.notes.iter().find(|n| !n.is_spent && n.value >= amount))
+        .or_else(|| {
+            wallet_state
+                .notes
+                .iter()
+                .find(|n| !n.is_spent && n.value >= amount)
+        })
         .ok_or("No unspent note with sufficient balance found")?;
 
     let (input_note, spending_secret) = tracked.to_note(account.address())?;
@@ -91,7 +96,9 @@ pub fn create_gasless_transfer<R: CryptoRng + Rng>(
     // 3. Form output note for recipient, deducting mandatory network anti-spam fee (0.001 ONRS)
     let fee = onuros_protocol::MINIMUM_TX_FEE;
     if input_note.value <= fee {
-        return Err("Insufficient balance: Note value must exceed minimum network fee (0.001 ONRS)");
+        return Err(
+            "Insufficient balance: Note value must exceed minimum network fee (0.001 ONRS)",
+        );
     }
     let output_val = input_note.value - fee;
     let mut out_blinding = [0u8; 32];
@@ -115,4 +122,3 @@ pub fn create_gasless_transfer<R: CryptoRng + Rng>(
 
     Ok(tx)
 }
-

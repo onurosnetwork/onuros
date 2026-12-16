@@ -71,13 +71,17 @@ mod tests {
             public_inputs: vec![initial_pi],
             aggregate_proof: vec![0xFF; 100],
         };
-        store.commit_block(&genesis_block).expect("commit genesis");
+        store
+            .commit_block_for_tests(&genesis_block)
+            .expect("commit genesis");
 
         // 4. Track note in wallet and sync
         let mut wallet_state = WalletState::new();
         wallet_state.add_note(TrackedNote::new(1_000_000, blinding, spending_secret, 0));
 
-        let balance = wallet_state.sync_with_store(&store, my_address).expect("sync");
+        let balance = wallet_state
+            .sync_with_store(&store, my_address)
+            .expect("sync");
         assert_eq!(balance, 1_000_000);
 
         // 5. Send 900,000 ONRS to Alice (with 100,000 minimum fee)
@@ -118,9 +122,13 @@ mod tests {
             public_inputs: vec![tx.public_inputs],
             aggregate_proof: vec![0xEE; 100],
         };
-        store.commit_block(&block_2).expect("commit block 2");
+        store
+            .commit_block_for_tests(&block_2)
+            .expect("commit block 2");
 
-        let updated_balance = wallet_state.sync_with_store(&store, my_address).expect("resync");
+        let updated_balance = wallet_state
+            .sync_with_store(&store, my_address)
+            .expect("resync");
         assert_eq!(updated_balance, 0, "Initial note must now be marked spent!");
     }
 
@@ -155,7 +163,9 @@ mod tests {
             }],
             aggregate_proof: vec![0xFF; 100],
         };
-        store.commit_block(&genesis_block).expect("commit genesis");
+        store
+            .commit_block_for_tests(&genesis_block)
+            .expect("commit genesis");
 
         let mut wallet_state = WalletState::new();
         wallet_state.add_note(TrackedNote::new(500_000, [0x12; 32], [0x34; 32], 0));
@@ -179,4 +189,3 @@ mod tests {
         assert!(tx.verify_integrity().is_ok());
     }
 }
-

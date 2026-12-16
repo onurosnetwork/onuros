@@ -1,11 +1,10 @@
 // Onuros Shielded Mobile Wallet Service Worker (PWA Offline & WASM Cache)
-const CACHE_NAME = 'onuros-pwa-v1';
+const CACHE_NAME = 'onuros-pwa-v2-security-disabled';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
   '/manifest.json',
   '/icons/icon.svg',
-  '/wormhole_wasm.wasm?v=3',
   '/miner-worker.js'
 ];
 

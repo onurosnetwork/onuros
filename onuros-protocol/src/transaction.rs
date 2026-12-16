@@ -21,29 +21,33 @@ pub const MINIMUM_TX_FEE: u64 = 100_000;
 pub const HASH_FOR_GAS_TARGET_BITS: u32 = 0x1f0fffff;
 
 /// Computes the 256-bit target threshold from compact bits.
-pub fn bits_to_target_threshold(bits: u32) -> [u8; 32] {
-    let mut target = [0u8; 32];
+pub fn bits_to_target_threshold(bits: u32) -> Option<[u8; 32]> {
     let exponent = (bits >> 24) as usize;
+    let sign_bit_set = (bits & 0x0080_0000) != 0;
     let mantissa = bits & 0x007f_ffff;
 
+    if sign_bit_set || mantissa == 0 || exponent == 0 || exponent > 32 {
+        return None;
+    }
+
+    let mut target = [0u8; 32];
     if exponent <= 3 {
         let val = mantissa >> (8 * (3 - exponent));
         target[31] = (val & 0xFF) as u8;
         target[30] = ((val >> 8) & 0xFF) as u8;
         target[29] = ((val >> 16) & 0xFF) as u8;
-    } else if exponent <= 32 {
+    } else {
         let offset = 32 - exponent;
         target[offset] = ((mantissa >> 16) & 0xFF) as u8;
-        if offset + 1 < 32 {
-            target[offset + 1] = ((mantissa >> 8) & 0xFF) as u8;
-        }
-        if offset + 2 < 32 {
-            target[offset + 2] = (mantissa & 0xFF) as u8;
-        }
-    } else {
-        target = [0xFF; 32];
+        target[offset + 1] = ((mantissa >> 8) & 0xFF) as u8;
+        target[offset + 2] = (mantissa & 0xFF) as u8;
     }
-    target
+
+    if target.iter().all(|byte| *byte == 0) {
+        None
+    } else {
+        Some(target)
+    }
 }
 
 /// Verifies whether a transaction's micro-PoW gas_nonce satisfies the Hash-for-Gas difficulty threshold.
@@ -58,7 +62,9 @@ pub fn verify_hash_for_gas(public_inputs: &WormholePublicInputs) -> bool {
     hasher.update(&public_inputs.output_commitment);
     hasher.update(&public_inputs.fee.to_le_bytes());
     let hash = hasher.finalize();
-    let target = bits_to_target_threshold(HASH_FOR_GAS_TARGET_BITS);
+    let Some(target) = bits_to_target_threshold(HASH_FOR_GAS_TARGET_BITS) else {
+        return false;
+    };
     hash.as_bytes() <= &target
 }
 
@@ -68,7 +74,8 @@ pub fn solve_hash_for_gas(
     nullifier: &[u8; 32],
     output_commitment: &[u8; 32],
 ) -> u64 {
-    let target = bits_to_target_threshold(HASH_FOR_GAS_TARGET_BITS);
+    let target = bits_to_target_threshold(HASH_FOR_GAS_TARGET_BITS)
+        .expect("HASH_FOR_GAS_TARGET_BITS must remain a valid compact target");
     let mut nonce = 0u64;
     loop {
         let mut hasher = blake3::Hasher::new();
@@ -112,6 +119,7 @@ impl core::fmt::Debug for WormholeTransaction {
 
 impl WormholeTransaction {
     /// Builds and signs a new Wormhole transaction.
+    #[allow(clippy::too_many_arguments)]
     pub fn create<R: CryptoRng>(
         keypair: &MayoKeyPair,
         spending_secret: [u8; 32],
@@ -123,7 +131,12 @@ impl WormholeTransaction {
         rng: &mut R,
     ) -> Result<Self, &'static str> {
         // 1. Balance check
-        if input_note.value < output_note.value.checked_add(fee).ok_or("Overflow in balance check")? {
+        if input_note.value
+            < output_note
+                .value
+                .checked_add(fee)
+                .ok_or("Overflow in balance check")?
+        {
             return Err("Input note value insufficient to cover output plus fee");
         }
 
@@ -187,7 +200,9 @@ impl WormholeTransaction {
         rng: &mut R,
     ) -> Result<Self, &'static str> {
         if input_note.value != output_note.value {
-            return Err("Hash-for-Gas requires input note value to equal output note value (0 token fee)");
+            return Err(
+                "Hash-for-Gas requires input note value to equal output note value (0 token fee)",
+            );
         }
         if input_note.owner != keypair.public_key.address() {
             return Err("Signer does not own the input note");
@@ -227,30 +242,7 @@ impl WormholeTransaction {
     /// Verifies all semantic rules and the MAYO-3 signature of this transaction.
     pub fn verify_integrity(&self) -> Result<(), &'static str> {
         if (self.public_inputs.flags & FLAG_FAUCET_MINT) != 0 {
-            // Rule F1: Must be signed by canonical Faucet Treasury Authority
-            let expected_kp = MayoKeyPair::from_seed(&FAUCET_TREASURY_SEED)?;
-            if self.sender_public_key.address() != expected_kp.public_key.address() {
-                return Err("Unauthorized faucet mint sender address");
-            }
-
-            // Rule F2: Value bounded by testnet rules (1..1000 ONRS)
-            let max_claim = 1_000 * 100_000_000;
-            if self.output_note.value == 0 || self.output_note.value > max_claim {
-                return Err("Faucet claim value exceeds maximum testnet allowance");
-            }
-
-            // Rule F3: Output commitment integrity
-            if self.public_inputs.output_commitment != self.output_note.commitment() {
-                return Err("Public output commitment does not match output note");
-            }
-
-            // Rule F4: Cryptographic MAYO-3 Signature verification
-            let digest = self.public_inputs.signing_digest();
-            if !self.sender_public_key.verify(&digest, &self.signature) {
-                return Err("Invalid MAYO-3 signature for faucet mint");
-            }
-
-            return Ok(());
+            return Err("Faucet mint transactions are disabled until a secure issuance policy is implemented");
         }
 
         // Rule 1: Ownership of input note
@@ -260,7 +252,10 @@ impl WormholeTransaction {
 
         // Rule 2: Merkle membership to anchor
         let input_cm = self.input_note.commitment();
-        if !self.merkle_proof.verify(&input_cm, &self.public_inputs.anchor) {
+        if !self
+            .merkle_proof
+            .verify(&input_cm, &self.public_inputs.anchor)
+        {
             return Err("Invalid Merkle membership proof for input note commitment");
         }
 
@@ -302,9 +297,11 @@ impl WormholeTransaction {
     /// Verifies that the input note's consensus timelock has elapsed against the current Median-Time-Past (MTP).
     pub fn check_timelock(&self, median_time_past: u64) -> Result<(), &'static str> {
         if (self.public_inputs.flags & FLAG_FAUCET_MINT) != 0 {
-            return Ok(());
+            return Err("Faucet mint transactions are disabled");
         }
-        if self.input_note.unlock_timestamp > 0 && median_time_past < self.input_note.unlock_timestamp {
+        if self.input_note.unlock_timestamp > 0
+            && median_time_past < self.input_note.unlock_timestamp
+        {
             return Err("Consensus timelock violation: Input note cannot be spent before unlock_timestamp (MTP < unlock_timestamp)");
         }
         Ok(())
@@ -315,6 +312,15 @@ impl WormholeTransaction {
 mod tests {
     use super::*;
     use crate::merkle::IncrementalMerkleTree;
+
+    #[test]
+    fn compact_hash_for_gas_target_rejects_invalid_encodings() {
+        assert!(bits_to_target_threshold(0x1d80ffff).is_none());
+        assert!(bits_to_target_threshold(0x2100ffff).is_none());
+        assert!(bits_to_target_threshold(0x1d000000).is_none());
+        assert!(bits_to_target_threshold(0x00000001).is_none());
+        assert!(bits_to_target_threshold(HASH_FOR_GAS_TARGET_BITS).is_some());
+    }
 
     #[test]
     fn test_wormhole_tx_lifecycle() {
@@ -332,7 +338,7 @@ mod tests {
         let spending_secret = [0x55; 32];
         let input_note = Note::new(sender_addr, 1_000_000, [0x11; 32]);
         let input_cm = input_note.commitment();
-        let leaf_idx = tree.append(input_cm);
+        let leaf_idx = tree.append(input_cm).expect("append input commitment");
 
         let anchor = tree.root();
         let proof = tree.prove(leaf_idx).expect("merkle proof");
@@ -378,7 +384,9 @@ mod tests {
         let mut tree = IncrementalMerkleTree::new();
         let spending_secret = [0x77; 32];
         let input_note = Note::new(sender_kp.public_key.address(), 500_000, [0x33; 32]);
-        let leaf_idx = tree.append(input_note.commitment());
+        let leaf_idx = tree
+            .append(input_note.commitment())
+            .expect("append input note");
 
         let anchor = tree.root();
         let proof = tree.prove(leaf_idx).expect("merkle proof");

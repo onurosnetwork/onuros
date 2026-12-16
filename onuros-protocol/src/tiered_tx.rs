@@ -113,7 +113,7 @@ impl TieredPublicInputs {
         if bytes.len() < 4 + 1 + 32 + 1 + 1 + 16 {
             return Err("Buffer too short for tiered public inputs");
         }
-        if &bytes[0..4] != TIERED_TX_MAGIC {
+        if bytes[0..4] != TIERED_TX_MAGIC {
             return Err("Invalid tiered magic header");
         }
 
@@ -353,7 +353,9 @@ impl TieredTransaction {
         // Rule 2: Balance conservation
         let total_in: u64 = self.input_slots.iter().map(|s| s.note.value).sum();
         let total_out: u64 = self.output_slots.iter().map(|s| s.note.value).sum();
-        let expected_in = total_out.checked_add(self.public_inputs.fee).ok_or("Fee overflow")?;
+        let expected_in = total_out
+            .checked_add(self.public_inputs.fee)
+            .ok_or("Fee overflow")?;
         if total_in != expected_in {
             return Err("Multi-slot balance conservation violation");
         }
@@ -426,7 +428,9 @@ mod tests {
 
         // Input note: 100,000 ONRS
         let in_note = Note::new(sender.public_key.address(), 100_000, [0x01; 32]);
-        let leaf = tree.append(in_note.commitment());
+        let leaf = tree
+            .append(in_note.commitment())
+            .expect("append input note");
         let anchor = tree.root();
         let proof = tree.prove(leaf).expect("proof");
 
@@ -452,7 +456,10 @@ mod tests {
 
         assert_eq!(tx.input_slots.len(), 2);
         assert_eq!(tx.output_slots.len(), 2);
-        assert!(tx.input_slots[1].is_dummy, "Unused input slot 1 must be padded with dummy");
+        assert!(
+            tx.input_slots[1].is_dummy,
+            "Unused input slot 1 must be padded with dummy"
+        );
         assert!(tx.verify_integrity().is_ok());
 
         // Test wire encoding/decoding roundtrip

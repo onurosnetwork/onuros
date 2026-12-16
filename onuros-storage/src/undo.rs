@@ -65,7 +65,7 @@ impl BlockUndo {
         if bytes.len() < 4 + 8 + 32 + 8 + 32 + 32 + 8 + 4 + 8 + 8 + 4 {
             return Err("Undo record too short");
         }
-        if &bytes[0..4] != UNDO_MAGIC {
+        if bytes[0..4] != UNDO_MAGIC {
             return Err("Invalid undo magic header");
         }
 

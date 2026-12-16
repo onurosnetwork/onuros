@@ -41,7 +41,7 @@ fn test_atomic_rollback_and_branch_reorg() {
         public_inputs: vec![pi_1a_1, pi_1a_2],
         aggregate_proof: vec![0x1A],
     };
-    store.commit_block(&block_1a).expect("commit 1A");
+    store.commit_block_for_tests(&block_1a).expect("commit 1A");
     let root_1a = store.get_state_root().expect("root 1a");
     let tip_1a = store.get_chain_tip().expect("tip").expect("tip 1a");
 
@@ -67,7 +67,7 @@ fn test_atomic_rollback_and_branch_reorg() {
         public_inputs: vec![pi_2a],
         aggregate_proof: vec![0x2A],
     };
-    store.commit_block(&block_2a).expect("commit 2A");
+    store.commit_block_for_tests(&block_2a).expect("commit 2A");
     let root_2a = store.get_state_root().expect("root 2a");
     let tip_2a = store.get_chain_tip().expect("tip").expect("tip 2a");
 
@@ -93,7 +93,7 @@ fn test_atomic_rollback_and_branch_reorg() {
         public_inputs: vec![pi_3a],
         aggregate_proof: vec![0x3A],
     };
-    store.commit_block(&block_3a).expect("commit 3A");
+    store.commit_block_for_tests(&block_3a).expect("commit 3A");
     let root_3a = store.get_state_root().expect("root 3a");
 
     // Verify tip is at 3A with 4 notes and 4 nullifiers
@@ -128,8 +128,14 @@ fn test_atomic_rollback_and_branch_reorg() {
     assert!(store.get_block_by_height(1).unwrap().is_some());
 
     // Nullifiers from block 2A and 3A must be freed (unspent)
-    assert!(!store.is_nullifier_spent(&[0xB0; 32]).unwrap(), "0xB0 should be freed by rollback");
-    assert!(!store.is_nullifier_spent(&[0xC0; 32]).unwrap(), "0xC0 should be freed by rollback");
+    assert!(
+        !store.is_nullifier_spent(&[0xB0; 32]).unwrap(),
+        "0xB0 should be freed by rollback"
+    );
+    assert!(
+        !store.is_nullifier_spent(&[0xC0; 32]).unwrap(),
+        "0xC0 should be freed by rollback"
+    );
 
     // Nullifiers from block 1A must still be spent
     assert!(store.is_nullifier_spent(&[0xA0; 32]).unwrap());
@@ -165,7 +171,7 @@ fn test_atomic_rollback_and_branch_reorg() {
         public_inputs: vec![pi_2b],
         aggregate_proof: vec![0x2B],
     };
-    store.commit_block(&block_2b).expect("commit 2B");
+    store.commit_block_for_tests(&block_2b).expect("commit 2B");
     let tip_2b = store.get_chain_tip().unwrap().unwrap();
 
     let pi_3b = WormholePublicInputs {
@@ -190,14 +196,17 @@ fn test_atomic_rollback_and_branch_reorg() {
         public_inputs: vec![pi_3b],
         aggregate_proof: vec![0x3B],
     };
-    store.commit_block(&block_3b).expect("commit 3B");
+    store.commit_block_for_tests(&block_3b).expect("commit 3B");
 
     // Tip is now Height 3 on Branch B
     assert_eq!(store.get_chain_tip().unwrap().unwrap().0, 3);
     assert_eq!(store.get_note_count().unwrap(), 4);
     assert!(store.is_nullifier_spent(&[0xB0; 32]).unwrap());
     assert!(store.is_nullifier_spent(&[0xD0; 32]).unwrap());
-    assert!(!store.is_nullifier_spent(&[0xC0; 32]).unwrap(), "0xC0 was only on discarded branch A");
+    assert!(
+        !store.is_nullifier_spent(&[0xC0; 32]).unwrap(),
+        "0xC0 was only on discarded branch A"
+    );
 
     // =========================================================================
     // 4. Rollback All the Way to Height 0 (Genesis)
@@ -239,7 +248,9 @@ fn test_edge_case_double_spend_rejection() {
         public_inputs: vec![pi.clone()],
         aggregate_proof: vec![0],
     };
-    store.commit_block(&block1).expect("commit block 1");
+    store
+        .commit_block_for_tests(&block1)
+        .expect("commit block 1");
 
     // Attempt double spend of nullifier 0x55 in Block 2
     let block2_double_spend = Block {
@@ -258,7 +269,9 @@ fn test_edge_case_double_spend_rejection() {
         aggregate_proof: vec![0],
     };
 
-    let res = store.commit_block(&block2_double_spend);
-    assert!(res.is_err(), "Double spending an already-spent nullifier MUST be rejected");
+    let res = store.commit_block_for_tests(&block2_double_spend);
+    assert!(
+        res.is_err(),
+        "Double spending an already-spent nullifier MUST be rejected"
+    );
 }
-

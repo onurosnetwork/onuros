@@ -1,9 +1,11 @@
-use tempfile::tempdir;
 use onuros_node::block::{Block, BlockHeader};
 use onuros_node::fork_choice::ForkChoiceSelector;
 use onuros_node::mining::INITIAL_TARGET_BITS;
 use onuros_protocol::{CheckpointProof, WormholePublicInputs, WORMHOLE_PUBLIC_INPUT_BYTES};
-use onuros_storage::{decode_block, decode_header, encode_header, WormholeStore, HEADER_SERIALIZED_BYTES};
+use onuros_storage::{
+    decode_block, decode_header, encode_header, WormholeStore, HEADER_SERIALIZED_BYTES,
+};
+use tempfile::tempdir;
 
 #[test]
 fn test_wire_parser_fuzz_and_boundary_guards() {
@@ -20,7 +22,10 @@ fn test_wire_parser_fuzz_and_boundary_guards() {
     // 2. Fuzz 128-byte block header codec
     for len in [0, 10, 116, 127] {
         let short_buf = vec![0x99; len];
-        assert!(decode_header(&short_buf).is_err(), "Truncated header MUST fail gracefully");
+        assert!(
+            decode_header(&short_buf).is_err(),
+            "Truncated header MUST fail gracefully"
+        );
     }
 
     let mut valid_header_bytes = encode_header(&BlockHeader {
@@ -30,7 +35,7 @@ fn test_wire_parser_fuzz_and_boundary_guards() {
         state_root: [0; 32],
         transactions_count: 0,
         aggregate_proof_hash: [0; 32],
-            coinbase_commitment: [0u8; 32],
+        coinbase_commitment: [0u8; 32],
         target_bits: INITIAL_TARGET_BITS,
         nonce: 0,
     });
@@ -90,7 +95,9 @@ fn test_network_partition_reorg_and_mempool_nullifier_resurrection() {
         public_inputs: vec![pi_a],
         aggregate_proof: vec![0x1A; 50],
     };
-    store_a.commit_block(&block_1a).expect("commit 1A");
+    store_a
+        .commit_block_for_tests(&block_1a)
+        .expect("commit 1A");
     assert!(store_a.is_nullifier_spent(&[0xAA; 32]).unwrap());
 
     // Node B mines a longer competing branch: 1B, 2B, 3B (3 blocks)
@@ -105,7 +112,7 @@ fn test_network_partition_reorg_and_mempool_nullifier_resurrection() {
                 state_root: [(h as u8); 32],
                 transactions_count: 0,
                 aggregate_proof_hash: [(h as u8); 32],
-            coinbase_commitment: [0u8; 32],
+                coinbase_commitment: [0u8; 32],
                 target_bits: INITIAL_TARGET_BITS,
                 nonce: h + 100,
             },
@@ -113,7 +120,7 @@ fn test_network_partition_reorg_and_mempool_nullifier_resurrection() {
             aggregate_proof: vec![0x2B; 50],
         };
         prev_hash = b.header.hash();
-        store_b.commit_block(&b).expect("commit B");
+        store_b.commit_block_for_tests(&b).expect("commit B");
         branch_b_blocks.push(b);
     }
 
@@ -132,11 +139,16 @@ fn test_network_partition_reorg_and_mempool_nullifier_resurrection() {
 
     // CRITICAL RESURRECTION CHECK:
     // Nullifier 0xAA from orphaned Block 1A must now be UNSPENT and resurrected!
-    assert!(!store_a.is_nullifier_spent(&[0xAA; 32]).unwrap(), "Orphaned nullifier must be resurrected");
+    assert!(
+        !store_a.is_nullifier_spent(&[0xAA; 32]).unwrap(),
+        "Orphaned nullifier must be resurrected"
+    );
 
     // Node A commits the heavier Branch B
     for b in &branch_b_blocks {
-        store_a.commit_block(b).expect("commit branch B block to A");
+        store_a
+            .commit_block_for_tests(b)
+            .expect("commit branch B block to A");
     }
 
     assert_eq!(store_a.get_chain_tip().unwrap().unwrap().0, 3);
@@ -168,7 +180,7 @@ fn test_redb_crash_and_restart_recovery() {
                     state_root: [0; 32],
                     transactions_count: 1,
                     aggregate_proof_hash: [0; 32],
-            coinbase_commitment: [0u8; 32],
+                    coinbase_commitment: [0u8; 32],
                     target_bits: INITIAL_TARGET_BITS,
                     nonce: h,
                 },
@@ -176,7 +188,7 @@ fn test_redb_crash_and_restart_recovery() {
                 aggregate_proof: vec![0xCA; 100],
             };
             last_hash = block.header.hash();
-            store.commit_block(&block).expect("commit");
+            store.commit_block_for_tests(&block).expect("commit");
         }
         assert_eq!(store.get_chain_tip().unwrap().unwrap().0, 3);
         // Explicitly drop store handle to simulate sudden node process termination/crash
@@ -186,9 +198,15 @@ fn test_redb_crash_and_restart_recovery() {
     // Phase 2: Restart node and reopen database
     {
         let recovered_store = WormholeStore::open(&db_path).expect("reopen store after crash");
-        let tip = recovered_store.get_chain_tip().expect("tip").expect("tip exists");
+        let tip = recovered_store
+            .get_chain_tip()
+            .expect("tip")
+            .expect("tip exists");
         assert_eq!(tip.0, 3, "Recovered height must match pre-crash state");
-        assert_eq!(tip.1, last_hash, "Recovered tip hash must match pre-crash state");
+        assert_eq!(
+            tip.1, last_hash,
+            "Recovered tip hash must match pre-crash state"
+        );
         assert_eq!(recovered_store.get_note_count().unwrap(), 3);
 
         // Verify nullifiers survived crash restart
@@ -197,10 +215,11 @@ fn test_redb_crash_and_restart_recovery() {
         assert!(recovered_store.is_nullifier_spent(&[3; 32]).unwrap());
 
         // Verify rollback functionality is intact after crash recovery
-        let reverted = recovered_store.rollback_to_height(1).expect("rollback after recovery");
+        let reverted = recovered_store
+            .rollback_to_height(1)
+            .expect("rollback after recovery");
         assert_eq!(reverted, 2);
         assert_eq!(recovered_store.get_chain_tip().unwrap().unwrap().0, 1);
         assert!(!recovered_store.is_nullifier_spent(&[2; 32]).unwrap());
     }
 }
-

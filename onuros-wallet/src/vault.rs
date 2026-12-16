@@ -99,7 +99,8 @@ impl EncryptedVault {
     pub fn decrypt(&self, password: &str) -> Result<MasterSeed, VaultError> {
         let salt = hex::decode(&self.salt_hex).map_err(|_| VaultError::DecryptionError)?;
         let nonce_bytes = hex::decode(&self.nonce_hex).map_err(|_| VaultError::DecryptionError)?;
-        let ciphertext = hex::decode(&self.ciphertext_hex).map_err(|_| VaultError::DecryptionError)?;
+        let ciphertext =
+            hex::decode(&self.ciphertext_hex).map_err(|_| VaultError::DecryptionError)?;
 
         if salt.len() != SALT_BYTES || nonce_bytes.len() != NONCE_BYTES {
             return Err(VaultError::DecryptionError);

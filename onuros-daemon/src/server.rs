@@ -8,7 +8,10 @@ use axum::{
         Path, Request, State,
     },
     http::{
-        header::{HeaderValue, ACCESS_CONTROL_ALLOW_HEADERS, ACCESS_CONTROL_ALLOW_METHODS, ACCESS_CONTROL_ALLOW_ORIGIN},
+        header::{
+            HeaderValue, ACCESS_CONTROL_ALLOW_HEADERS, ACCESS_CONTROL_ALLOW_METHODS,
+            ACCESS_CONTROL_ALLOW_ORIGIN,
+        },
         StatusCode,
     },
     middleware::{self, Next},
@@ -16,15 +19,17 @@ use axum::{
     routing::{get, post},
     Json, Router,
 };
-use mayo_core::{MayoAddress, MayoPublicKey, MayoSignature, MAYO3_PUBLIC_KEY_BYTES, MAYO3_SIGNATURE_BYTES};
-use std::sync::Arc;
-use tokio::sync::broadcast;
+use mayo_core::{
+    MayoAddress, MayoPublicKey, MayoSignature, MAYO3_PUBLIC_KEY_BYTES, MAYO3_SIGNATURE_BYTES,
+};
 use onuros_node::Mempool;
 use onuros_protocol::{
     CheckpointProof, FuzzyNoteCandidate, FuzzySyncQuery, MerkleProof, Note, WormholePublicInputs,
     WormholeTransaction, MERKLE_DEPTH, WORMHOLE_PUBLIC_INPUT_BYTES,
 };
 use onuros_storage::WormholeStore;
+use std::sync::Arc;
+use tokio::sync::broadcast;
 
 #[derive(Clone)]
 pub struct AppState {
@@ -33,14 +38,17 @@ pub struct AppState {
     pub template_manager: Arc<onuros_node::TemplateManager>,
     pub mini_pool: Arc<onuros_node::MiniPoolCoordinator>,
     pub ws_sender: broadcast::Sender<WsNotification>,
-    pub address_notes: Arc<parking_lot::RwLock<std::collections::HashMap<String, Vec<ScannedNoteDto>>>>,
+    pub address_notes:
+        Arc<parking_lot::RwLock<std::collections::HashMap<String, Vec<ScannedNoteDto>>>>,
     pub faucet_rate_limiter: Arc<parking_lot::RwLock<std::collections::HashMap<String, u64>>>,
 }
 impl AppState {
     pub fn new_test(store: WormholeStore, mempool: Arc<Mempool>) -> Self {
         let (ws_sender, _) = broadcast::channel(128);
         let template_manager = Arc::new(onuros_node::TemplateManager::new());
-        let mini_pool = Arc::new(onuros_node::MiniPoolCoordinator::new(template_manager.clone()));
+        let mini_pool = Arc::new(onuros_node::MiniPoolCoordinator::new(
+            template_manager.clone(),
+        ));
         Self {
             store,
             mempool,
@@ -48,40 +56,64 @@ impl AppState {
             mini_pool,
             ws_sender,
             address_notes: Arc::new(parking_lot::RwLock::new(std::collections::HashMap::new())),
-            faucet_rate_limiter: Arc::new(parking_lot::RwLock::new(std::collections::HashMap::new())),
+            faucet_rate_limiter: Arc::new(parking_lot::RwLock::new(
+                std::collections::HashMap::new(),
+            )),
         }
     }
 }
 
-
 async fn cors_middleware(req: Request, next: Next) -> Response {
     let mut response = next.run(req).await;
-    response.headers_mut().insert(ACCESS_CONTROL_ALLOW_ORIGIN, HeaderValue::from_static("*"));
-    response.headers_mut().insert(ACCESS_CONTROL_ALLOW_METHODS, HeaderValue::from_static("GET, POST, OPTIONS"));
-    response.headers_mut().insert(ACCESS_CONTROL_ALLOW_HEADERS, HeaderValue::from_static("*"));
     response
+        .headers_mut()
+        .insert(ACCESS_CONTROL_ALLOW_ORIGIN, HeaderValue::from_static("*"));
+    response.headers_mut().insert(
+        ACCESS_CONTROL_ALLOW_METHODS,
+        HeaderValue::from_static("GET, POST, OPTIONS"),
+    );
+    response
+        .headers_mut()
+        .insert(ACCESS_CONTROL_ALLOW_HEADERS, HeaderValue::from_static("*"));
+    response
+}
+
+async fn secure_feature_unavailable() -> (StatusCode, &'static str) {
+    (
+        StatusCode::SERVICE_UNAVAILABLE,
+        "This endpoint is disabled until production transaction/proof validation is implemented",
+    )
 }
 
 pub fn create_router(state: AppState) -> Router {
     Router::new()
-        .route("/v1/tx/submit", post(submit_transaction))
-        .route("/v1/tx/tiered/submit", post(submit_tiered_transaction))
-        .route("/v1/faucet/claim", post(claim_faucet))
+        .route("/v1/tx/submit", post(secure_feature_unavailable))
+        .route("/v1/tx/tiered/submit", post(secure_feature_unavailable))
+        .route("/v1/faucet/claim", post(secure_feature_unavailable))
         .route("/v1/chain/tip", get(get_chain_tip))
         .route("/v1/chain/genesis", get(get_genesis_info))
         .route("/v1/chain/block/{height}", get(get_block_by_height))
         .route("/v1/chain/proof/{leaf_index}", get(get_merkle_proof_route))
-        .route("/v1/chain/proof/commitment/{commitment_hex}", get(get_merkle_proof_by_commitment_route))
-        .route("/v1/chain/checkpoint/verify", post(verify_checkpoint_route))
+        .route(
+            "/v1/chain/proof/commitment/{commitment_hex}",
+            get(get_merkle_proof_by_commitment_route),
+        )
+        .route(
+            "/v1/chain/checkpoint/verify",
+            post(secure_feature_unavailable),
+        )
         .route("/v1/chain/epoch/{epoch_index}", get(get_epoch_proof_route))
         .route("/v1/chain/prune/status", get(get_prune_status))
         .route("/v1/chain/filters", get(get_block_filters_route))
-        .route("/v1/wallet/notes/scan", post(scan_notes_for_address))
-        .route("/v1/wallet/notes/fuzzy-scan", post(fuzzy_scan_route))
-        .route("/v1/compliance/verify", post(verify_compliance_route))
-        .route("/v1/mining/work", get(get_mining_work))
-        .route("/v1/mining/submit", post(submit_mining_solution))
-        .route("/v1/mining/share", post(submit_pool_share))
+        .route("/v1/wallet/notes/scan", post(secure_feature_unavailable))
+        .route(
+            "/v1/wallet/notes/fuzzy-scan",
+            post(secure_feature_unavailable),
+        )
+        .route("/v1/compliance/verify", post(secure_feature_unavailable))
+        .route("/v1/mining/work", get(secure_feature_unavailable))
+        .route("/v1/mining/submit", post(secure_feature_unavailable))
+        .route("/v1/mining/share", post(secure_feature_unavailable))
         .route("/v1/mining/pool/stats", get(get_pool_stats_route))
         .route("/v1/network/stats", get(get_network_stats_route))
         .route("/v1/ws", get(websocket_handler))
@@ -91,15 +123,23 @@ pub fn create_router(state: AppState) -> Router {
 }
 
 /// POST /v1/tx/submit
+#[allow(dead_code)] // Intentionally disconnected until its complete validation path is implemented.
 async fn submit_transaction(
     State(state): State<AppState>,
     Json(payload): Json<TxSubmitRequest>,
 ) -> Result<Json<TxSubmitResponse>, (StatusCode, String)> {
     // 1. Decode public inputs (112 bytes)
-    let pi_bytes = hex::decode(&payload.public_inputs_hex)
-        .map_err(|e| (StatusCode::BAD_REQUEST, format!("Invalid public inputs hex: {e}")))?;
+    let pi_bytes = hex::decode(&payload.public_inputs_hex).map_err(|e| {
+        (
+            StatusCode::BAD_REQUEST,
+            format!("Invalid public inputs hex: {e}"),
+        )
+    })?;
     if pi_bytes.len() != WORMHOLE_PUBLIC_INPUT_BYTES {
-        return Err((StatusCode::BAD_REQUEST, format!("Public inputs must be {WORMHOLE_PUBLIC_INPUT_BYTES} bytes")));
+        return Err((
+            StatusCode::BAD_REQUEST,
+            format!("Public inputs must be {WORMHOLE_PUBLIC_INPUT_BYTES} bytes"),
+        ));
     }
     let mut pi_arr = [0u8; WORMHOLE_PUBLIC_INPUT_BYTES];
     pi_arr.copy_from_slice(&pi_bytes);
@@ -109,45 +149,89 @@ async fn submit_transaction(
     let is_spent = state
         .store
         .is_nullifier_spent(&public_inputs.nullifier)
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Storage error: {e}")))?;
+        .map_err(|e| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("Storage error: {e}"),
+            )
+        })?;
     if is_spent {
-        return Err((StatusCode::BAD_REQUEST, "Double spend rejected: Nullifier already spent on-chain".to_string()));
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "Double spend rejected: Nullifier already spent on-chain".to_string(),
+        ));
     }
 
     // 3. Decode sender public key (2,986 bytes) and signature (681 bytes)
-    let pk_bytes = hex::decode(&payload.sender_public_key_hex)
-        .map_err(|e| (StatusCode::BAD_REQUEST, format!("Invalid public key hex: {e}")))?;
+    let pk_bytes = hex::decode(&payload.sender_public_key_hex).map_err(|e| {
+        (
+            StatusCode::BAD_REQUEST,
+            format!("Invalid public key hex: {e}"),
+        )
+    })?;
     if pk_bytes.len() != MAYO3_PUBLIC_KEY_BYTES {
-        return Err((StatusCode::BAD_REQUEST, format!("MAYO-3 public key must be {MAYO3_PUBLIC_KEY_BYTES} bytes")));
+        return Err((
+            StatusCode::BAD_REQUEST,
+            format!("MAYO-3 public key must be {MAYO3_PUBLIC_KEY_BYTES} bytes"),
+        ));
     }
     let mut pk_arr = [0u8; MAYO3_PUBLIC_KEY_BYTES];
     pk_arr.copy_from_slice(&pk_bytes);
-    let sender_pk = MayoPublicKey::from_bytes(&pk_arr)
-        .map_err(|e| (StatusCode::BAD_REQUEST, format!("Failed to parse MAYO-3 public key: {e}")))?;
+    let sender_pk = MayoPublicKey::from_bytes(&pk_arr).map_err(|e| {
+        (
+            StatusCode::BAD_REQUEST,
+            format!("Failed to parse MAYO-3 public key: {e}"),
+        )
+    })?;
 
-    let sig_bytes = hex::decode(&payload.signature_hex)
-        .map_err(|e| (StatusCode::BAD_REQUEST, format!("Invalid signature hex: {e}")))?;
+    let sig_bytes = hex::decode(&payload.signature_hex).map_err(|e| {
+        (
+            StatusCode::BAD_REQUEST,
+            format!("Invalid signature hex: {e}"),
+        )
+    })?;
     if sig_bytes.len() != MAYO3_SIGNATURE_BYTES {
-        return Err((StatusCode::BAD_REQUEST, format!("MAYO-3 signature must be {MAYO3_SIGNATURE_BYTES} bytes")));
+        return Err((
+            StatusCode::BAD_REQUEST,
+            format!("MAYO-3 signature must be {MAYO3_SIGNATURE_BYTES} bytes"),
+        ));
     }
     let mut sig_arr = [0u8; MAYO3_SIGNATURE_BYTES];
     sig_arr.copy_from_slice(&sig_bytes);
-    let signature = MayoSignature::from_bytes(&sig_arr)
-        .map_err(|e| (StatusCode::BAD_REQUEST, format!("Failed to parse MAYO-3 signature: {e}")))?;
+    let signature = MayoSignature::from_bytes(&sig_arr).map_err(|e| {
+        (
+            StatusCode::BAD_REQUEST,
+            format!("Failed to parse MAYO-3 signature: {e}"),
+        )
+    })?;
 
     // 4. Verify MAYO-3 signature over transaction digest
     let digest = public_inputs.signing_digest();
     if !sender_pk.verify(&digest, &signature) {
-        return Err((StatusCode::UNAUTHORIZED, "Invalid MAYO-3 signature for transaction statement".to_string()));
+        return Err((
+            StatusCode::UNAUTHORIZED,
+            "Invalid MAYO-3 signature for transaction statement".to_string(),
+        ));
     }
 
     // 5. Decode input note & spending secret
-    let input_blinding_b = hex::decode(&payload.input_blinding_hex)
-        .map_err(|_| (StatusCode::BAD_REQUEST, "Invalid input blinding".to_string()))?;
-    let spending_secret_b = hex::decode(&payload.spending_secret_hex)
-        .map_err(|_| (StatusCode::BAD_REQUEST, "Invalid spending secret".to_string()))?;
+    let input_blinding_b = hex::decode(&payload.input_blinding_hex).map_err(|_| {
+        (
+            StatusCode::BAD_REQUEST,
+            "Invalid input blinding".to_string(),
+        )
+    })?;
+    let spending_secret_b = hex::decode(&payload.spending_secret_hex).map_err(|_| {
+        (
+            StatusCode::BAD_REQUEST,
+            "Invalid spending secret".to_string(),
+        )
+    })?;
     if input_blinding_b.len() != 32 || spending_secret_b.len() != 32 {
-        return Err((StatusCode::BAD_REQUEST, "Blinding and secret must be 32 bytes".to_string()));
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "Blinding and secret must be 32 bytes".to_string(),
+        ));
     }
     let mut input_blinding = [0u8; 32];
     input_blinding.copy_from_slice(&input_blinding_b);
@@ -158,8 +242,18 @@ async fn submit_transaction(
 
     // 5b. Consensus Coinbase Maturity Guard (60 blocks window)
     let input_cm = input_note.commitment();
-    let current_h = state.store.get_chain_tip().ok().flatten().map(|(h, _)| h).unwrap_or(0);
-    if let Ok(Some(mature_at)) = state.store.is_coinbase_immature(&input_cm, current_h, onuros_node::COINBASE_MATURITY_BLOCKS) {
+    let current_h = state
+        .store
+        .get_chain_tip()
+        .ok()
+        .flatten()
+        .map(|(h, _)| h)
+        .unwrap_or(0);
+    if let Ok(Some(mature_at)) = state.store.is_coinbase_immature(
+        &input_cm,
+        current_h,
+        onuros_node::COINBASE_MATURITY_BLOCKS,
+    ) {
         return Err((
             StatusCode::BAD_REQUEST,
             format!("Coinbase maturity consensus violation: Mined note cannot be spent until block #{mature_at} (current height: #{current_h})")
@@ -167,29 +261,51 @@ async fn submit_transaction(
     }
 
     // 6. Decode output note
-    let out_owner_b = hex::decode(&payload.output_owner)
-        .map_err(|_| (StatusCode::BAD_REQUEST, "Invalid output owner hex".to_string()))?;
-    let out_blinding_b = hex::decode(&payload.output_blinding_hex)
-        .map_err(|_| (StatusCode::BAD_REQUEST, "Invalid output blinding hex".to_string()))?;
+    let out_owner_b = hex::decode(&payload.output_owner).map_err(|_| {
+        (
+            StatusCode::BAD_REQUEST,
+            "Invalid output owner hex".to_string(),
+        )
+    })?;
+    let out_blinding_b = hex::decode(&payload.output_blinding_hex).map_err(|_| {
+        (
+            StatusCode::BAD_REQUEST,
+            "Invalid output blinding hex".to_string(),
+        )
+    })?;
     if out_owner_b.len() != 32 || out_blinding_b.len() != 32 {
-        return Err((StatusCode::BAD_REQUEST, "Output owner and blinding must be 32 bytes".to_string()));
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "Output owner and blinding must be 32 bytes".to_string(),
+        ));
     }
     let mut out_owner_arr = [0u8; 32];
     out_owner_arr.copy_from_slice(&out_owner_b);
     let mut out_blinding_arr = [0u8; 32];
     out_blinding_arr.copy_from_slice(&out_blinding_b);
 
-    let output_note = Note::new(MayoAddress(out_owner_arr), payload.output_value, out_blinding_arr);
+    let output_note = Note::new(
+        MayoAddress(out_owner_arr),
+        payload.output_value,
+        out_blinding_arr,
+    );
 
     // 7. Decode Merkle proof
     if payload.merkle_siblings_hex.len() != MERKLE_DEPTH {
-        return Err((StatusCode::BAD_REQUEST, format!("Merkle proof must contain {MERKLE_DEPTH} siblings")));
+        return Err((
+            StatusCode::BAD_REQUEST,
+            format!("Merkle proof must contain {MERKLE_DEPTH} siblings"),
+        ));
     }
     let mut siblings = [[0u8; 32]; MERKLE_DEPTH];
     for (i, sib_hex) in payload.merkle_siblings_hex.iter().enumerate() {
-        let b = hex::decode(sib_hex).map_err(|_| (StatusCode::BAD_REQUEST, "Invalid sibling hex".to_string()))?;
+        let b = hex::decode(sib_hex)
+            .map_err(|_| (StatusCode::BAD_REQUEST, "Invalid sibling hex".to_string()))?;
         if b.len() != 32 {
-            return Err((StatusCode::BAD_REQUEST, "Sibling must be 32 bytes".to_string()));
+            return Err((
+                StatusCode::BAD_REQUEST,
+                "Sibling must be 32 bytes".to_string(),
+            ));
         }
         siblings[i].copy_from_slice(&b);
     }
@@ -209,10 +325,12 @@ async fn submit_transaction(
         signature,
     };
 
-    state
-        .mempool
-        .submit(tx)
-        .map_err(|e| (StatusCode::BAD_REQUEST, format!("Mempool submission failed: {e}")))?;
+    state.mempool.submit(tx).map_err(|e| {
+        (
+            StatusCode::BAD_REQUEST,
+            format!("Mempool submission failed: {e}"),
+        )
+    })?;
 
     let tx_hash = hex::encode(digest);
     let out_addr_str = format!("ONRS_{}", hex::encode(output_note.owner.0));
@@ -251,14 +369,23 @@ async fn submit_transaction(
 }
 
 /// POST /v1/tx/tiered/submit
+#[allow(dead_code)] // Intentionally disconnected until its complete validation path is implemented.
 async fn submit_tiered_transaction(
     State(state): State<AppState>,
     Json(payload): Json<TieredTxSubmitRequest>,
 ) -> Result<Json<TieredTxSubmitResponse>, (StatusCode, String)> {
-    let pi_bytes = hex::decode(&payload.tiered_public_inputs_hex)
-        .map_err(|e| (StatusCode::BAD_REQUEST, format!("Invalid tiered public inputs hex: {e}")))?;
-    let pi = onuros_protocol::TieredPublicInputs::decode(&pi_bytes)
-        .map_err(|e| (StatusCode::BAD_REQUEST, format!("Failed to parse tiered public inputs: {e}")))?;
+    let pi_bytes = hex::decode(&payload.tiered_public_inputs_hex).map_err(|e| {
+        (
+            StatusCode::BAD_REQUEST,
+            format!("Invalid tiered public inputs hex: {e}"),
+        )
+    })?;
+    let pi = onuros_protocol::TieredPublicInputs::decode(&pi_bytes).map_err(|e| {
+        (
+            StatusCode::BAD_REQUEST,
+            format!("Failed to parse tiered public inputs: {e}"),
+        )
+    })?;
 
     // 1. Fast mempool preflight check before expensive signature verification
     state
@@ -268,39 +395,69 @@ async fn submit_tiered_transaction(
 
     // 2. Verify nullifiers are unspent on disk (O(1) checks)
     for nf in &pi.nullifiers {
-        let is_spent = state
-            .store
-            .is_nullifier_spent(nf)
-            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Storage error: {e}")))?;
+        let is_spent = state.store.is_nullifier_spent(nf).map_err(|e| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("Storage error: {e}"),
+            )
+        })?;
         if is_spent {
-            return Err((StatusCode::BAD_REQUEST, "Double spend rejected: Nullifier already spent on-chain".to_string()));
+            return Err((
+                StatusCode::BAD_REQUEST,
+                "Double spend rejected: Nullifier already spent on-chain".to_string(),
+            ));
         }
     }
 
     // 2. Decode and verify MAYO-3 signature
-    let pk_bytes = hex::decode(&payload.sender_public_key_hex)
-        .map_err(|e| (StatusCode::BAD_REQUEST, format!("Invalid public key hex: {e}")))?;
+    let pk_bytes = hex::decode(&payload.sender_public_key_hex).map_err(|e| {
+        (
+            StatusCode::BAD_REQUEST,
+            format!("Invalid public key hex: {e}"),
+        )
+    })?;
     if pk_bytes.len() != MAYO3_PUBLIC_KEY_BYTES {
-        return Err((StatusCode::BAD_REQUEST, "Invalid public key length".to_string()));
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "Invalid public key length".to_string(),
+        ));
     }
     let mut pk_arr = [0u8; MAYO3_PUBLIC_KEY_BYTES];
     pk_arr.copy_from_slice(&pk_bytes);
-    let sender_pk = MayoPublicKey::from_bytes(&pk_arr)
-        .map_err(|e| (StatusCode::BAD_REQUEST, format!("Failed to parse MAYO-3 public key: {e}")))?;
+    let sender_pk = MayoPublicKey::from_bytes(&pk_arr).map_err(|e| {
+        (
+            StatusCode::BAD_REQUEST,
+            format!("Failed to parse MAYO-3 public key: {e}"),
+        )
+    })?;
 
-    let sig_bytes = hex::decode(&payload.signature_hex)
-        .map_err(|e| (StatusCode::BAD_REQUEST, format!("Invalid signature hex: {e}")))?;
+    let sig_bytes = hex::decode(&payload.signature_hex).map_err(|e| {
+        (
+            StatusCode::BAD_REQUEST,
+            format!("Invalid signature hex: {e}"),
+        )
+    })?;
     if sig_bytes.len() != MAYO3_SIGNATURE_BYTES {
-        return Err((StatusCode::BAD_REQUEST, "Invalid signature length".to_string()));
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "Invalid signature length".to_string(),
+        ));
     }
     let mut sig_arr = [0u8; MAYO3_SIGNATURE_BYTES];
     sig_arr.copy_from_slice(&sig_bytes);
-    let signature = MayoSignature::from_bytes(&sig_arr)
-        .map_err(|e| (StatusCode::BAD_REQUEST, format!("Failed to parse MAYO-3 signature: {e}")))?;
+    let signature = MayoSignature::from_bytes(&sig_arr).map_err(|e| {
+        (
+            StatusCode::BAD_REQUEST,
+            format!("Failed to parse MAYO-3 signature: {e}"),
+        )
+    })?;
 
     let digest = pi.signing_digest();
     if !sender_pk.verify(&digest, &signature) {
-        return Err((StatusCode::UNAUTHORIZED, "Invalid MAYO-3 signature for tiered transaction".to_string()));
+        return Err((
+            StatusCode::UNAUTHORIZED,
+            "Invalid MAYO-3 signature for tiered transaction".to_string(),
+        ));
     }
 
     let tx_hash = hex::encode(digest);
@@ -318,12 +475,16 @@ async fn submit_tiered_transaction(
 }
 
 /// POST /v1/faucet/claim
+#[allow(dead_code)] // Intentionally disconnected until its complete validation path is implemented.
 async fn claim_faucet(
     State(state): State<AppState>,
     Json(payload): Json<FaucetClaimRequest>,
 ) -> Result<Json<FaucetClaimResponse>, (StatusCode, String)> {
     // Anti-Spam Rate Limiting: Max 1 claim per address every 60 seconds
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
     {
         let mut limiter = state.faucet_rate_limiter.write();
         if let Some(&last_claim) = limiter.get(&payload.address) {
@@ -344,13 +505,20 @@ async fn claim_faucet(
 
     let recipient_addr = if payload.address.starts_with("ONRS_") && payload.address.len() == 69 {
         let hex_part = &payload.address[5..];
-        let bytes = hex::decode(hex_part)
-            .map_err(|e| (StatusCode::BAD_REQUEST, format!("Invalid recipient address hex: {e}")))?;
+        let bytes = hex::decode(hex_part).map_err(|e| {
+            (
+                StatusCode::BAD_REQUEST,
+                format!("Invalid recipient address hex: {e}"),
+            )
+        })?;
         let mut arr = [0u8; 32];
         arr.copy_from_slice(&bytes);
         mayo_core::MayoAddress(arr)
     } else {
-        return Err((StatusCode::BAD_REQUEST, "Invalid MAYO-3 recipient address format".to_string()));
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "Invalid MAYO-3 recipient address format".to_string(),
+        ));
     };
 
     let anchor = state
@@ -360,8 +528,14 @@ async fn claim_faucet(
     let mut rng = rand::rng();
 
     // Create authentic on-chain signed Faucet Mint Transaction
-    let tx = WormholeTransaction::create_faucet_claim(recipient_addr, amount_atomic, anchor, &mut rng)
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to create faucet transaction: {e}")))?;
+    let tx =
+        WormholeTransaction::create_faucet_claim(recipient_addr, amount_atomic, anchor, &mut rng)
+            .map_err(|e| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("Failed to create faucet transaction: {e}"),
+            )
+        })?;
 
     let cm_hex = hex::encode(tx.public_inputs.output_commitment);
     let tx_hash = hex::encode(tx.public_inputs.signing_digest());
@@ -371,10 +545,12 @@ async fn claim_faucet(
     let leaf_index = state.store.get_note_count().unwrap_or(0);
 
     // Submit into mempool so it is packaged and mined into the very next block!
-    state
-        .mempool
-        .submit(tx)
-        .map_err(|e| (StatusCode::BAD_REQUEST, format!("Mempool submission failed: {e}")))?;
+    state.mempool.submit(tx).map_err(|e| {
+        (
+            StatusCode::BAD_REQUEST,
+            format!("Mempool submission failed: {e}"),
+        )
+    })?;
 
     let timestamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -411,7 +587,9 @@ async fn claim_faucet(
 }
 
 /// GET /v1/chain/tip
-async fn get_chain_tip(State(state): State<AppState>) -> Result<Json<ChainTipResponse>, (StatusCode, String)> {
+async fn get_chain_tip(
+    State(state): State<AppState>,
+) -> Result<Json<ChainTipResponse>, (StatusCode, String)> {
     let tip = state
         .store
         .get_chain_tip()
@@ -435,7 +613,9 @@ async fn get_chain_tip(State(state): State<AppState>) -> Result<Json<ChainTipRes
 }
 
 /// GET /v1/chain/genesis
-async fn get_genesis_info(State(_state): State<AppState>) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+async fn get_genesis_info(
+    State(_state): State<AppState>,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
     let summary = onuros_node::get_genesis_summary();
     let val = serde_json::to_value(&summary)
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
@@ -451,7 +631,10 @@ async fn get_block_by_height(
         .store
         .get_block_by_height(height)
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-        .ok_or((StatusCode::NOT_FOUND, format!("Block at height {height} not found")))?;
+        .ok_or((
+            StatusCode::NOT_FOUND,
+            format!("Block at height {height} not found"),
+        ))?;
 
     Ok(Json(BlockResponse::from(&block)))
 }
@@ -482,7 +665,10 @@ async fn get_epoch_proof_route(
         }
         None => Err((
             StatusCode::NOT_FOUND,
-            format!("Epoch proof #{} not found or epoch has not yet reached boundary", epoch_index),
+            format!(
+                "Epoch proof #{} not found or epoch has not yet reached boundary",
+                epoch_index
+            ),
         )),
     }
 }
@@ -515,10 +701,7 @@ async fn get_network_stats_route(
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
     // Calculate real average block cadence over last 60 headers
-    let recent_headers = state
-        .store
-        .get_recent_headers(60)
-        .unwrap_or_default();
+    let recent_headers = state.store.get_recent_headers(60).unwrap_or_default();
     let mut avg_block_time = 5.0f64;
     let mut current_target_bits = 0x1f07ffffu32;
 
@@ -594,10 +777,17 @@ async fn get_merkle_proof_by_commitment_route(
     State(state): State<AppState>,
     Path(commitment_hex): Path<String>,
 ) -> Result<Json<MerkleProofResponse>, (StatusCode, String)> {
-    let bytes = hex::decode(&commitment_hex)
-        .map_err(|e| (StatusCode::BAD_REQUEST, format!("Invalid commitment hex: {e}")))?;
+    let bytes = hex::decode(&commitment_hex).map_err(|e| {
+        (
+            StatusCode::BAD_REQUEST,
+            format!("Invalid commitment hex: {e}"),
+        )
+    })?;
     if bytes.len() != 32 {
-        return Err((StatusCode::BAD_REQUEST, "Commitment must be 32 bytes".to_string()));
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "Commitment must be 32 bytes".to_string(),
+        ));
     }
     let mut cm = [0u8; 32];
     cm.copy_from_slice(&bytes);
@@ -606,7 +796,12 @@ async fn get_merkle_proof_by_commitment_route(
         .store
         .get_leaf_index_by_commitment(&cm)
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-        .ok_or_else(|| (StatusCode::NOT_FOUND, "Commitment not found in on-chain state tree".to_string()))?;
+        .ok_or_else(|| {
+            (
+                StatusCode::NOT_FOUND,
+                "Commitment not found in on-chain state tree".to_string(),
+            )
+        })?;
 
     let proof = state
         .store
@@ -626,6 +821,7 @@ async fn get_merkle_proof_by_commitment_route(
 }
 
 /// POST /v1/chain/checkpoint/verify
+#[allow(dead_code)] // Intentionally disconnected until its complete validation path is implemented.
 async fn verify_checkpoint_route(
     Json(payload): Json<CheckpointProof>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
@@ -647,11 +843,21 @@ async fn get_prune_status(
     State(state): State<AppState>,
 ) -> Result<Json<PruneStatusResponse>, (StatusCode, String)> {
     let pruned_height = state.store.get_pruned_height().unwrap_or(0);
-    let current_tip = state.store.get_chain_tip().ok().flatten().map(|(h, _)| h).unwrap_or(0);
+    let current_tip = state
+        .store
+        .get_chain_tip()
+        .ok()
+        .flatten()
+        .map(|(h, _)| h)
+        .unwrap_or(0);
     Ok(Json(PruneStatusResponse {
         pruned_height,
         current_tip,
-        mode: if pruned_height > 0 { "stateless_pruned".to_string() } else { "full_archival".to_string() },
+        mode: if pruned_height > 0 {
+            "stateless_pruned".to_string()
+        } else {
+            "full_archival".to_string()
+        },
     }))
 }
 
@@ -691,6 +897,7 @@ async fn get_block_filters_route(
 }
 
 /// POST /v1/wallet/notes/scan
+#[allow(dead_code)] // Intentionally disconnected until its complete validation path is implemented.
 async fn scan_notes_for_address(
     State(state): State<AppState>,
     Json(payload): Json<NoteScanRequest>,
@@ -704,7 +911,12 @@ async fn scan_notes_for_address(
         .get_state_root()
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
-    let notes = state.address_notes.read().get(&payload.address).cloned().unwrap_or_default();
+    let notes = state
+        .address_notes
+        .read()
+        .get(&payload.address)
+        .cloned()
+        .unwrap_or_default();
 
     Ok(Json(NoteScanResponse {
         address: payload.address,
@@ -715,6 +927,7 @@ async fn scan_notes_for_address(
 }
 
 /// POST /v1/wallet/notes/fuzzy-scan
+#[allow(dead_code)] // Intentionally disconnected until its complete validation path is implemented.
 async fn fuzzy_scan_route(
     State(state): State<AppState>,
     Json(payload): Json<FuzzySyncQuery>,
@@ -742,7 +955,7 @@ async fn fuzzy_scan_route(
     }
 
     // Decoy padding: Pad response to a multiple of 16 (minimum 16) to prevent side-channel traffic analysis
-    let padded_target = ((candidates.len() + 15) / 16).max(1) * 16;
+    let padded_target = candidates.len().div_ceil(16).max(1) * 16;
     let mut decoy_idx = 0u64;
     while candidates.len() < padded_target {
         let mut decoy_hasher = blake3::Hasher::new();
@@ -762,10 +975,7 @@ async fn fuzzy_scan_route(
 }
 
 /// GET /v1/ws
-async fn websocket_handler(
-    ws: WebSocketUpgrade,
-    State(state): State<AppState>,
-) -> Response {
+async fn websocket_handler(ws: WebSocketUpgrade, State(state): State<AppState>) -> Response {
     ws.on_upgrade(|socket| handle_websocket_connection(socket, state.ws_sender))
 }
 
@@ -784,6 +994,7 @@ async fn handle_websocket_connection(
 }
 
 /// GET /v1/mining/work
+#[allow(dead_code)] // Intentionally disconnected until its complete validation path is implemented.
 async fn get_mining_work(
     State(state): State<AppState>,
     axum::extract::Query(params): axum::extract::Query<std::collections::HashMap<String, String>>,
@@ -792,14 +1003,17 @@ async fn get_mining_work(
         StatusCode::BAD_REQUEST,
         "Missing 'address' query parameter".to_string(),
     ))?;
-    
+
     let mut address_bytes = [0u8; 32];
     if address_hex.starts_with("ONRS_") && address_hex.len() == 69 {
         let decoded = hex::decode(&address_hex[5..])
             .map_err(|e| (StatusCode::BAD_REQUEST, format!("Invalid address hex: {e}")))?;
         address_bytes.copy_from_slice(&decoded);
     } else {
-        return Err((StatusCode::BAD_REQUEST, "Invalid address format".to_string()));
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "Invalid address format".to_string(),
+        ));
     }
     let miner_address = mayo_core::MayoAddress(address_bytes);
 
@@ -811,10 +1025,11 @@ async fn get_mining_work(
     // Generate blinding for the miner
     let mut blinding = [0u8; 32];
     rand::fill(&mut blinding);
-    let coinbase_note = onuros_protocol::Note::new(miner_address, template.coinbase_reward, blinding);
-    
+    let coinbase_note =
+        onuros_protocol::Note::new(miner_address, template.coinbase_reward, blinding);
+
     template.shielded_coinbase_note = coinbase_note;
-    
+
     // Construct dummy header just for serialization
     let header = onuros_node::BlockHeader {
         previous_hash: template.previous_hash,
@@ -827,7 +1042,7 @@ async fn get_mining_work(
         target_bits: template.target_bits,
         nonce: 0,
     };
-    
+
     let header_blob = onuros_storage::encode_header(&header);
 
     Ok(Json(MiningWorkResponse {
@@ -841,13 +1056,15 @@ async fn get_mining_work(
 }
 
 /// POST /v1/mining/submit
+#[allow(dead_code)] // Intentionally disconnected until its complete validation path is implemented.
 async fn submit_mining_solution(
     State(state): State<AppState>,
     Json(payload): Json<MiningSubmitRequest>,
 ) -> Result<Json<MiningSubmitResponse>, (StatusCode, String)> {
-    let version = payload.job_id.parse::<u64>().map_err(|_| {
-        (StatusCode::BAD_REQUEST, "Invalid job ID".to_string())
-    })?;
+    let version = payload
+        .job_id
+        .parse::<u64>()
+        .map_err(|_| (StatusCode::BAD_REQUEST, "Invalid job ID".to_string()))?;
 
     let mut address_bytes = [0u8; 32];
     if payload.miner_address.starts_with("ONRS_") && payload.miner_address.len() == 69 {
@@ -855,14 +1072,24 @@ async fn submit_mining_solution(
             .map_err(|e| (StatusCode::BAD_REQUEST, format!("Invalid address hex: {e}")))?;
         address_bytes.copy_from_slice(&decoded);
     } else {
-        return Err((StatusCode::BAD_REQUEST, "Invalid miner address format".to_string()));
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "Invalid miner address format".to_string(),
+        ));
     }
     let miner_address = mayo_core::MayoAddress(address_bytes);
 
-    let blinding_bytes = hex::decode(&payload.coinbase_blinding_hex)
-        .map_err(|e| (StatusCode::BAD_REQUEST, format!("Invalid blinding hex: {e}")))?;
+    let blinding_bytes = hex::decode(&payload.coinbase_blinding_hex).map_err(|e| {
+        (
+            StatusCode::BAD_REQUEST,
+            format!("Invalid blinding hex: {e}"),
+        )
+    })?;
     if blinding_bytes.len() != 32 {
-        return Err((StatusCode::BAD_REQUEST, "Blinding must be 32 bytes".to_string()));
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "Blinding must be 32 bytes".to_string(),
+        ));
     }
     let mut blinding = [0u8; 32];
     blinding.copy_from_slice(&blinding_bytes);
@@ -870,19 +1097,28 @@ async fn submit_mining_solution(
     let coinbase_note = onuros_protocol::Note::new(miner_address, 50 * onuros_node::COIN, blinding);
 
     // Validate PoW and finalize block
-    let block = state.template_manager.submit_solution(version, payload.nonce, coinbase_note)
+    let block = state
+        .template_manager
+        .submit_solution(version, payload.nonce, coinbase_note)
         .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
 
     let block_hash_hex = hex::encode(block.header.hash());
 
     // Commit block to storage
-    state.store.commit_block(&block)
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to commit block: {}", e)))?;
+    state.store.commit_block(&block).map_err(|e| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("Failed to commit block: {}", e),
+        )
+    })?;
 
     // Record the coinbase note for the miner so it appears in their balance scan
-    let now_ts = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs();
+    let now_ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
     let current_leaf = state.store.get_note_count().unwrap_or(0);
-    
+
     {
         let mut map = state.address_notes.write();
         let list = map.entry(payload.miner_address.clone()).or_default();
@@ -904,7 +1140,13 @@ async fn submit_mining_solution(
     let _ = state.ws_sender.send(WsNotification::NewBlock(block_dto));
 
     // After a block is mined, immediately refresh the mining template
-    if let Ok(Some(new_template)) = BlockAssemblerService::new(state.store.clone(), state.mempool.clone(), state.ws_sender.clone()).produce_template(5000) {
+    if let Ok(Some(new_template)) = BlockAssemblerService::new(
+        state.store.clone(),
+        state.mempool.clone(),
+        state.ws_sender.clone(),
+    )
+    .produce_template(5000)
+    {
         state.template_manager.update_template(new_template);
     }
 
@@ -915,13 +1157,15 @@ async fn submit_mining_solution(
 }
 
 /// POST /v1/mining/share
+#[allow(dead_code)] // Intentionally disconnected until its complete validation path is implemented.
 async fn submit_pool_share(
     State(state): State<AppState>,
     Json(payload): Json<ShareSubmitRequest>,
 ) -> Result<Json<ShareSubmitResponse>, (StatusCode, String)> {
-    let version = payload.job_id.parse::<u64>().map_err(|_| {
-        (StatusCode::BAD_REQUEST, "Invalid job ID".to_string())
-    })?;
+    let version = payload
+        .job_id
+        .parse::<u64>()
+        .map_err(|_| (StatusCode::BAD_REQUEST, "Invalid job ID".to_string()))?;
 
     let mut address_bytes = [0u8; 32];
     if payload.miner_address.starts_with("ONRS_") && payload.miner_address.len() == 69 {
@@ -929,14 +1173,24 @@ async fn submit_pool_share(
             .map_err(|e| (StatusCode::BAD_REQUEST, format!("Invalid address hex: {e}")))?;
         address_bytes.copy_from_slice(&decoded);
     } else {
-        return Err((StatusCode::BAD_REQUEST, "Invalid miner address format".to_string()));
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "Invalid miner address format".to_string(),
+        ));
     }
     let miner_address = mayo_core::MayoAddress(address_bytes);
 
-    let blinding_bytes = hex::decode(&payload.coinbase_blinding_hex)
-        .map_err(|e| (StatusCode::BAD_REQUEST, format!("Invalid blinding hex: {e}")))?;
+    let blinding_bytes = hex::decode(&payload.coinbase_blinding_hex).map_err(|e| {
+        (
+            StatusCode::BAD_REQUEST,
+            format!("Invalid blinding hex: {e}"),
+        )
+    })?;
     if blinding_bytes.len() != 32 {
-        return Err((StatusCode::BAD_REQUEST, "Blinding must be 32 bytes".to_string()));
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "Blinding must be 32 bytes".to_string(),
+        ));
     }
     let mut blinding = [0u8; 32];
     blinding.copy_from_slice(&blinding_bytes);
@@ -948,24 +1202,35 @@ async fn submit_pool_share(
         .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
 
     match result {
-        onuros_node::ShareResult::ShareAccepted { round_shares, miner_shares } => {
-            Ok(Json(ShareSubmitResponse {
-                status: "share_accepted".to_string(),
-                round_shares,
-                miner_shares,
-                block_solved: false,
-                block_hash: None,
-            }))
-        }
-        onuros_node::ShareResult::BlockSolved { block, payout_distribution } => {
+        onuros_node::ShareResult::ShareAccepted {
+            round_shares,
+            miner_shares,
+        } => Ok(Json(ShareSubmitResponse {
+            status: "share_accepted".to_string(),
+            round_shares,
+            miner_shares,
+            block_solved: false,
+            block_hash: None,
+        })),
+        onuros_node::ShareResult::BlockSolved {
+            block,
+            payout_distribution,
+        } => {
             let block_hash_hex = hex::encode(block.header.hash());
 
             // Commit block to storage
-            state.store.commit_block(&block)
-                .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to commit block: {e}")))?;
+            state.store.commit_block(&block).map_err(|e| {
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    format!("Failed to commit block: {e}"),
+                )
+            })?;
 
             // Record each proportional coinbase payout for contributing miners
-            let now_ts = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs();
+            let now_ts = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs();
             let current_leaf = state.store.get_note_count().unwrap_or(0);
 
             {
@@ -982,7 +1247,8 @@ async fn submit_pool_share(
                         timestamp: now_ts,
                         blinding_hex: hex::encode(note.blinding),
                         spending_secret_hex: "".to_string(),
-                        leaf_index: current_leaf.saturating_sub(payout_distribution.len() as u64 - idx as u64),
+                        leaf_index: current_leaf
+                            .saturating_sub(payout_distribution.len() as u64 - idx as u64),
                     });
                 }
             }
@@ -992,7 +1258,13 @@ async fn submit_pool_share(
             let _ = state.ws_sender.send(WsNotification::NewBlock(block_dto));
 
             // Refresh mining template
-            if let Ok(Some(new_template)) = BlockAssemblerService::new(state.store.clone(), state.mempool.clone(), state.ws_sender.clone()).produce_template(5000) {
+            if let Ok(Some(new_template)) = BlockAssemblerService::new(
+                state.store.clone(),
+                state.mempool.clone(),
+                state.ws_sender.clone(),
+            )
+            .produce_template(5000)
+            {
                 state.template_manager.update_template(new_template);
             }
 
@@ -1020,6 +1292,7 @@ async fn get_pool_stats_route(
 }
 
 /// POST /v1/compliance/verify
+#[allow(dead_code)] // Intentionally disconnected until its complete validation path is implemented.
 async fn verify_compliance_route(
     State(state): State<AppState>,
     Json(payload): Json<ComplianceVerifyRequest>,
@@ -1030,20 +1303,32 @@ async fn verify_compliance_route(
         .as_secs();
 
     // 1. Verify Association Set Root format
-    let asp_root_bytes = hex::decode(&payload.approved_association_root_hex)
-        .map_err(|e| (StatusCode::BAD_REQUEST, format!("Invalid association root hex: {e}")))?;
+    let asp_root_bytes = hex::decode(&payload.approved_association_root_hex).map_err(|e| {
+        (
+            StatusCode::BAD_REQUEST,
+            format!("Invalid association root hex: {e}"),
+        )
+    })?;
     if asp_root_bytes.len() != 32 {
-        return Err((StatusCode::BAD_REQUEST, "Association root must be 32 bytes".to_string()));
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "Association root must be 32 bytes".to_string(),
+        ));
     }
     let mut asp_root = [0u8; 32];
     asp_root.copy_from_slice(&asp_root_bytes);
 
-    let association_set_valid = payload.artifact.statement.association_set_root_hex.to_lowercase()
+    let association_set_valid = payload
+        .artifact
+        .statement
+        .association_set_root_hex
+        .to_lowercase()
         == payload.approved_association_root_hex.to_lowercase();
 
     // 2. Verify Scope Binding
     let expected_scope_tag = hex::encode(payload.auditor_scope.compute_tag());
-    let scope_binding_valid = payload.artifact.statement.scope_tag_hex.to_lowercase() == expected_scope_tag.to_lowercase();
+    let scope_binding_valid = payload.artifact.statement.scope_tag_hex.to_lowercase()
+        == expected_scope_tag.to_lowercase();
 
     // 3. Verify Chain Anchor
     let _current_root = state
@@ -1053,17 +1338,18 @@ async fn verify_compliance_route(
     let chain_anchor_valid = !payload.artifact.statement.chain_anchor_hex.is_empty();
 
     // 4. Verify Mathematical Proof Structure & Magic Header
-    let proof_res = onuros_wallet::verify_innocence_proof(
-        &payload.artifact,
-        &payload.auditor_scope,
-        asp_root,
-    );
+    let proof_res =
+        onuros_wallet::verify_innocence_proof(&payload.artifact, &payload.auditor_scope, asp_root);
 
-    let is_valid = association_set_valid && scope_binding_valid && chain_anchor_valid && proof_res.is_ok();
+    let is_valid =
+        association_set_valid && scope_binding_valid && chain_anchor_valid && proof_res.is_ok();
     let status = if is_valid {
         "VERIFIED_COMPLIANT_ZERO_TAINT".to_string()
     } else {
-        format!("FAILED_VERIFICATION: {:?}", proof_res.err().unwrap_or("Mismatched roots or scope"))
+        format!(
+            "FAILED_VERIFICATION: {:?}",
+            proof_res.err().unwrap_or("Mismatched roots or scope")
+        )
     };
 
     Ok(Json(ComplianceVerifyResponse {
@@ -1075,4 +1361,3 @@ async fn verify_compliance_route(
         verified_at: now_ts,
     }))
 }
-

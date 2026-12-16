@@ -1,26 +1,24 @@
+use onuros_daemon::WsNotification;
+use onuros_node::block::{Block, BlockHeader};
+use onuros_node::mining::INITIAL_TARGET_BITS;
+use onuros_node::{spawn_outbound_peer_worker, start_p2p_listener, Mempool, NetworkService};
+use onuros_protocol::WormholePublicInputs;
+use onuros_storage::{decode_block, encode_block, WormholeStore};
 use std::sync::Arc;
 use std::time::Duration;
 use tempfile::tempdir;
 use tokio::sync::broadcast;
-use onuros_daemon::WsNotification;
-use onuros_node::block::{Block, BlockHeader};
-use onuros_node::mining::INITIAL_TARGET_BITS;
-use onuros_node::{
-    spawn_outbound_peer_worker, start_p2p_listener, Mempool, NetworkService,
-};
-use onuros_protocol::WormholePublicInputs;
-use onuros_storage::{decode_block, encode_block, WormholeStore};
 
 #[tokio::test]
-async fn test_two_node_live_tcp_handshake_sync_and_gossip() {
+async fn test_p2p_transport_with_explicit_test_only_block_acceptor() {
     let dir1 = tempdir().expect("tempdir 1");
-    let store1 = WormholeStore::open(&dir1.path().join("n1.redb")).expect("store1");
+    let store1 = WormholeStore::open(dir1.path().join("n1.redb")).expect("store1");
     let _mempool1 = Arc::new(Mempool::new());
     let (_ws1, _) = broadcast::channel::<WsNotification>(100);
     let net1 = Arc::new(NetworkService::new(50));
 
     let dir2 = tempdir().expect("tempdir 2");
-    let store2 = WormholeStore::open(&dir2.path().join("n2.redb")).expect("store2");
+    let store2 = WormholeStore::open(dir2.path().join("n2.redb")).expect("store2");
     let _mempool2 = Arc::new(Mempool::new());
     let (_ws2, _) = broadcast::channel::<WsNotification>(100);
     let net2 = Arc::new(NetworkService::new(50));
@@ -45,6 +43,7 @@ async fn test_two_node_live_tcp_handshake_sync_and_gossip() {
                 state_root: [(h as u8); 32],
                 transactions_count: 1,
                 aggregate_proof_hash: [(h as u8); 32],
+                coinbase_commitment: [0; 32],
                 target_bits: INITIAL_TARGET_BITS,
                 nonce: h * 100,
             },
@@ -52,7 +51,7 @@ async fn test_two_node_live_tcp_handshake_sync_and_gossip() {
             aggregate_proof: vec![0],
         };
         prev_hash = b.header.hash();
-        store1.commit_block(&b).expect("commit on node 1");
+        store1.commit_block_for_tests(&b).expect("commit on node 1");
     }
     assert_eq!(store1.get_chain_tip().unwrap().unwrap().0, 3);
     assert_eq!(store2.get_chain_tip().unwrap(), None); // Node 2 starts at genesis
@@ -61,14 +60,27 @@ async fn test_two_node_live_tcp_handshake_sync_and_gossip() {
     // 2. SETUP P2P HANDLERS FOR NODE 1
     // =========================================================================
     let s1_tip = store1.clone();
-    let tip1 = Arc::new(move || s1_tip.get_chain_tip().ok().flatten().unwrap_or((0, [0u8; 32])));
+    let tip1 = Arc::new(move || {
+        s1_tip
+            .get_chain_tip()
+            .ok()
+            .flatten()
+            .unwrap_or((0, [0u8; 32]))
+    });
 
+    // Transport-layer test only: this callback bypasses consensus intentionally for the test fixture.
+    // Production daemon callbacks reject inbound blocks until a real verifier exists.
     let s1_rx = store1.clone();
     let on_block1 = Arc::new(move |bytes: Vec<u8>| -> bool {
         if let Ok(b) = decode_block(&bytes) {
-            let tip = s1_rx.get_chain_tip().ok().flatten().map(|(h, _)| h).unwrap_or(0);
+            let tip = s1_rx
+                .get_chain_tip()
+                .ok()
+                .flatten()
+                .map(|(h, _)| h)
+                .unwrap_or(0);
             if b.header.height > tip {
-                return s1_rx.commit_block(&b).is_ok();
+                return s1_rx.commit_block_for_tests(&b).is_ok();
             }
         }
         false
@@ -106,14 +118,25 @@ async fn test_two_node_live_tcp_handshake_sync_and_gossip() {
     // 3. SETUP P2P HANDLERS FOR NODE 2 & CONNECT TO NODE 1
     // =========================================================================
     let s2_tip = store2.clone();
-    let tip2 = Arc::new(move || s2_tip.get_chain_tip().ok().flatten().unwrap_or((0, [0u8; 32])));
+    let tip2 = Arc::new(move || {
+        s2_tip
+            .get_chain_tip()
+            .ok()
+            .flatten()
+            .unwrap_or((0, [0u8; 32]))
+    });
 
     let s2_rx = store2.clone();
     let on_block2 = Arc::new(move |bytes: Vec<u8>| -> bool {
         if let Ok(b) = decode_block(&bytes) {
-            let tip = s2_rx.get_chain_tip().ok().flatten().map(|(h, _)| h).unwrap_or(0);
+            let tip = s2_rx
+                .get_chain_tip()
+                .ok()
+                .flatten()
+                .map(|(h, _)| h)
+                .unwrap_or(0);
             if b.header.height > tip {
-                return s2_rx.commit_block(&b).is_ok();
+                return s2_rx.commit_block_for_tests(&b).is_ok();
             }
         }
         false
@@ -171,12 +194,18 @@ async fn test_two_node_live_tcp_handshake_sync_and_gossip() {
             }
         }
     }
-    assert!(synced, "Node 2 must catch up from Height 0 to Height 3 via P2P initial sync");
+    assert!(
+        synced,
+        "Node 2 must catch up from Height 0 to Height 3 via P2P initial sync"
+    );
 
     let tip1_final = store1.get_chain_tip().unwrap().unwrap();
     let tip2_final = store2.get_chain_tip().unwrap().unwrap();
     assert_eq!(tip1_final.0, tip2_final.0);
-    assert_eq!(tip1_final.1, tip2_final.1, "Tip hashes must match after initial sync");
+    assert_eq!(
+        tip1_final.1, tip2_final.1,
+        "Tip hashes must match after initial sync"
+    );
 
     // =========================================================================
     // 5. TEST REAL-TIME GOSSIP: NODE 1 MINES BLOCK 4 & BROADCASTS OVER TCP
@@ -196,6 +225,7 @@ async fn test_two_node_live_tcp_handshake_sync_and_gossip() {
             state_root: [4; 32],
             transactions_count: 1,
             aggregate_proof_hash: [4; 32],
+            coinbase_commitment: [0; 32],
             target_bits: INITIAL_TARGET_BITS,
             nonce: 400,
         },
@@ -203,7 +233,9 @@ async fn test_two_node_live_tcp_handshake_sync_and_gossip() {
         aggregate_proof: vec![0],
     };
 
-    store1.commit_block(&block4).expect("commit block 4 on node 1");
+    store1
+        .commit_block_for_tests(&block4)
+        .expect("commit block 4 on node 1");
     net1.broadcast_block(encode_block(&block4));
 
     // Wait for Node 2 to receive and commit Block 4 via TCP gossip
@@ -217,9 +249,11 @@ async fn test_two_node_live_tcp_handshake_sync_and_gossip() {
             }
         }
     }
-    assert!(gossiped, "Node 2 must receive and commit Block 4 via live TCP gossip");
+    assert!(
+        gossiped,
+        "Node 2 must receive and commit Block 4 via live TCP gossip"
+    );
 
     // Verify nullifier from block 4 is marked spent on Node 2
     assert!(store2.is_nullifier_spent(&[0x44; 32]).unwrap());
 }
-

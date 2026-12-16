@@ -46,7 +46,9 @@ impl<AB: AirBuilder> Air<AB> for RecursiveAggregationAir {
         builder.assert_bool(is_valid);
 
         // 1. In-circuit OOD quotient check: OOD evaluation must equal 0
-        builder.when(is_active).assert_eq(ood_quotient, AB::Expr::ZERO);
+        builder
+            .when(is_active)
+            .assert_eq(ood_quotient, AB::Expr::ZERO);
 
         // 2. Proof validity check: validity flag must be 1
         builder.when(is_active).assert_eq(is_valid, AB::Expr::ONE);

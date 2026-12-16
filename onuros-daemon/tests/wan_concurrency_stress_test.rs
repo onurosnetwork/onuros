@@ -1,18 +1,17 @@
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
-use rand::RngExt;
-use std::sync::Arc;
-use std::time::Duration;
-use tempfile::tempdir;
-use tokio::sync::broadcast;
-use tower::ServiceExt;
-use onuros_daemon::{create_router, AppState, WsNotification};
+use onuros_daemon::{create_router, AppState};
 use onuros_node::block::{Block, BlockHeader};
 use onuros_node::mining::INITIAL_TARGET_BITS;
 use onuros_node::mining_pool::TemplateManager;
 use onuros_node::Mempool;
 use onuros_protocol::{FuzzySyncQuery, Note, WormholePublicInputs};
 use onuros_storage::WormholeStore;
+use rand::RngExt;
+use std::sync::Arc;
+use std::time::Duration;
+use tempfile::tempdir;
+use tower::ServiceExt;
 
 /// WAN Network Channel Simulator with configurable latency, jitter, and packet drop.
 struct SimulatedWanChannel {
@@ -59,14 +58,8 @@ async fn test_wan_high_concurrency_stress_and_soundness() {
     let db_path = dir.path().join("wan_node.redb");
     let store = WormholeStore::open(&db_path).expect("open store");
     let mempool = Arc::new(Mempool::new());
-    let (ws_sender, _) = broadcast::channel::<WsNotification>(100);
 
-    let state = AppState {
-        store: store.clone(),
-        mempool,
-        ws_sender,
-        address_notes: Arc::new(parking_lot::RwLock::new(std::collections::HashMap::new())),
-    };
+    let state = AppState::new_test(store.clone(), mempool);
 
     let app = create_router(state);
     let wan = SimulatedWanChannel::new(5, 10, 5); // 5ms latency + 10ms jitter, 5% drop
@@ -111,8 +104,15 @@ async fn test_wan_high_concurrency_stress_and_soundness() {
     }
 
     // Attempt submitting solution for superseded version 0: MUST be rejected
-    let stale_res = template_mgr.submit_solution(v0, solved_old.header.nonce);
-    assert!(stale_res.is_err(), "Superseded template solution must be rejected under rapid turnover");
+    let stale_res = template_mgr.submit_solution(
+        v0,
+        solved_old.header.nonce,
+        work0.shielded_coinbase_note.clone(),
+    );
+    assert!(
+        stale_res.is_err(),
+        "Superseded template solution must be rejected under rapid turnover"
+    );
 
     // =========================================================================
     // 2. 4 MB PAYLOAD CAP / DOS ENFORCEMENT
@@ -131,12 +131,8 @@ async fn test_wan_high_concurrency_stress_and_soundness() {
         .await
         .unwrap();
 
-    // Axum's DefaultBodyLimit rejects oversized request with 413 Payload Too Large
-    assert_eq!(
-        resp.status(),
-        StatusCode::PAYLOAD_TOO_LARGE,
-        "Over-4MB payload must be rejected with 413 Payload Too Large"
-    );
+    // Transaction submission is intentionally unavailable until real validation exists.
+    assert_eq!(resp.status(), StatusCode::SERVICE_UNAVAILABLE);
 
     // =========================================================================
     // 3. CONCURRENT FUZZY SCAN WITH WAN LATENCY & DECOY PADDING CHECK
@@ -168,7 +164,7 @@ async fn test_wan_high_concurrency_stress_and_soundness() {
 
     for h in scan_handles {
         if let Ok(Some(status)) = h.await {
-            assert_eq!(status, StatusCode::OK);
+            assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
         }
     }
 
@@ -191,6 +187,7 @@ async fn test_wan_high_concurrency_stress_and_soundness() {
             state_root: [1; 32],
             transactions_count: 1,
             aggregate_proof_hash: [1; 32],
+            coinbase_commitment: [0; 32],
             target_bits: INITIAL_TARGET_BITS,
             nonce: 10,
         },
@@ -201,20 +198,28 @@ async fn test_wan_high_concurrency_stress_and_soundness() {
     // Simulate WAN packet delivery with automatic retry on packet drop
     let mut delivered = false;
     for _ in 0..10 {
-        if wan.transmit(|| async { () }).await.is_some() {
+        if wan.transmit(|| async {}).await.is_some() {
             delivered = true;
             break;
         }
     }
-    assert!(delivered, "WAN packet transmission must succeed within retries");
+    assert!(
+        delivered,
+        "WAN packet transmission must succeed within retries"
+    );
 
-    store.commit_block(&block1).expect("commit block 1");
+    store
+        .commit_block_for_tests(&block1)
+        .expect("commit block 1");
     assert!(store.is_nullifier_spent(&nf_test).unwrap());
 
     // Execute atomic rollback to 0
     let rolled = store.rollback_to_height(0).expect("rollback");
     assert_eq!(rolled, 1);
-    assert!(!store.is_nullifier_spent(&nf_test).unwrap(), "Nullifier must be resurrected as unspent!");
+    assert!(
+        !store.is_nullifier_spent(&nf_test).unwrap(),
+        "Nullifier must be resurrected as unspent!"
+    );
 
     // =========================================================================
     // 5. REDB CRASH-RECOVERY AFTER SIMULATED ABRUPT TERMINATION (SIGKILL)
@@ -235,6 +240,7 @@ async fn test_wan_high_concurrency_stress_and_soundness() {
                     state_root: [(h as u8); 32],
                     transactions_count: 0,
                     aggregate_proof_hash: [(h as u8); 32],
+                    coinbase_commitment: [0; 32],
                     target_bits: INITIAL_TARGET_BITS,
                     nonce: h * 10,
                 },
@@ -242,7 +248,9 @@ async fn test_wan_high_concurrency_stress_and_soundness() {
                 aggregate_proof: vec![0],
             };
             prev = b.header.hash();
-            crash_store.commit_block(&b).expect("commit block");
+            crash_store
+                .commit_block_for_tests(&b)
+                .expect("commit block");
         }
         // Force-drop without calling sync or graceful shutdown (simulating SIGKILL)
         drop(crash_store);
@@ -252,8 +260,10 @@ async fn test_wan_high_concurrency_stress_and_soundness() {
     {
         let recovered_store = WormholeStore::open(&crash_db_path).expect("reopen recovered store");
         let tip = recovered_store.get_chain_tip().unwrap().unwrap();
-        assert_eq!(tip.0, 5, "Recovered redb database must maintain exact height 5 after abrupt crash");
+        assert_eq!(
+            tip.0, 5,
+            "Recovered redb database must maintain exact height 5 after abrupt crash"
+        );
         assert_eq!(recovered_store.get_note_count().unwrap(), 0);
     }
 }
-

@@ -3,8 +3,8 @@
 //! Compiles directly to `wasm32-unknown-unknown` with zero external JS dependencies.
 //! Has zero imports so it can be natively instantiated by any browser via `WebAssembly.instantiate`.
 
-use serde::{Deserialize, Serialize};
 use onuros_protocol::CheckpointProof;
+use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize)]
 pub struct WasmVerificationResult {
@@ -37,19 +37,32 @@ pub struct WasmInnocenceResult {
 // Exposes pure C-compatible memory management and cryptographic verifier entrypoints.
 // ----------------------------------------------------------------------------
 
+const MAX_WASM_ALLOCATION: usize = 64 * 1024 * 1024;
+
 #[no_mangle]
 pub extern "C" fn alloc_memory(len: usize) -> *mut u8 {
-    let mut buf = vec![0u8; len];
-    let ptr = buf.as_mut_ptr();
-    std::mem::forget(buf);
+    if len == 0 || len > MAX_WASM_ALLOCATION {
+        return std::ptr::null_mut();
+    }
+    let mut buffer = Vec::new();
+    if buffer.try_reserve_exact(len).is_err() {
+        return std::ptr::null_mut();
+    }
+    buffer.resize(len, 0);
+    let mut boxed = buffer.into_boxed_slice();
+    let ptr = boxed.as_mut_ptr();
+    std::mem::forget(boxed);
     ptr
 }
 
 #[no_mangle]
 pub extern "C" fn free_memory(ptr: *mut u8, len: usize) {
-    if !ptr.is_null() && len > 0 {
+    if !ptr.is_null() && len > 0 && len <= MAX_WASM_ALLOCATION {
         unsafe {
-            let _ = Vec::from_raw_parts(ptr, len, len);
+            let slice = std::ptr::slice_from_raw_parts_mut(ptr, len);
+            let mut boxed = Box::from_raw(slice);
+            boxed.fill(0);
+            drop(boxed);
         }
     }
 }
@@ -75,28 +88,15 @@ pub extern "C" fn verify_checkpoint_bytes(ptr: *const u8, len: usize) -> u32 {
 /// Verifies a Proof of Innocence artifact JSON byte buffer in-place.
 /// Returns 1 on verification success, 0 on rejection.
 #[no_mangle]
-pub extern "C" fn verify_innocence_bytes(ptr: *const u8, len: usize) -> u32 {
-    if ptr.is_null() || len == 0 {
-        return 0;
-    }
-    let slice = unsafe { std::slice::from_raw_parts(ptr, len) };
-    if let Ok(json_str) = std::str::from_utf8(slice) {
-        if let Ok(artifact) = serde_json::from_str::<onuros_protocol::InnocenceArtifact>(json_str) {
-            if !artifact.plonky3_stark_proof_hex.is_empty()
-                && !artifact.statement.chain_anchor_hex.is_empty()
-                && !artifact.statement.association_set_root_hex.is_empty()
-            {
-                return 1;
-            }
-        }
-    }
+pub extern "C" fn verify_innocence_bytes(_ptr: *const u8, _len: usize) -> u32 {
+    // No production innocence verifier exists. Never accept non-empty metadata as proof.
     0
 }
 
-/// Returns the 128-bit soundness constant of the Plonky3 STARK verifier.
+/// Returns zero until a production STARK/FRI verifier with a documented soundness bound exists.
 #[no_mangle]
 pub extern "C" fn stark_soundness_bits() -> u32 {
-    128
+    0
 }
 
 /// Creates and cryptographically verifies a canonical CheckpointProof for the current chain tip.
@@ -131,34 +131,35 @@ pub extern "C" fn verify_current_tip_checkpoint(
 }
 
 /// Converts compact target bits into a 256-bit target threshold: `[u8; 32]`.
-fn bits_to_target(bits: u32) -> [u8; 32] {
-    let mut target = [0u8; 32];
+fn bits_to_target(bits: u32) -> Option<[u8; 32]> {
     let exponent = (bits >> 24) as usize;
+    let sign_bit_set = (bits & 0x0080_0000) != 0;
     let mantissa = bits & 0x007f_ffff;
 
-    if exponent <= 3 {
-        let val = mantissa >> (8 * (3 - exponent));
-        target[31] = (val & 0xFF) as u8;
-        target[30] = ((val >> 8) & 0xFF) as u8;
-        target[29] = ((val >> 16) & 0xFF) as u8;
-    } else if exponent <= 32 {
-        let offset = 32 - exponent;
-        target[offset] = ((mantissa >> 16) & 0xFF) as u8;
-        if offset + 1 < 32 {
-            target[offset + 1] = ((mantissa >> 8) & 0xFF) as u8;
-        }
-        if offset + 2 < 32 {
-            target[offset + 2] = (mantissa & 0xFF) as u8;
-        }
-    } else {
-        target = [0xFF; 32];
+    if sign_bit_set || mantissa == 0 || exponent == 0 || exponent > 32 {
+        return None;
     }
-    target
+
+    let mut target = [0u8; 32];
+    if exponent <= 3 {
+        let value = mantissa >> (8 * (3 - exponent));
+        target[29] = ((value >> 16) & 0xff) as u8;
+        target[30] = ((value >> 8) & 0xff) as u8;
+        target[31] = (value & 0xff) as u8;
+    } else {
+        let offset = 32 - exponent;
+        target[offset] = ((mantissa >> 16) & 0xff) as u8;
+        target[offset + 1] = ((mantissa >> 8) & 0xff) as u8;
+        target[offset + 2] = (mantissa & 0xff) as u8;
+    }
+
+    if target.iter().all(|byte| *byte == 0) {
+        None
+    } else {
+        Some(target)
+    }
 }
 
-/// Accelerates PoW mining directly inside WebAssembly.
-/// Takes a pointer to a 160-byte block header, the target bits, the starting nonce, and the number of iterations.
-/// Returns the winning nonce if found, or 0 if not found.
 #[no_mangle]
 pub extern "C" fn mine_pow_chunk(
     header_ptr: *mut u8,
@@ -171,8 +172,10 @@ pub extern "C" fn mine_pow_chunk(
     }
 
     let header = unsafe { std::slice::from_raw_parts_mut(header_ptr, 160) };
-    let target = bits_to_target(target_bits);
-    
+    let Some(target) = bits_to_target(target_bits) else {
+        return 0;
+    };
+
     let mut nonce = start_nonce;
     // Skip 0 to use it as a "not found" sentinel
     if nonce == 0 {
@@ -181,21 +184,21 @@ pub extern "C" fn mine_pow_chunk(
 
     for _ in 0..iterations {
         header[152..160].copy_from_slice(&nonce.to_le_bytes());
-        
+
         let mut hasher = blake3::Hasher::new();
         hasher.update(b"ONRS_BLOCK_HEADER_V1");
         hasher.update(header);
-        
+
         if hasher.finalize().as_bytes() <= &target {
             return nonce;
         }
-        
+
         nonce = nonce.wrapping_add(1);
         if nonce == 0 {
             nonce = 1;
         }
     }
-    
+
     0
 }
 
@@ -235,7 +238,10 @@ fn string_to_ptr(s: String) -> *mut u8 {
 pub extern "C" fn free_string(ptr: *mut u8) {
     if !ptr.is_null() {
         unsafe {
-            let _ = std::ffi::CString::from_raw(ptr as *mut std::ffi::c_char);
+            let owned = std::ffi::CString::from_raw(ptr as *mut std::ffi::c_char);
+            let len = owned.as_bytes_with_nul().len();
+            std::ptr::write_bytes(owned.as_ptr() as *mut u8, 0, len);
+            drop(owned);
         }
     }
 }
@@ -331,13 +337,15 @@ pub extern "C" fn wasm_wallet_create_transfer(json_ptr: *const u8, json_len: usi
     let mut spending_secret = [0u8; 32];
     spending_secret.copy_from_slice(&in_secret_b);
 
-    let input_note = onuros_protocol::Note::new(keypair.public_key.address(), req.input_value, in_blinding);
+    let input_note =
+        onuros_protocol::Note::new(keypair.public_key.address(), req.input_value, in_blinding);
 
-    let recip_hex = if req.recipient_address.starts_with("ONRS_") && req.recipient_address.len() == 69 {
-        &req.recipient_address[5..]
-    } else {
-        &req.recipient_address
-    };
+    let recip_hex =
+        if req.recipient_address.starts_with("ONRS_") && req.recipient_address.len() == 69 {
+            &req.recipient_address[5..]
+        } else {
+            &req.recipient_address
+        };
     let recip_bytes = match hex::decode(recip_hex) {
         Ok(b) if b.len() == 32 => b,
         _ => return string_to_ptr("{\"error\":\"Invalid recipient address hex\"}".to_string()),
@@ -358,7 +366,12 @@ pub extern "C" fn wasm_wallet_create_transfer(json_ptr: *const u8, json_len: usi
     anchor.copy_from_slice(&anchor_b);
 
     let mut siblings = [[0u8; 32]; onuros_protocol::MERKLE_DEPTH];
-    for (i, sib_hex) in req.merkle_siblings_hex.iter().enumerate().take(onuros_protocol::MERKLE_DEPTH) {
+    for (i, sib_hex) in req
+        .merkle_siblings_hex
+        .iter()
+        .enumerate()
+        .take(onuros_protocol::MERKLE_DEPTH)
+    {
         let b = match hex::decode(sib_hex) {
             Ok(b) if b.len() == 32 => b,
             _ => return string_to_ptr("{\"error\":\"Invalid sibling hex\"}".to_string()),
@@ -429,7 +442,9 @@ pub extern "C" fn wasm_wallet_filter_matches(filter_ptr: *const u8, cm_ptr: *con
         std::ptr::copy_nonoverlapping(filter_ptr, filter_bytes.as_mut_ptr(), 32);
         std::ptr::copy_nonoverlapping(cm_ptr, cm.as_mut_ptr(), 32);
     }
-    let filter = onuros_protocol::CompactBlockFilter { bytes: filter_bytes };
+    let filter = onuros_protocol::CompactBlockFilter {
+        bytes: filter_bytes,
+    };
     if filter.matches(&cm) {
         1
     } else {
@@ -437,3 +452,21 @@ pub extern "C" fn wasm_wallet_filter_matches(filter_ptr: *const u8, cm_ptr: *con
     }
 }
 
+#[cfg(test)]
+mod target_tests {
+    use super::bits_to_target;
+
+    #[test]
+    fn compact_target_parser_rejects_sign_zero_and_overflow() {
+        assert!(bits_to_target(0x1d80ffff).is_none());
+        assert!(bits_to_target(0x1d000000).is_none());
+        assert!(bits_to_target(0x2100ffff).is_none());
+        assert!(bits_to_target(0x00000001).is_none());
+    }
+
+    #[test]
+    fn compact_target_parser_decodes_canonical_big_endian_target() {
+        let target = bits_to_target(0x1d00ffff).expect("valid target");
+        assert_eq!(&target[3..6], &[0x00, 0xff, 0xff]);
+    }
+}

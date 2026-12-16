@@ -6,26 +6,32 @@ use redb::TableDefinition;
 pub const BLOCKS_TABLE: TableDefinition<u64, &[u8]> = TableDefinition::new("blocks_by_height");
 
 /// Table indexing block height by block hash: `&[u8; 32] -> u64`
-pub const BLOCK_HASH_INDEX: TableDefinition<&[u8; 32], u64> = TableDefinition::new("height_by_hash");
+pub const BLOCK_HASH_INDEX: TableDefinition<&[u8; 32], u64> =
+    TableDefinition::new("height_by_hash");
 
 /// Table recording spent nullifiers to prevent double-spending: `&[u8; 32] -> u64` (nullifier -> height)
-pub const NULLIFIERS_TABLE: TableDefinition<&[u8; 32], u64> = TableDefinition::new("spent_nullifiers");
+pub const NULLIFIERS_TABLE: TableDefinition<&[u8; 32], u64> =
+    TableDefinition::new("spent_nullifiers");
 
 /// Table storing note commitments: `u64 -> &[u8; 32]` (leaf_index -> commitment)
-pub const NOTE_LEAVES_TABLE: TableDefinition<u64, &[u8; 32]> = TableDefinition::new("note_commitments");
+pub const NOTE_LEAVES_TABLE: TableDefinition<u64, &[u8; 32]> =
+    TableDefinition::new("note_commitments");
 
 /// Table indexing coinbase commitments to their mined block height: `&[u8; 32] -> u64`
-pub const COINBASE_TABLE: TableDefinition<&[u8; 32], u64> = TableDefinition::new("coinbase_commitments");
+pub const COINBASE_TABLE: TableDefinition<&[u8; 32], u64> =
+    TableDefinition::new("coinbase_commitments");
 
 /// Table storing Merkle tree parent nodes: `u64 -> &[u8; 32]`
 /// Key is encoded as: `((level as u64) << 56) | index`
-pub const MERKLE_NODES_TABLE: TableDefinition<u64, &[u8; 32]> = TableDefinition::new("merkle_tree_nodes");
+pub const MERKLE_NODES_TABLE: TableDefinition<u64, &[u8; 32]> =
+    TableDefinition::new("merkle_tree_nodes");
 
 /// Table storing per-block atomic rollback undo records: `u64 -> &[u8]` (height -> serialized BlockUndo)
 pub const UNDO_TABLE: TableDefinition<u64, &[u8]> = TableDefinition::new("undo_journal");
 
 /// Table storing 32-byte compact block filters for oblivious Zero-Scan wallet sync: `u64 -> &[u8; 32]`
-pub const COMPACT_FILTERS_TABLE: TableDefinition<u64, &[u8; 32]> = TableDefinition::new("compact_block_filters");
+pub const COMPACT_FILTERS_TABLE: TableDefinition<u64, &[u8; 32]> =
+    TableDefinition::new("compact_block_filters");
 
 /// Table storing recursive Epoch STARK Proofs: `u64 -> &[u8]` (epoch_index -> proof_bytes)
 pub const EPOCH_PROOFS_TABLE: TableDefinition<u64, &[u8]> = TableDefinition::new("epoch_proofs_v1");

@@ -8,7 +8,7 @@ description = "Plonky3 STARK circuit for MAYO-3 quadratic verification and Wormh
 
 [dependencies]
 onuros-protocol = { path = "../onuros-protocol" }
-mayo-core = { path = "../../onuros-mayo/crates/mayo-core" }
+mayo-core = { git = "https://github.com/onurosnetwork/onuros-mayo.git", rev = "8d209ba0905f0b678e232809d8700a0f9b32b594" }
 p3-air = "=0.8.0"
 p3-koala-bear = "=0.8.0"
 p3-field = "=0.8.0"

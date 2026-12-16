@@ -57,18 +57,53 @@ function fetchJson(url, options = {}) {
 }
 
 const server = http.createServer(async (req, res) => {
-  // Enable CORS for local client
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  // Same-origin only: never grant arbitrary websites CORS access to this loopback wallet bridge.
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Cache-Control', 'no-store');
 
   if (req.method === 'OPTIONS') {
-    res.writeHead(204);
+    res.writeHead(405);
     res.end();
     return;
   }
 
   const url = new URL(req.url, `http://${req.headers.host}`);
+
+  // Reject cross-origin and non-JSON state-changing requests. The UI is served
+  // from this exact loopback origin; arbitrary websites must not drive the bridge.
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    const origin = req.headers.origin;
+    if (origin !== 'http://127.0.0.1:3344' && origin !== 'http://localhost:3344') {
+      res.writeHead(403, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Cross-origin request rejected' }));
+      return;
+    }
+    if (req.method === 'POST' && !String(req.headers['content-type'] || '').toLowerCase().startsWith('application/json')) {
+      res.writeHead(415, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'JSON content type required' }));
+      return;
+    }
+  }
+
+  // The previous desktop backend simulated key derivation, faucet credits, and
+  // transfers locally; it did not create or verify real Onuros transactions.
+  // Disable these endpoints until a genuine wallet/consensus integration exists.
+  const disabledWalletPaths = new Set([
+    '/api/vault/create',
+    '/api/vault/unlock',
+    '/api/wallet/faucet',
+    '/api/wallet/send',
+    '/api/wallet/history'
+  ]);
+  if (disabledWalletPaths.has(url.pathname)) {
+    res.writeHead(503, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({
+      error: 'Desktop wallet operations are disabled: this backend is a simulation, not a production wallet'
+    }));
+    return;
+  }
 
   // Serve Static Frontend
   if (url.pathname === '/' || url.pathname === '/index.html') {
@@ -80,12 +115,22 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
-  // Parse JSON Body for POST
+  // Parse bounded JSON bodies only.
   let body = {};
   if (req.method === 'POST') {
     try {
       const buffers = [];
-      for await (const chunk of req) buffers.push(chunk);
+      let totalBytes = 0;
+      for await (const chunk of req) {
+        totalBytes += chunk.length;
+        if (totalBytes > 1024 * 1024) {
+          res.writeHead(413, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'Request body too large' }));
+          req.resume();
+          return;
+        }
+        buffers.push(chunk);
+      }
       body = JSON.parse(Buffer.concat(buffers).toString() || '{}');
     } catch (e) {
       res.writeHead(400, { 'Content-Type': 'application/json' });
@@ -96,7 +141,6 @@ const server = http.createServer(async (req, res) => {
 
   // REST API Routes
   if (url.pathname === '/api/status' && req.method === 'GET') {
-    const hasVault = fs.existsSync(VAULT_FILE);
     let nodeTip = null;
     try {
       const tipRes = await fetchJson(`${session.nodeUrl}/v1/chain/tip`);
@@ -107,11 +151,8 @@ const server = http.createServer(async (req, res) => {
 
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({
-      hasVault,
-      isUnlocked: session.isUnlocked,
-      address: session.address,
-      balance: session.balance,
-      nodeUrl: session.nodeUrl,
+      wallet_available: false,
+      status: 'NOT_PRODUCTION_READY',
       nodeTip
     }));
     return;

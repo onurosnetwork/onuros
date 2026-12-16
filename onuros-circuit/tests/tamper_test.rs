@@ -1,7 +1,4 @@
 use mayo_core::MayoKeyPair;
-use p3_matrix::dense::RowMajorMatrix;
-use p3_uni_stark::{prove, verify};
-use std::time::Instant;
 use onuros_circuit::recursive_air::RecursiveAggregationAir;
 use onuros_circuit::stark_engine::{
     create_stark_config, generate_mayo_air_trace, generate_multi_slot_trace,
@@ -10,7 +7,29 @@ use onuros_circuit::stark_engine::{
 use onuros_circuit::wormhole_air::{
     MultiSlotTransitionAir, WormholeTransitionAir, MULTI_SLOT_AIR_WIDTH, WORMHOLE_AIR_WIDTH,
 };
-use onuros_protocol::{IncrementalMerkleTree, Note, TieredTransaction, TransactionTier, WormholeTransaction};
+use onuros_protocol::{
+    IncrementalMerkleTree, Note, TieredTransaction, TransactionTier, WormholeTransaction,
+};
+use p3_matrix::dense::RowMajorMatrix;
+use p3_uni_stark::{prove, verify};
+use std::time::Instant;
+
+macro_rules! assert_invalid_trace_rejected {
+    ($config:expr, $air:expr, $trace:expr, $public:expr, $message:expr) => {{
+        let config = $config;
+        let air = $air;
+        let public = $public;
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            prove(config, air, $trace, public)
+        }));
+        match outcome {
+            Err(_) | Ok(Err(_)) => {}
+            Ok(Ok(proof)) => {
+                assert!(verify(config, air, &proof, public).is_err(), $message);
+            }
+        }
+    }};
+}
 
 #[test]
 fn test_tamper_mayo3_signature_byte_fails_verification() {
@@ -47,7 +66,7 @@ fn test_tamper_nullifier_bit_fails_integrity() {
 fn test_tamper_merkle_sibling_fails_verification() {
     let mut tree = IncrementalMerkleTree::new();
     let leaf = [0x55; 32];
-    let idx = tree.append(leaf);
+    let idx = tree.append(leaf).expect("append leaf");
     let root = tree.root();
     let mut proof = tree.prove(idx).expect("proof");
 
@@ -70,11 +89,13 @@ fn test_tamper_balance_conservation_fails_stark_constraints() {
 
     let trace = RowMajorMatrix::new(values, WORMHOLE_AIR_WIDTH);
 
-    let res = prove(&config, &air, trace, &[]);
-    if let Ok(proof) = res {
-        let verify_res = verify(&config, &air, &proof, &[]);
-        assert!(verify_res.is_err());
-    }
+    assert_invalid_trace_rejected!(
+        &config,
+        &air,
+        trace,
+        &[],
+        "invalid witness must not yield a verified proof"
+    );
 }
 
 #[test]
@@ -91,11 +112,13 @@ fn test_tamper_field_overflow_inflation_fails_stark() {
 
     let trace = RowMajorMatrix::new(values, WORMHOLE_AIR_WIDTH);
 
-    let res = prove(&config, &air, trace, &[]);
-    if let Ok(proof) = res {
-        let verify_res = verify(&config, &air, &proof, &[]);
-        assert!(verify_res.is_err());
-    }
+    assert_invalid_trace_rejected!(
+        &config,
+        &air,
+        trace,
+        &[],
+        "invalid witness must not yield a verified proof"
+    );
 }
 
 #[test]
@@ -112,11 +135,13 @@ fn test_edge_case_value_boundary_2_pow_29_rejected() {
     values[4] = Val::new(1); // active
 
     let trace = RowMajorMatrix::new(values, WORMHOLE_AIR_WIDTH);
-    let res = prove(&config, &air, trace, &[]);
-    if let Ok(proof) = res {
-        let verify_res = verify(&config, &air, &proof, &[]);
-        assert!(verify_res.is_err(), "Value >= 2^29 MUST be rejected by 29-bit range checks");
-    }
+    assert_invalid_trace_rejected!(
+        &config,
+        &air,
+        trace,
+        &[],
+        "invalid witness must not yield a verified proof"
+    );
 }
 
 #[test]
@@ -131,11 +156,13 @@ fn test_tamper_mayo_air_quadratic_evaluation_fails_stark() {
     let mut trace_mat = generate_mayo_air_trace(&terms, 8);
     trace_mat.values[4] = Val::new(99999);
 
-    let res = prove(&config, &air, trace_mat, &[]);
-    if let Ok(proof) = res {
-        let verify_res = verify(&config, &air, &proof, &[]);
-        assert!(verify_res.is_err());
-    }
+    assert_invalid_trace_rejected!(
+        &config,
+        &air,
+        trace_mat,
+        &[],
+        "invalid witness must not yield a verified proof"
+    );
 }
 
 #[test]
@@ -147,11 +174,13 @@ fn test_edge_case_mayo_air_out_of_field_nibble_rejected() {
     let terms = vec![(Val::new(16), Val::new(5), Val::new(2), Val::new(1))];
     let trace_mat = generate_mayo_air_trace(&terms, 8);
 
-    let res = prove(&config, &air, trace_mat, &[]);
-    if let Ok(proof) = res {
-        let verify_res = verify(&config, &air, &proof, &[]);
-        assert!(verify_res.is_err(), "Out-of-field limb 16 in MAYO AIR MUST fail 4-bit nibble check");
-    }
+    assert_invalid_trace_rejected!(
+        &config,
+        &air,
+        trace_mat,
+        &[],
+        "invalid witness must not yield a verified proof"
+    );
 }
 
 #[test]
@@ -162,7 +191,9 @@ fn test_tamper_multi_slot_dummy_with_value_fails_stark() {
     let recip = MayoKeyPair::generate(&mut rng).expect("recip");
 
     let in_note = Note::new(sender.public_key.address(), 100_000, [0x01; 32]);
-    let leaf = tree.append(in_note.commitment());
+    let leaf = tree
+        .append(in_note.commitment())
+        .expect("append input note");
     let root = tree.root();
     let proof = tree.prove(leaf).expect("proof");
     let out_note = Note::new(recip.public_key.address(), 90_000, [0x02; 32]);
@@ -185,11 +216,13 @@ fn test_tamper_multi_slot_dummy_with_value_fails_stark() {
     // Forged witness: Give dummy slot 1 a non-zero value of 50,000
     trace_mat.values[MULTI_SLOT_AIR_WIDTH + 0] = Val::new(50_000);
 
-    let res = prove(&config, &air, trace_mat, &[]);
-    if let Ok(proof) = res {
-        let verify_res = verify(&config, &air, &proof, &[]);
-        assert!(verify_res.is_err(), "Forged non-zero value in dummy slot MUST be rejected");
-    }
+    assert_invalid_trace_rejected!(
+        &config,
+        &air,
+        trace_mat,
+        &[],
+        "invalid witness must not yield a verified proof"
+    );
 }
 
 #[test]
@@ -204,11 +237,13 @@ fn test_edge_case_recursive_air_continuity_tamper_rejected() {
     let config = create_stark_config(2, 16);
     let air = RecursiveAggregationAir;
 
-    let res = prove(&config, &air, trace_mat, &[]);
-    if let Ok(proof) = res {
-        let verify_res = verify(&config, &air, &proof, &[]);
-        assert!(verify_res.is_err(), "Recursive state continuity mismatch MUST fail STARK verification");
-    }
+    assert_invalid_trace_rejected!(
+        &config,
+        &air,
+        trace_mat,
+        &[],
+        "invalid witness must not yield a verified proof"
+    );
 }
 
 #[test]
@@ -224,11 +259,13 @@ fn test_edge_case_recursive_air_ood_quotient_non_zero_rejected() {
     let config = create_stark_config(2, 16);
     let air = RecursiveAggregationAir;
 
-    let res = prove(&config, &air, trace_mat, &[]);
-    if let Ok(proof) = res {
-        let verify_res = verify(&config, &air, &proof, &[]);
-        assert!(verify_res.is_err(), "Non-zero OOD quotient in Recursive AIR MUST fail STARK verification");
-    }
+    assert_invalid_trace_rejected!(
+        &config,
+        &air,
+        trace_mat,
+        &[],
+        "invalid witness must not yield a verified proof"
+    );
 }
 
 #[test]
@@ -250,7 +287,11 @@ fn test_edge_case_domain_separation_uniqueness() {
     let mut seen = std::collections::HashSet::new();
     for &prefix in prefixes {
         assert!(!prefix.is_empty());
-        assert!(seen.insert(prefix), "Duplicate domain separation prefix detected: {:?}", prefix);
+        assert!(
+            seen.insert(prefix),
+            "Duplicate domain separation prefix detected: {:?}",
+            prefix
+        );
     }
 }
 
@@ -258,7 +299,7 @@ fn test_edge_case_domain_separation_uniqueness() {
 fn test_tamper_checkpoint_initial_root_mismatch_fails() {
     let initial_root = [0x11; 32];
     let final_root = [0x99; 32];
-    let checkpoint = onuros_circuit::stark_engine::prove_checkpoint_recursive(
+    assert!(onuros_circuit::stark_engine::prove_checkpoint_recursive(
         1,
         10,
         initial_root,
@@ -267,25 +308,13 @@ fn test_tamper_checkpoint_initial_root_mismatch_fails() {
         [0xAA; 32],
         100,
     )
-    .expect("create checkpoint");
+    .is_err());
 
-    // Valid passes
-    assert!(onuros_circuit::stark_engine::verify_checkpoint_recursive(&checkpoint).is_ok());
-
-    // Tamper with initial state root
-    let mut tampered = checkpoint.clone();
-    tampered.initial_state_root = [0x12; 32];
-    assert!(onuros_circuit::stark_engine::verify_checkpoint_recursive(&tampered).is_err());
-
-    // Tamper with final state root
-    let mut tampered2 = checkpoint.clone();
-    tampered2.final_state_root = [0x98; 32];
-    assert!(onuros_circuit::stark_engine::verify_checkpoint_recursive(&tampered2).is_err());
-
-    // Tamper with nullifier accumulator
-    let mut tampered3 = checkpoint;
-    tampered3.nullifier_accumulator = [0xAB; 32];
-    assert!(onuros_circuit::stark_engine::verify_checkpoint_recursive(&tampered3).is_err());
+    let metadata =
+        onuros_protocol::CheckpointProof::create(1, 10, initial_root, final_root, [0xAA; 32], 100);
+    assert!(metadata.recursive_proof_bytes.is_empty());
+    assert!(metadata.verify_checkpoint().is_err());
+    assert!(onuros_circuit::stark_engine::verify_checkpoint_recursive(&metadata).is_err());
 }
 
 #[test]
@@ -296,7 +325,7 @@ fn test_tamper_duplicate_nullifiers_rejected_in_batch() {
     let recip = MayoKeyPair::generate(&mut rng).expect("recip");
 
     let note = Note::new(sender.public_key.address(), 500_000, [0x01; 32]);
-    let leaf = tree.append(note.commitment());
+    let leaf = tree.append(note.commitment()).expect("append note");
     let root = tree.root();
     let proof = tree.prove(leaf).expect("proof");
 
@@ -314,14 +343,7 @@ fn test_tamper_duplicate_nullifiers_rejected_in_batch() {
     .expect("tx1");
 
     let tx2 = WormholeTransaction::create(
-        &sender,
-        [0x99; 32],
-        note,
-        proof,
-        root,
-        out_note,
-        50_000,
-        &mut rng,
+        &sender, [0x99; 32], note, proof, root, out_note, 50_000, &mut rng,
     )
     .expect("tx2");
 
@@ -329,7 +351,9 @@ fn test_tamper_duplicate_nullifiers_rejected_in_batch() {
 
     let batch = vec![tx1, tx2];
     let mut seen_nullifiers = std::collections::HashSet::new();
-    let has_duplicate = batch.iter().any(|tx| !seen_nullifiers.insert(tx.public_inputs.nullifier));
+    let has_duplicate = batch
+        .iter()
+        .any(|tx| !seen_nullifiers.insert(tx.public_inputs.nullifier));
     assert!(has_duplicate);
 }
 
@@ -349,8 +373,12 @@ fn test_benchmark_wall_clock_stark_scaling() {
         for i in 0..size {
             let sender = MayoKeyPair::generate(&mut rng).expect("sender");
             let recip = MayoKeyPair::generate(&mut rng).expect("recip");
-            let note = Note::new(sender.public_key.address(), 1_000_000, [(i & 0xFF) as u8; 32]);
-            let leaf = tree.append(note.commitment());
+            let note = Note::new(
+                sender.public_key.address(),
+                1_000_000,
+                [(i & 0xFF) as u8; 32],
+            );
+            let leaf = tree.append(note.commitment()).expect("append note");
             let root = tree.root();
             let proof = tree.prove(leaf).expect("proof");
 
@@ -370,19 +398,24 @@ fn test_benchmark_wall_clock_stark_scaling() {
         }
 
         let start_bench = Instant::now();
-        let (proof, proof_bytes, prove_dur, verify_dur) = prove_and_verify_batch(&txs, 2, 16)
-            .expect("batch prove and verify failed");
+        let (proof, proof_bytes, prove_dur, verify_dur) =
+            prove_and_verify_batch(&txs, 2, 16).expect("batch prove and verify failed");
         let total_dur = start_bench.elapsed();
 
         println!("Batch Size: {:3} transactions", size);
         println!("  - Wall-Clock Proving Time:    {:.2?}", prove_dur);
         println!("  - Wall-Clock Verify Time:     {:.2?}", verify_dur);
-        println!("  - Estimated Proof Byte Size:  {} bytes ({:.2} KB)", proof_bytes, (proof_bytes as f64) / 1024.0);
+        println!(
+            "  - Estimated Proof Byte Size:  {} bytes ({:.2} KB)",
+            proof_bytes,
+            (proof_bytes as f64) / 1024.0
+        );
         println!("  - Total Roundtrip:            {:.2?}", total_dur);
-        println!("--------------------------------------------------------------------------------");
+        println!(
+            "--------------------------------------------------------------------------------"
+        );
 
         assert!(proof.degree_bits >= 3);
     }
     println!("================================================================================\n");
 }
-

@@ -11,7 +11,7 @@ name = "wormhole-cli"
 path = "src/bin/wormhole_cli.rs"
 
 [dependencies]
-mayo-core = { path = "../../onuros-mayo/crates/mayo-core" }
+mayo-core = { git = "https://github.com/onurosnetwork/onuros-mayo.git", rev = "8d209ba0905f0b678e232809d8700a0f9b32b594" }
 onuros-protocol = { path = "../onuros-protocol" }
 onuros-storage = { path = "../onuros-storage" }
 onuros-node = { path = "../onuros-node" }

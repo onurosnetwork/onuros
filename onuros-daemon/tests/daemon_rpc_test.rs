@@ -1,31 +1,19 @@
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
-use mayo_core::MayoKeyPair;
-use std::sync::Arc;
-use tokio::sync::broadcast;
-use tower::ServiceExt;
-use onuros_daemon::{create_router, AppState, BlockAssemblerService, TxSubmitRequest, WsNotification};
+use onuros_daemon::{create_router, AppState, BlockAssemblerService};
 use onuros_node::Mempool;
-use onuros_protocol::{IncrementalMerkleTree, Note, WormholeTransaction};
+use onuros_protocol::CheckpointProof;
 use onuros_storage::WormholeStore;
+use std::sync::Arc;
+use tower::ServiceExt;
 
 #[tokio::test]
-async fn test_daemon_rpc_endpoints_and_block_production() {
-    let mut rng = rand::rng();
+async fn rpc_exposes_read_only_status_and_fails_closed_for_unverified_operations() {
     let store = WormholeStore::open_ephemeral().expect("store");
     let mempool = Arc::new(Mempool::new());
-    let (ws_sender, _) = broadcast::channel::<WsNotification>(100);
+    let app = create_router(AppState::new_test(store.clone(), mempool.clone()));
 
-    let state = AppState {
-        store: store.clone(),
-        mempool: mempool.clone(),
-        ws_sender: ws_sender.clone(),
-        address_notes: Arc::new(parking_lot::RwLock::new(std::collections::HashMap::new())),
-    };
-    let app = create_router(state);
-
-    // 1. GET /v1/chain/tip at genesis
-    let response = app
+    let tip = app
         .clone()
         .oneshot(
             Request::builder()
@@ -35,173 +23,43 @@ async fn test_daemon_rpc_endpoints_and_block_production() {
         )
         .await
         .unwrap();
+    assert_eq!(tip.status(), StatusCode::OK);
 
-    assert_eq!(response.status(), StatusCode::OK);
+    let disabled = [
+        ("/v1/tx/submit", "POST"),
+        ("/v1/tx/tiered/submit", "POST"),
+        ("/v1/faucet/claim", "POST"),
+        ("/v1/chain/checkpoint/verify", "POST"),
+        ("/v1/wallet/notes/scan", "POST"),
+        ("/v1/wallet/notes/fuzzy-scan", "POST"),
+        ("/v1/compliance/verify", "POST"),
+        ("/v1/mining/work", "GET"),
+        ("/v1/mining/submit", "POST"),
+        ("/v1/mining/share", "POST"),
+    ];
 
-    // 1b. GET /v1/chain/genesis audits team pre-mine and timelock
-    let gen_response = app
-        .clone()
-        .oneshot(
-            Request::builder()
-                .uri("/v1/chain/genesis")
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
+    for (path, method) in disabled {
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(method)
+                    .uri(path)
+                    .header("content-type", "application/json")
+                    .body(Body::from("{}"))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE, "{path}");
+    }
 
-    assert_eq!(gen_response.status(), StatusCode::OK);
-    let gen_body = axum::body::to_bytes(gen_response.into_body(), 100_000).await.unwrap();
-    let gen_json: serde_json::Value = serde_json::from_slice(&gen_body).unwrap();
-    assert_eq!(gen_json["total_main_supply_onrs"], 64_000_000);
-    assert_eq!(gen_json["team_premine_total_onrs"], 6_400_000);
-    assert_eq!(gen_json["allocations"].as_array().unwrap().len(), 10);
-    assert_eq!(gen_json["allocations"][0]["is_locked"], true);
-    assert_eq!(gen_json["allocations"][0]["amount_onrs"], 640_000);
+    let checkpoint = CheckpointProof::create(0, 10, [0; 32], [1; 32], [2; 32], 50);
+    assert!(checkpoint.recursive_proof_bytes.is_empty());
+    assert!(checkpoint.verify_checkpoint().is_err());
 
-    // 2. Setup initial note in storage
-    let mut tree = IncrementalMerkleTree::new();
-    let sender = MayoKeyPair::generate(&mut rng).expect("sender");
-    let recip = MayoKeyPair::generate(&mut rng).expect("recip");
-
-    let input_note = Note::new(sender.public_key.address(), 500_000, [0x01; 32]);
-    let leaf_idx = tree.append(input_note.commitment());
-    let root = tree.root();
-    let proof = tree.prove(leaf_idx).expect("proof");
-
-    let out_note = Note::new(recip.public_key.address(), 450_000, [0x02; 32]);
-    let tx = WormholeTransaction::create(
-        &sender,
-        [0x99; 32],
-        input_note.clone(),
-        proof.clone(),
-        root,
-        out_note.clone(),
-        50_000,
-        &mut rng,
-    )
-    .expect("tx");
-
-    // 3. POST /v1/tx/submit with valid transaction
-    let req_dto = TxSubmitRequest {
-        public_inputs_hex: hex::encode(tx.public_inputs.to_bytes()),
-        sender_public_key_hex: hex::encode(tx.sender_public_key.as_bytes()),
-        signature_hex: hex::encode(tx.signature.as_bytes()),
-        input_value: input_note.value,
-        input_blinding_hex: hex::encode(input_note.blinding),
-        spending_secret_hex: hex::encode(tx.spending_secret),
-        output_owner: hex::encode(out_note.owner.as_bytes()),
-        output_value: out_note.value,
-        output_blinding_hex: hex::encode(out_note.blinding),
-        merkle_leaf_index: proof.leaf_index,
-        merkle_siblings_hex: proof.siblings.iter().map(hex::encode).collect(),
-    };
-
-    let response = app
-        .clone()
-        .oneshot(
-            Request::builder()
-                .method("POST")
-                .uri("/v1/tx/submit")
-                .header("content-type", "application/json")
-                .body(Body::from(serde_json::to_vec(&req_dto).unwrap()))
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-
-    assert_eq!(response.status(), StatusCode::OK);
-    assert_eq!(mempool.len(), 1);
-
-    // 4. Test duplicate submission (Double spend) -> must be rejected by mempool
-    let dup_response = app
-        .clone()
-        .oneshot(
-            Request::builder()
-                .method("POST")
-                .uri("/v1/tx/submit")
-                .header("content-type", "application/json")
-                .body(Body::from(serde_json::to_vec(&req_dto).unwrap()))
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-
-    assert_eq!(dup_response.status(), StatusCode::BAD_REQUEST);
-
-    // 5. Produce Block using BlockAssemblerService
-    let assembler = BlockAssemblerService::new(store.clone(), mempool.clone(), ws_sender.clone());
-    let produced = assembler.produce_block(10).expect("produce block").expect("block produced");
-    assert_eq!(produced.header.height, 1);
-    assert_eq!(produced.header.transactions_count, 1);
-    assert_eq!(mempool.len(), 0);
-
-    // 6. Query GET /v1/chain/block/1
-    let block_response = app
-        .clone()
-        .oneshot(
-            Request::builder()
-                .uri("/v1/chain/block/1")
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-
-    assert_eq!(block_response.status(), StatusCode::OK);
-
-    // 7. Re-submitting the same tx now that it's on-chain -> must be rejected by O(1) nullifier check
-    let spent_response = app
-        .clone()
-        .oneshot(
-            Request::builder()
-                .method("POST")
-                .uri("/v1/tx/submit")
-                .header("content-type", "application/json")
-                .body(Body::from(serde_json::to_vec(&req_dto).unwrap()))
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-
-    assert_eq!(spent_response.status(), StatusCode::BAD_REQUEST);
-
-    // 8. Test POST /v1/chain/checkpoint/verify
-    let cp = onuros_protocol::CheckpointProof::create(0, 10, [0; 32], [1; 32], [2; 32], 50);
-    let cp_response = app
-        .clone()
-        .oneshot(
-            Request::builder()
-                .method("POST")
-                .uri("/v1/chain/checkpoint/verify")
-                .header("content-type", "application/json")
-                .body(Body::from(serde_json::to_vec(&cp).unwrap()))
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-
-    assert_eq!(cp_response.status(), StatusCode::OK);
-
-    // 9. Test POST /v1/wallet/notes/fuzzy-scan
-    let fuzzy_query = onuros_protocol::FuzzySyncQuery {
-        bucket_id: 0x1234,
-        start_leaf_index: 0,
-        max_results: 10,
-    };
-    let fuzzy_response = app
-        .clone()
-        .oneshot(
-            Request::builder()
-                .method("POST")
-                .uri("/v1/wallet/notes/fuzzy-scan")
-                .header("content-type", "application/json")
-                .body(Body::from(serde_json::to_vec(&fuzzy_query).unwrap()))
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-
-    assert_eq!(fuzzy_response.status(), StatusCode::OK);
+    let assembler =
+        BlockAssemblerService::new(store, mempool, tokio::sync::broadcast::channel(8).0);
+    assert!(assembler.produce_block(10).is_err());
+    assert!(assembler.produce_template(10).is_err());
 }
-
