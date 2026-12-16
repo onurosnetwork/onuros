@@ -15,6 +15,16 @@ const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(15);
 // This prevents idle sockets from occupying all bounded inbound connection slots.
 const P2P_IDLE_TIMEOUT: Duration = Duration::from_secs(300);
 
+const MAX_NODE_ID_BYTES: usize = 128;
+
+fn valid_node_id(node_id: &str) -> bool {
+    !node_id.is_empty()
+        && node_id.len() <= MAX_NODE_ID_BYTES
+        && node_id.bytes().all(|byte| {
+            byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b':')
+        })
+}
+
 fn blocks_response_within_limit(block_count: usize) -> bool {
     block_count <= MAX_BLOCKS_PER_RESPONSE as usize
 }
@@ -76,10 +86,16 @@ pub async fn handle_p2p_connection(
         P2pMessage::Hello {
             protocol_version,
             magic,
-            node_id: _,
+            node_id,
             tip_height,
             tip_hash,
         } => {
+            if !valid_node_id(&node_id) {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "Invalid P2P node identifier",
+                ));
+            }
             if protocol_version != PROTOCOL_VERSION || magic != P2P_MAGIC {
                 return Err(std::io::Error::new(
                     std::io::ErrorKind::InvalidData,
@@ -192,12 +208,21 @@ pub async fn handle_p2p_connection(
 
 #[cfg(test)]
 mod response_limit_tests {
-    use super::blocks_response_within_limit;
+    use super::{blocks_response_within_limit, valid_node_id, MAX_NODE_ID_BYTES};
 
     #[test]
     fn blocks_response_accepts_limit_and_rejects_one_over() {
         assert!(blocks_response_within_limit(500));
         assert!(!blocks_response_within_limit(501));
+    }
+
+    #[test]
+    fn node_id_requires_bounded_ascii_identifier() {
+        assert!(valid_node_id("wormhole-node-19545"));
+        assert!(!valid_node_id(""));
+        assert!(!valid_node_id("node id with spaces"));
+        assert!(!valid_node_id(&"a".repeat(MAX_NODE_ID_BYTES + 1)));
+        assert!(!valid_node_id("node/../other"));
     }
 }
 
