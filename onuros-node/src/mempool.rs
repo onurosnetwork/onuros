@@ -241,6 +241,18 @@ mod tests {
     }
 
     #[test]
+    fn zero_capacity_mempool_rejects_all_submissions() {
+        let mempool = Mempool::new_with_capacity(0);
+        let tx = dummy_tx(1_000_000, MIN_FEE_ATOMIC_ONRS);
+
+        assert!(mempool
+            .fast_preflight_check(&[tx.public_inputs.nullifier], MIN_FEE_ATOMIC_ONRS)
+            .is_err());
+        assert!(mempool.submit(tx).is_err());
+        assert_eq!(mempool.size(), 0);
+    }
+
+    #[test]
     fn concurrent_duplicate_nullifier_submission_reserves_exactly_once() {
         use std::sync::{Arc, Barrier};
         use std::thread;
