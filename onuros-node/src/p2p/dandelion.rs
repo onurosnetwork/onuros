@@ -139,7 +139,8 @@ impl DandelionRouter {
                 }
                 // Under resource pressure, fall back to fluff rather than
                 // retaining another transaction in the bounded stem pool.
-                return (DandelionPhase::Stem, Some(target_peer));
+                self.fluffed_set.write().insert(tx_hash);
+                return (DandelionPhase::Fluff, None);
             }
         }
 
