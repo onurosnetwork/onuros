@@ -2,6 +2,7 @@
 //!
 //! Provides direct compatibility with GPU mining rigs, HiveOS, RaveOS, and ASIC hardware.
 
+use crate::circuit_prover::CircuitProver;
 use crate::types::WsNotification;
 use mayo_core::MayoAddress;
 use onuros_node::{MiniPoolCoordinator, ShareResult, TemplateManager};
@@ -247,6 +248,19 @@ impl StratumServer {
                             block: solved_block,
                             payout_distribution: distribution,
                         }) => {
+                            if CircuitProver::verify_block_stark_proof(&solved_block).is_err() {
+                                error!("Rejected Stratum block: production aggregate STARK verification is unavailable");
+                                let res = StratumResponse {
+                                    id: req.id,
+                                    result: Some(serde_json::json!(false)),
+                                    error: Some(serde_json::json!([20, "Block proof verification is unavailable; share is not accepted as a canonical block", null])),
+                                };
+                                if let Ok(mut json) = serde_json::to_string(&res) {
+                                    json.push('\\n');
+                                    let _ = writer.write_all(json.as_bytes()).await;
+                                }
+                                continue;
+                            }
                             info!(
                                 "Stratum worker {} SOLVED FULL CANONICAL BLOCK #{}! Rewarding {} pool contributors.",
                                 worker_name, solved_block.header.height, distribution.len()
