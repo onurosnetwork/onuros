@@ -648,7 +648,7 @@
             <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
               <span class="stark-pill" style="border-color: rgba(16, 185, 129, 0.4); color: #86efac;">AES-256-GCM Vault</span>
               <span class="stark-pill" style="border-color: rgba(0, 242, 254, 0.4); color: var(--accent-cyan);">MAYO-3 Quantum-Safe</span>
-              <span class="stark-pill" style="border-color: rgba(168, 85, 247, 0.4); color: #c084fc;">Zero-Scan BIP 157</span>
+              <span class="stark-pill" style="border-color: rgba(168, 85, 247, 0.4); color: #c084fc;">Note scanning unavailable</span>
             </div>
           </div>
         </div>
@@ -771,7 +771,7 @@
               <div style="text-align: right; display: flex; flex-direction: column; justify-content: center; align-items: flex-end;">
                 <button class="btn btn-secondary" onclick="handleSyncWalletFilters()" id="btn-sync-wallet" style="padding: 0.5rem 1rem; font-size: 0.8rem; display: flex; align-items: center; gap: 0.4rem;">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg>
-                  Oblivious Sync (BIP 157)
+                  Note scanning unavailable
                 </button>
                 <div style="font-size: 0.7rem; color: var(--text-muted); margin-top: 0.3rem;">Zero query leakage to node</div>
               </div>
@@ -903,12 +903,10 @@
                 Full consensus node daemon for VPS and server operators. Statically linked (musl) with zero shared library dependencies. Supports P2P gossip and stateless pruning.
               </p>
               <div style="margin-top: 0.75rem; background: rgba(0,0,0,0.4); border-radius: 6px; padding: 0.5rem; font-family: var(--mono); font-size: 0.68rem; color: #94a3b8; word-break: break-all;">
-                <strong>SHA-256:</strong><br>77ae378dff8d31002d402dd498dd92bc3e3a6eb5de0536543578dbbb4efe9bd8
+                Release artifact and checksum not published
               </div>
             </div>
-            <a href="/downloads/wormhole-daemon-linux-x86_64" class="btn btn-secondary" download style="text-align: center; text-decoration: none; padding: 0.65rem;">
-              Download Linux Daemon (x86_64)
-            </a>
+            <span class="btn btn-secondary" aria-disabled="true" style="text-align: center; opacity: 0.55; padding: 0.65rem;">Unavailable — no verified binary published</span>
           </div>
 
           <!-- 4. Production Node Daemon (Windows x64) -->
@@ -926,12 +924,10 @@
                 Native Windows 64-bit console node daemon. Run your own private RPC server and validate Plonky3 recursive STARK blocks locally on Windows.
               </p>
               <div style="margin-top: 0.75rem; background: rgba(0,0,0,0.4); border-radius: 6px; padding: 0.5rem; font-family: var(--mono); font-size: 0.68rem; color: #94a3b8; word-break: break-all;">
-                <strong>SHA-256:</strong><br>3d81d33edade93a63e7312886066eb3ea843aa4fe52131504daf82381c5b48a1
+                Release artifact and checksum not published
               </div>
             </div>
-            <a href="/downloads/wormhole-daemon-windows-x86_64.exe" class="btn btn-secondary" download style="text-align: center; text-decoration: none; padding: 0.65rem;">
-              Download Windows Daemon (.exe)
-            </a>
+            <span class="btn btn-secondary" aria-disabled="true" style="text-align: center; opacity: 0.55; padding: 0.65rem;">Unavailable — no verified binary published</span>
           </div>
         </div>
       </div>
@@ -970,7 +966,7 @@
             </div>
             <div>
               <strong style="color: #fff;">2. Oblivious Scanning:</strong><br>
-              Poll <span style="font-family: var(--mono); color: #86efac;">POST /v1/wallet/notes/scan</span> or fetch 32-byte BIP 157/158 filters from <span style="font-family: var(--mono); color: #86efac;">GET /v1/chain/filters</span> to detect unspent notes in sub-second time without leaking user keys.
+              The current daemon does not provide a complete, persistent wallet note scanner. Compact filters alone do not prove note ownership or unspent status.
             </div>
             <div>
               <strong style="color: #fff;">3. Finality &amp; Confirmations:</strong><br>
@@ -1004,7 +1000,7 @@
             </div>
             <div style="background: rgba(0,0,0,0.4); border: 1px solid rgba(255,255,255,0.06); border-radius: 8px; padding: 0.75rem;">
               <span style="color: #86efac; font-weight: 800;">GET</span> <span style="color: #fff;">https://explorer.onuros.com/v1/chain/filters?start={h}&amp;count={n}</span>
-              <div style="color: var(--text-muted); font-size: 0.72rem; margin-top: 0.2rem; font-family: var(--sans);">Streams batch 32-byte BIP 157/158 compact block filters for client-side Zero-Scan balance sync.</div>
+              <div style="color: var(--text-muted); font-size: 0.72rem; margin-top: 0.2rem; font-family: var(--sans);">Compact filter data is experimental and is not a complete wallet balance or note-discovery proof.</div>
             </div>
             <div style="background: rgba(0,0,0,0.4); border: 1px solid rgba(255,255,255,0.06); border-radius: 8px; padding: 0.75rem;">
               <span style="color: #86efac; font-weight: 800;">GET</span> <span style="color: #fff;">https://explorer.onuros.com/v1/mining/work?address=ONRS_...</span>
@@ -1012,7 +1008,7 @@
             </div>
             <div style="background: rgba(0,0,0,0.4); border: 1px solid rgba(255,255,255,0.06); border-radius: 8px; padding: 0.75rem;">
               <span style="color: var(--accent-cyan); font-weight: 800;">POST</span> <span style="color: #fff;">https://explorer.onuros.com/v1/mining/share</span>
-              <div style="color: var(--text-muted); font-size: 0.72rem; margin-top: 0.2rem; font-family: var(--sans);">Submits decentralized Mini-Pool share (diff: 0x1f1fffff) for automatic PPLNS 50 ONRS multi-coinbase payouts.</div>
+              <div style="color: var(--text-muted); font-size: 0.72rem; margin-top: 0.2rem; font-family: var(--sans);">Pool-share submissions are disabled until multi-miner payouts are represented and verified in consensus state.</div>
             </div>
           </div>
         </div>
@@ -1211,17 +1207,14 @@
               </p>
             </div>
             <div style="display: flex; gap: 0.75rem;">
-              <a href="/downloads/Onuros-Miner.exe" download class="btn" style="text-decoration: none; display: flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.2rem;">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-                Download for Windows (x64)
-              </a>
+              <span class="btn" aria-disabled="true" style="opacity: 0.55; padding: 0.6rem 1.2rem;">Unavailable — no verified binary published</span>
             </div>
           </div>
 
           <!-- Quickstart Command -->
           <div style="background: rgba(0, 0, 0, 0.4); border: 1px solid rgba(255,255,255,0.06); border-radius: 8px; padding: 0.85rem;">
             <div style="font-size: 0.72rem; color: var(--text-muted); text-transform: uppercase; font-weight: 700; margin-bottom: 0.4rem;">Quickstart Mining Command</div>
-            <pre style="margin: 0; font-family: var(--mono); font-size: 0.82rem; color: var(--accent-cyan); overflow-x: auto;">./Onuros-Miner.exe --node https://explorer.onuros.com --address ONRS_YOUR_WALLET_ADDRESS --threads 4</pre>
+            <pre style="margin: 0; font-family: var(--mono); font-size: 0.82rem; color: var(--accent-cyan); overflow-x: auto;">Miner launch instructions will be published after consensus block verification is complete.</pre>
           </div>
         </div>
 
@@ -1235,7 +1228,7 @@
               One-Click In-Browser WASM Miner
             </h4>
             <p style="color: var(--text-muted); font-size: 0.85rem; max-width: 80%;">
-              Mine blocks natively in this browser tab using our 158 KB WebAssembly BLAKE3 compute engine. Earn the scheduled block reward (0.50 ONRS at launch; halves every 25,228,800 blocks).
+              Browser mining is unavailable until block proof verification and spendable coinbase processing are implemented.
             </p>
           </div>
 
@@ -1388,15 +1381,15 @@
             <div>
               <h3 style="font-size: 1.25rem; margin-bottom: 0.35rem; display: flex; align-items: center; gap: 0.5rem;">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--accent-cyan)" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-                Zero-Knowledge Proof of Innocence (Privacy Pools)
+                Proof of Innocence — not implemented
               </h3>
               <p style="color: var(--text-muted); font-size: 0.88rem;">
-                Mathematical verification that private shielded funds originate exclusively from approved association sets (clean deposit lineage) and are provably disassociated from sanctioned or illicit sources, without revealing transaction amounts, addresses, or balances.
+                The required prover and verifier for chain membership, approved-association membership, and scope binding do not exist yet. This panel cannot establish compliance or taint status.
               </p>
             </div>
             <div style="background: rgba(16, 185, 129, 0.1); border: 1px solid rgba(16, 185, 129, 0.3); border-radius: 8px; padding: 0.6rem 1rem; text-align: right;">
-              <div style="font-size: 0.72rem; color: #86efac; text-transform: uppercase; font-weight: 700;">Exchange Compliance Standard</div>
-              <div style="font-size: 0.95rem; font-weight: 800; color: #fff; font-family: var(--mono);">Vitalik Buterin Privacy Pools (2026)</div>
+              <div style="font-size: 0.72rem; color: #86efac; text-transform: uppercase; font-weight: 700;">Experimental concept — not an exchange standard</div>
+              <div style="font-size: 0.95rem; font-weight: 800; color: #fff; font-family: var(--mono);">Unverified prototype concept</div>
             </div>
           </div>
         </div>
@@ -1404,23 +1397,23 @@
         <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1.25rem;">
           <div class="form-group" style="margin-bottom: 0;">
             <label>Auditor Public Key / Exchange ID</label>
-            <input type="text" id="innocence-auditor-pk" value="BINANCE_COMPLIANCE_DESK_2026" placeholder="Auditor Public Key Hex or Exchange ID">
+            <input type="text" id="innocence-auditor-pk" value="" placeholder="Auditor Public Key Hex or Exchange ID">
           </div>
           <div class="form-group" style="margin-bottom: 0;">
             <label>Audit Session Identifier</label>
-            <input type="text" id="innocence-session-id" value="SESSION_DEPOSIT_AUDIT_ONRS" placeholder="Unique Session or Order ID">
+            <input type="text" id="innocence-session-id" value="" placeholder="Unique Session or Order ID">
           </div>
         </div>
 
         <div class="form-group" style="margin-bottom: 0;">
           <label>Approved Association Set Root (Clean Deposits Merkle Root)</label>
-          <input type="text" id="innocence-asp-root" value="ece30d9fedf202ec000000000000000000000000000000000000000000000000" placeholder="32-byte Association Set Root Hex">
+          <input type="text" id="innocence-asp-root" value="" placeholder="32-byte Association Set Root Hex">
         </div>
 
         <div class="form-group" style="margin-bottom: 0;">
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.4rem;">
             <label style="margin-bottom: 0;">Proof of Innocence Artifact JSON (InnocenceArtifact)</label>
-            <button class="btn btn-secondary" onclick="loadSampleInnocenceArtifact()" style="font-size: 0.75rem; padding: 0.2rem 0.6rem;">Load Sample Clean Proof</button>
+            <button class="btn btn-secondary" onclick="loadSampleInnocenceArtifact()" style="font-size: 0.75rem; padding: 0.2rem 0.6rem;">Load Unverified Sample</button>
           </div>
           <textarea id="innocence-artifact-json" rows="8" style="width: 100%; background: rgba(15, 23, 42, 0.8); border: 1px solid rgba(255,255,255,0.1); border-radius: 8px; color: #fff; font-family: var(--mono); font-size: 0.78rem; padding: 0.75rem; resize: vertical;" placeholder="Paste InnocenceArtifact JSON here..."></textarea>
         </div>
@@ -1761,7 +1754,7 @@
             <td>
               <span class="stark-pill">
                 <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
-                STARK Validated
+                Proof verification unavailable
               </span>
             </td>
             <td style="color: var(--text-muted);">${timeStr}</td>
