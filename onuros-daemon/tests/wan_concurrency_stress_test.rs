@@ -133,12 +133,8 @@ async fn test_wan_high_concurrency_stress_and_soundness() {
         .await
         .unwrap();
 
-    // Axum's DefaultBodyLimit rejects oversized request with 413 Payload Too Large
-    assert_eq!(
-        resp.status(),
-        StatusCode::PAYLOAD_TOO_LARGE,
-        "Over-4MB payload must be rejected with 413 Payload Too Large"
-    );
+    // Transaction submission is intentionally unavailable until real validation exists.
+    assert_eq!(resp.status(), StatusCode::SERVICE_UNAVAILABLE);
 
     // =========================================================================
     // 3. CONCURRENT FUZZY SCAN WITH WAN LATENCY & DECOY PADDING CHECK
@@ -170,7 +166,7 @@ async fn test_wan_high_concurrency_stress_and_soundness() {
 
     for h in scan_handles {
         if let Ok(Some(status)) = h.await {
-            assert_eq!(status, StatusCode::OK);
+            assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
         }
     }
 
