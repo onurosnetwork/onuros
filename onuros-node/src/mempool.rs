@@ -214,6 +214,32 @@ impl Mempool {
         true
     }
 
+    /// Returns a fee-prioritized snapshot without releasing nullifier reservations.
+    /// Mining templates are speculative: building or replacing a template must not
+    /// remove transactions from the canonical mempool before a block is committed.
+    pub fn select_batch(&self, max_count: usize) -> Vec<WormholeTransaction> {
+        if max_count == 0 {
+            return Vec::new();
+        }
+
+        let pending = self.pending.read();
+        let by_fee = self.by_fee.read();
+        let mut batch = Vec::with_capacity(max_count);
+
+        for hashes in by_fee.values().rev() {
+            for hash in hashes.iter().rev() {
+                if let Some(tx) = pending.get(hash) {
+                    batch.push(tx.clone());
+                    if batch.len() >= max_count {
+                        return batch;
+                    }
+                }
+            }
+        }
+
+        batch
+    }
+
     /// Fetches a batch of up to `max_count` transactions ordered by fee priority.
     pub fn drain_batch(&self, max_count: usize) -> Vec<WormholeTransaction> {
         if max_count == 0 {
@@ -281,6 +307,20 @@ mod tests {
         let proof = tree.prove(leaf).unwrap();
         let out = Note::new(kp.public_key.address(), val - fee, [2; 32]);
         WormholeTransaction::create(&kp, [3; 32], note, proof, tree.root(), out, fee, &mut rng).unwrap()
+    }
+
+    #[test]
+    fn selecting_template_batch_preserves_mempool_and_nullifier_reservations() {
+        let mempool = Mempool::new();
+        let tx = dummy_tx(1_000_000, MIN_FEE_ATOMIC_ONRS);
+        let nullifier = tx.public_inputs.nullifier;
+        mempool.submit(tx.clone()).expect("submit transaction");
+
+        let selected = mempool.select_batch(1);
+        assert_eq!(selected.len(), 1);
+        assert_eq!(selected[0].public_inputs.nullifier, nullifier);
+        assert_eq!(mempool.size(), 1);
+        assert!(mempool.fast_preflight_check(&[nullifier], MIN_FEE_ATOMIC_ONRS).is_err());
     }
 
     #[test]
