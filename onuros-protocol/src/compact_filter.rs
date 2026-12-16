@@ -1,14 +1,16 @@
-//! Server-Side Compact Block Filters for Oblivious Zero-Scan Wallet Sync (BIP 157/158 Model)
+//! Experimental fixed-size Bloom filters for block note commitments.
 //!
-//! Servers construct and serve deterministic 32-byte (256-bit) compact filters for each block.
-//! Wallets download filter batches and test their note commitments locally with ZERO query leakage to RPC nodes.
+//! This is a custom 256-bit, three-position BLAKE3 Bloom filter. It is NOT the
+//! BIP 157/158 Golomb-coded set format and must not be described as BIP-compatible.
+//! Its false-positive rate rises rapidly with the number of commitments inserted;
+//! production wallet scanning requires a separately specified and tested filter format.
 
 use serde::{Deserialize, Serialize};
 
 pub const COMPACT_FILTER_BITS: usize = 256;
 pub const COMPACT_FILTER_BYTES: usize = 32;
 
-/// A 32-byte compact block filter encoding all output note commitments and coinbase notes in a block.
+/// An experimental 32-byte Bloom filter for output and coinbase note commitments.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CompactBlockFilter {
     pub bytes: [u8; COMPACT_FILTER_BYTES],
@@ -48,8 +50,8 @@ impl CompactBlockFilter {
 
     /// Tests whether a commitment could be present in this block's filter.
     ///
-    /// Returns `false` with 100% mathematical certainty if the commitment is not in the block.
-    /// Returns `true` if all bit positions match (candidate block for local rescan).
+    /// Returns `false` if any required bit is absent (no false negatives for a correctly
+    /// constructed filter). Returns `true` for a possible match; false positives are expected.
     pub fn matches(&self, commitment: &[u8; 32]) -> bool {
         let indices = Self::get_hash_indices(commitment);
         for idx in indices {
