@@ -213,7 +213,10 @@ impl StratumServer {
                         .map(|nonce_val| {
                             nonce_val.as_str().map_or_else(
                                 || nonce_val.as_u64().unwrap_or_default(),
-                                |s| u64::from_str_radix(s.trim_start_matches("0x"), 16).unwrap_or_default(),
+                                |s| {
+                                    u64::from_str_radix(s.trim_start_matches("0x"), 16)
+                                        .unwrap_or_default()
+                                },
                             )
                         })
                         .unwrap_or_default();
