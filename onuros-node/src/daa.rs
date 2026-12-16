@@ -93,7 +93,7 @@ pub fn calculate_next_target_bits(window_headers: &[BlockHeader]) -> u32 {
 
     let mut scaled = [0u8; 32];
     let mut remainder = 0u16;
-    let mut overflow = product[0] != 0;
+    let mut overflow = false;
     for i in 0..33 {
         let value = remainder * 256 + product[i] as u16;
         let quotient = value / denominator;
