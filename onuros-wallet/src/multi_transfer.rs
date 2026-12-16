@@ -27,7 +27,7 @@ pub fn select_coins(
     let mut accumulated = 0u64;
 
     for note in unspent {
-        accumulated += note.value;
+        accumulated = accumulated.checked_add(note.value).ok_or("Selected note total overflow")?;
         selected.push(note);
         if accumulated >= needed {
             break;
@@ -65,7 +65,7 @@ pub fn build_tiered_transfer<R: CryptoRng + Rng>(
         TransactionTier::Batch4x8 // 4 in / 8 out
     };
 
-    let total_send: u64 = recipients.iter().map(|(_, val, _)| *val).sum();
+    let total_send = recipients.iter().try_fold(0u64, |total, (_, value, _)| total.checked_add(*value).ok_or("Recipient total overflow"))?;
 
     // 2. Coin selection
     let (selected_notes, change) = select_coins(
@@ -160,6 +160,15 @@ mod tests {
     use mayo_core::MayoKeyPair;
     use onuros_node::{Block, BlockHeader};
     use onuros_protocol::WormholePublicInputs;
+
+    #[test]
+    fn coin_selection_rejects_value_overflow() {
+        let notes = vec![
+            TrackedNote::new(1, [1; 32], [2; 32], 0),
+            TrackedNote::new(u64::MAX, [3; 32], [4; 32], 1),
+        ];
+        assert_eq!(select_coins(&notes, u64::MAX, 0, 2).unwrap_err(), "Selected note total overflow");
+    }
 
     #[test]
     fn test_multi_transfer_with_coin_selection_and_change() {
