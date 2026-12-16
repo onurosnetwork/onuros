@@ -42,6 +42,8 @@ pub enum StorageError {
     InconsistentState(&'static str),
     #[error("Rollback error: {0}")]
     Rollback(&'static str),
+    #[error("Epoch proof aggregation is disabled until a genuine cryptographic verifier is available")]
+    ProofVerificationUnavailable,
 }
 
 /// Thread-safe handle to the persistent Wormhole blockchain database.
@@ -640,17 +642,11 @@ impl WormholeStore {
         })
     }
 
-    /// Commits a recursive Epoch STARK Proof covering a 100-block boundary.
-    pub fn commit_epoch_proof(&self, epoch_index: u64, proof_bytes: &[u8]) -> Result<(), StorageError> {
-        let write_tx = self.db.begin_write()?;
-        {
-            let mut epoch_tab = write_tx.open_table(EPOCH_PROOFS_TABLE)?;
-            let mut meta_tab = write_tx.open_table(METADATA_TABLE)?;
-            epoch_tab.insert(epoch_index, proof_bytes)?;
-            meta_tab.insert(META_LAST_EPOCH, &epoch_index.to_le_bytes() as &[u8])?;
-        }
-        write_tx.commit()?;
-        Ok(())
+    /// Stores an epoch proof only after a genuine cryptographic verifier is integrated.
+    /// Disabled for now: accepting arbitrary bytes would let callers authorize destructive
+    /// removal of the per-block proofs that are currently the only retained proof material.
+    pub fn commit_epoch_proof(&self, _epoch_index: u64, _proof_bytes: &[u8]) -> Result<(), StorageError> {
+        Err(StorageError::ProofVerificationUnavailable)
     }
 
     /// Retrieves a recursive Epoch STARK Proof by its epoch index.
@@ -676,36 +672,14 @@ impl WormholeStore {
         Ok(val)
     }
 
-    /// Compresses intermediate per-block proofs for an epoch (purges 99 individual 44.8 KB proofs,
-    /// achieving ~99% proof storage compression once covered by the epoch-level recursive proof).
+    /// Disables deletion of per-block proofs until a genuine epoch-proof verifier
+    /// can authenticate complete coverage of the requested canonical range.
     pub fn compress_epoch_intermediate_proofs(
         &self,
-        start_height: u64,
-        end_height: u64,
+        _start_height: u64,
+        _end_height: u64,
     ) -> Result<usize, StorageError> {
-        let write_tx = self.db.begin_write()?;
-        let mut pruned_count = 0;
-        {
-            let mut blocks_tab = write_tx.open_table(BLOCKS_TABLE)?;
-            for h in start_height..end_height {
-                let block_to_compress = if let Some(entry) = blocks_tab.get(h)? {
-                    decode_block(entry.value()).ok()
-                } else {
-                    None
-                };
-
-                if let Some(mut block) = block_to_compress {
-                    if !block.aggregate_proof.is_empty() {
-                        block.aggregate_proof.clear(); // 44.8 KB proof purged!
-                        let compressed_bytes = encode_block(&block);
-                        blocks_tab.insert(h, compressed_bytes.as_slice())?;
-                        pruned_count += 1;
-                    }
-                }
-            }
-        }
-        write_tx.commit()?;
-        Ok(pruned_count)
+        Err(StorageError::ProofVerificationUnavailable)
     }
 
     /// Generates a 32-level membership proof directly from disk for the given leaf index.
@@ -1131,22 +1105,22 @@ mod tests {
         let b5_before = store.get_block_by_height(5).unwrap().expect("b5");
         assert_eq!(b5_before.aggregate_proof.len(), 44_800);
 
-        // Commit 1 single recursive Epoch Proof for Epoch 1 covering blocks 1..=10
+        // Placeholder bytes must never be accepted as a recursive epoch proof.
         let recursive_epoch_proof = vec![0xAA; 44_800];
-        store.commit_epoch_proof(1, &recursive_epoch_proof).expect("commit epoch proof");
+        assert!(matches!(
+            store.commit_epoch_proof(1, &recursive_epoch_proof),
+            Err(StorageError::ProofVerificationUnavailable)
+        ));
+        assert!(store.get_epoch_proof(1).unwrap().is_none());
+        assert_eq!(store.get_last_epoch().unwrap(), 0);
 
-        // Verify epoch proof was committed and indexed
-        let fetched_epoch_proof = store.get_epoch_proof(1).unwrap().expect("fetched epoch proof");
-        assert_eq!(fetched_epoch_proof.len(), 44_800);
-        assert_eq!(store.get_last_epoch().unwrap(), 1);
-
-        // Compress intermediate proofs for blocks 1..10 (purges individual proofs 1..=9)
-        let compressed_count = store.compress_epoch_intermediate_proofs(1, 10).expect("compress");
-        assert_eq!(compressed_count, 9);
-
-        // Verify intermediate block #5 has 0-byte proof now (purged)
+        // Without a verified aggregate proof, individual block proofs must be retained.
+        assert!(matches!(
+            store.compress_epoch_intermediate_proofs(1, 10),
+            Err(StorageError::ProofVerificationUnavailable)
+        ));
         let b5_after = store.get_block_by_height(5).unwrap().expect("b5 after");
-        assert_eq!(b5_after.aggregate_proof.len(), 0, "Intermediate proof must be purged!");
+        assert_eq!(b5_after.aggregate_proof.len(), 44_800, "Unverified rollup must not delete block proof material");
         assert_eq!(b5_after.header.height, 5, "Canonical header must remain intact");
 
         // Block #10 at the epoch boundary still retains its proof or can be retrieved via get_epoch_proof(1)
