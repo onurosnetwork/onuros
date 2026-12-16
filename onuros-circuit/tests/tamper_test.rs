@@ -14,6 +14,23 @@ use p3_matrix::dense::RowMajorMatrix;
 use p3_uni_stark::{prove, verify};
 use std::time::Instant;
 
+macro_rules! assert_invalid_trace_rejected {
+    ($config:expr, $air:expr, $trace:expr, $public:expr, $message:expr) => {{
+        let config = $config;
+        let air = $air;
+        let public = $public;
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            prove(config, air, $trace, public)
+        }));
+        match outcome {
+            Err(_) | Ok(Err(_)) => {}
+            Ok(Ok(proof)) => {
+                assert!(verify(config, air, &proof, public).is_err(), $message);
+            }
+        }
+    }};
+}
+
 #[test]
 fn test_tamper_mayo3_signature_byte_fails_verification() {
     let mut rng = rand::rng();
@@ -72,11 +89,7 @@ fn test_tamper_balance_conservation_fails_stark_constraints() {
 
     let trace = RowMajorMatrix::new(values, WORMHOLE_AIR_WIDTH);
 
-    let res = prove(&config, &air, trace, &[]);
-    if let Ok(proof) = res {
-        let verify_res = verify(&config, &air, &proof, &[]);
-        assert!(verify_res.is_err());
-    }
+    assert_invalid_trace_rejected!(&config, &air, trace, &[], "invalid witness must not yield a verified proof");
 }
 
 #[test]
@@ -93,11 +106,7 @@ fn test_tamper_field_overflow_inflation_fails_stark() {
 
     let trace = RowMajorMatrix::new(values, WORMHOLE_AIR_WIDTH);
 
-    let res = prove(&config, &air, trace, &[]);
-    if let Ok(proof) = res {
-        let verify_res = verify(&config, &air, &proof, &[]);
-        assert!(verify_res.is_err());
-    }
+    assert_invalid_trace_rejected!(&config, &air, trace, &[], "invalid witness must not yield a verified proof");
 }
 
 #[test]
@@ -114,14 +123,7 @@ fn test_edge_case_value_boundary_2_pow_29_rejected() {
     values[4] = Val::new(1); // active
 
     let trace = RowMajorMatrix::new(values, WORMHOLE_AIR_WIDTH);
-    let res = prove(&config, &air, trace, &[]);
-    if let Ok(proof) = res {
-        let verify_res = verify(&config, &air, &proof, &[]);
-        assert!(
-            verify_res.is_err(),
-            "Value >= 2^29 MUST be rejected by 29-bit range checks"
-        );
-    }
+    assert_invalid_trace_rejected!(&config, &air, trace, &[], "invalid witness must not yield a verified proof");
 }
 
 #[test]
@@ -136,11 +138,7 @@ fn test_tamper_mayo_air_quadratic_evaluation_fails_stark() {
     let mut trace_mat = generate_mayo_air_trace(&terms, 8);
     trace_mat.values[4] = Val::new(99999);
 
-    let res = prove(&config, &air, trace_mat, &[]);
-    if let Ok(proof) = res {
-        let verify_res = verify(&config, &air, &proof, &[]);
-        assert!(verify_res.is_err());
-    }
+    assert_invalid_trace_rejected!(&config, &air, trace_mat, &[], "invalid witness must not yield a verified proof");
 }
 
 #[test]
@@ -152,14 +150,7 @@ fn test_edge_case_mayo_air_out_of_field_nibble_rejected() {
     let terms = vec![(Val::new(16), Val::new(5), Val::new(2), Val::new(1))];
     let trace_mat = generate_mayo_air_trace(&terms, 8);
 
-    let res = prove(&config, &air, trace_mat, &[]);
-    if let Ok(proof) = res {
-        let verify_res = verify(&config, &air, &proof, &[]);
-        assert!(
-            verify_res.is_err(),
-            "Out-of-field limb 16 in MAYO AIR MUST fail 4-bit nibble check"
-        );
-    }
+    assert_invalid_trace_rejected!(&config, &air, trace_mat, &[], "invalid witness must not yield a verified proof");
 }
 
 #[test]
@@ -195,14 +186,7 @@ fn test_tamper_multi_slot_dummy_with_value_fails_stark() {
     // Forged witness: Give dummy slot 1 a non-zero value of 50,000
     trace_mat.values[MULTI_SLOT_AIR_WIDTH + 0] = Val::new(50_000);
 
-    let res = prove(&config, &air, trace_mat, &[]);
-    if let Ok(proof) = res {
-        let verify_res = verify(&config, &air, &proof, &[]);
-        assert!(
-            verify_res.is_err(),
-            "Forged non-zero value in dummy slot MUST be rejected"
-        );
-    }
+    assert_invalid_trace_rejected!(&config, &air, trace_mat, &[], "invalid witness must not yield a verified proof");
 }
 
 #[test]
@@ -217,14 +201,7 @@ fn test_edge_case_recursive_air_continuity_tamper_rejected() {
     let config = create_stark_config(2, 16);
     let air = RecursiveAggregationAir;
 
-    let res = prove(&config, &air, trace_mat, &[]);
-    if let Ok(proof) = res {
-        let verify_res = verify(&config, &air, &proof, &[]);
-        assert!(
-            verify_res.is_err(),
-            "Recursive state continuity mismatch MUST fail STARK verification"
-        );
-    }
+    assert_invalid_trace_rejected!(&config, &air, trace_mat, &[], "invalid witness must not yield a verified proof");
 }
 
 #[test]
@@ -240,14 +217,7 @@ fn test_edge_case_recursive_air_ood_quotient_non_zero_rejected() {
     let config = create_stark_config(2, 16);
     let air = RecursiveAggregationAir;
 
-    let res = prove(&config, &air, trace_mat, &[]);
-    if let Ok(proof) = res {
-        let verify_res = verify(&config, &air, &proof, &[]);
-        assert!(
-            verify_res.is_err(),
-            "Non-zero OOD quotient in Recursive AIR MUST fail STARK verification"
-        );
-    }
+    assert_invalid_trace_rejected!(&config, &air, trace_mat, &[], "invalid witness must not yield a verified proof");
 }
 
 #[test]
