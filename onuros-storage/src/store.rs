@@ -112,7 +112,6 @@ impl WormholeStore {
             let mut nullifiers_tab = write_tx.open_table(NULLIFIERS_TABLE)?;
             let mut coinbase_tab = write_tx.open_table(COINBASE_TABLE)?;
             let mut leaves_tab = write_tx.open_table(NOTE_LEAVES_TABLE)?;
-            let mut coinbase_tab = write_tx.open_table(COINBASE_TABLE)?;
             let mut filters_tab = write_tx.open_table(COMPACT_FILTERS_TABLE)?;
             let mut nodes_tab = write_tx.open_table(MERKLE_NODES_TABLE)?;
             let mut undo_tab = write_tx.open_table(UNDO_TABLE)?;
@@ -297,6 +296,7 @@ impl WormholeStore {
             let mut blocks_tab = write_tx.open_table(BLOCKS_TABLE)?;
             let mut hash_tab = write_tx.open_table(BLOCK_HASH_INDEX)?;
             let mut nullifiers_tab = write_tx.open_table(NULLIFIERS_TABLE)?;
+            let mut coinbase_tab = write_tx.open_table(COINBASE_TABLE)?;
             let mut leaves_tab = write_tx.open_table(NOTE_LEAVES_TABLE)?;
             let mut nodes_tab = write_tx.open_table(MERKLE_NODES_TABLE)?;
             let mut undo_tab = write_tx.open_table(UNDO_TABLE)?;
