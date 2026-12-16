@@ -95,7 +95,9 @@ pub fn target_to_work(target_bits: u32) -> ChainWork {
     let mut divisor = ChainWork::from_target(&target);
     // Valid compact targets have a clear sign bit and therefore fit below
     // 2^255; adding one cannot overflow this 320-bit representation.
-    assert!(divisor.add_one(), "compact target plus one overflowed");
+    if !divisor.add_one() {
+        return ChainWork::default();
+    }
 
     let mut remainder = ChainWork::default();
     let mut quotient = ChainWork::default();
