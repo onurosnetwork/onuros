@@ -56,7 +56,7 @@ mod tests {
             flags: 0,
         };
 
-        let genesis_block = Block {
+        let mut genesis_block = Block {
             header: BlockHeader {
                 previous_hash: [0u8; 32],
                 height: 1,
@@ -71,6 +71,7 @@ mod tests {
             public_inputs: vec![initial_pi],
             aggregate_proof: vec![0xFF; 100],
         };
+        genesis_block.header.state_root = store.preview_state_root(&genesis_block.public_inputs, &genesis_block.header.coinbase_commitment).expect("preview post-block state root");
         store.commit_block(&genesis_block).expect("commit genesis");
 
         // 4. Track note in wallet and sync
@@ -116,7 +117,7 @@ mod tests {
         ).is_err());
 
         // 7. Commit transaction in Block 2 and re-sync wallet
-        let block_2 = Block {
+        let mut block_2 = Block {
             header: BlockHeader {
                 previous_hash: store.get_chain_tip().unwrap().unwrap().1,
                 height: 2,
@@ -131,6 +132,7 @@ mod tests {
             public_inputs: vec![tx.public_inputs],
             aggregate_proof: vec![0xEE; 100],
         };
+        block_2.header.state_root = store.preview_state_root(&block_2.public_inputs, &block_2.header.coinbase_commitment).expect("preview post-block state root");
         store.commit_block(&block_2).expect("commit block 2");
 
         let updated_balance = wallet_state.sync_with_store(&store, my_address).expect("resync");
