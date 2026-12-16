@@ -5,7 +5,7 @@ use crate::schema::*;
 use crate::state_tree::PersistentMerkleTree;
 use crate::undo::BlockUndo;
 use redb::{Database, ReadableDatabase, ReadableTable};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
 use thiserror::Error;
@@ -32,6 +32,8 @@ pub enum StorageError {
     Codec(&'static str),
     #[error("Double spend detected: Nullifier already spent at height {0}")]
     DoubleSpend(u64),
+    #[error("Block contains duplicate nullifiers within the same block")]
+    DuplicateNullifierInBlock,
     #[error("State inconsistency: {0}")]
     InconsistentState(&'static str),
     #[error("Rollback error: {0}")]
@@ -148,9 +150,15 @@ impl WormholeStore {
                 None => 0u64,
             };
 
-            // 2. Verify no nullifiers were already spent (double-spend protection)
+            // 2. Verify no nullifiers were already spent and no nullifier
+            // appears twice within this block. Checking only the persistent
+            // table misses duplicates in the same not-yet-committed batch.
             let mut spent_nullifiers = Vec::with_capacity(block.public_inputs.len());
+            let mut block_nullifiers = HashSet::with_capacity(block.public_inputs.len());
             for pi in &block.public_inputs {
+                if !block_nullifiers.insert(pi.nullifier) {
+                    return Err(StorageError::DuplicateNullifierInBlock);
+                }
                 if let Some(entry) = nullifiers_tab.get(&pi.nullifier)? {
                     return Err(StorageError::DoubleSpend(entry.value()));
                 }
@@ -782,6 +790,43 @@ mod tests {
 
         let err = store.commit_block(&hostile_block);
         assert!(matches!(err, Err(StorageError::DoubleSpend(1))));
+    }
+
+    #[test]
+    fn test_block_commit_rejects_duplicate_nullifiers_atomically() {
+        let store = WormholeStore::open_ephemeral().expect("open store");
+        let initial_root = store.get_state_root().expect("initial root");
+        let duplicated = WormholePublicInputs {
+            anchor: initial_root,
+            nullifier: [0xD1; 32],
+            output_commitment: [0xD2; 32],
+            fee: 100_000,
+            flags: 0,
+        };
+        let block = Block {
+            header: BlockHeader {
+                previous_hash: [0; 32],
+                height: 1,
+                timestamp: 1_700_000_000,
+                state_root: [0; 32],
+                transactions_count: 2,
+                aggregate_proof_hash: [0; 32],
+                coinbase_commitment: [0; 32],
+                target_bits: 0x207fffff,
+                nonce: 0,
+            },
+            public_inputs: vec![duplicated.clone(), duplicated],
+            aggregate_proof: Vec::new(),
+        };
+
+        assert!(matches!(
+            store.commit_block(&block),
+            Err(StorageError::DuplicateNullifierInBlock)
+        ));
+        assert_eq!(store.get_chain_tip().expect("tip read"), None);
+        assert_eq!(store.get_note_count().expect("note count"), 0);
+        assert_eq!(store.get_state_root().expect("root read"), initial_root);
+        assert!(!store.is_nullifier_spent(&[0xD1; 32]).expect("nullifier read"));
     }
 
     #[test]
