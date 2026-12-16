@@ -4,6 +4,7 @@
 use onuros_circuit::stark_engine::{prove_checkpoint_recursive, verify_checkpoint_recursive};
 use onuros_node::block::{Block, BlockHeader};
 use onuros_node::mining::INITIAL_TARGET_BITS;
+use onuros_node::mempool::MIN_FEE_ATOMIC_ONRS;
 use onuros_node::Mempool;
 use onuros_protocol::{CheckpointProof, WormholePublicInputs};
 use onuros_storage::WormholeStore;
@@ -58,6 +59,10 @@ fn recursive_checkpoint_proving_and_verification_fail_closed() {
 #[test]
 fn mempool_preflight_still_rejects_low_fees() {
     let mempool = Mempool::new();
-    assert!(mempool.fast_preflight_check(&[[0x55; 32]], 50).is_ok());
-    assert!(mempool.fast_preflight_check(&[[0x66; 32]], 5).is_err());
+    assert!(mempool
+        .fast_preflight_check(&[[0x55; 32]], MIN_FEE_ATOMIC_ONRS)
+        .is_ok());
+    assert!(mempool
+        .fast_preflight_check(&[[0x66; 32]], MIN_FEE_ATOMIC_ONRS - 1)
+        .is_err());
 }
