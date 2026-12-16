@@ -76,7 +76,24 @@ impl ForkChoiceSelector {
     /// Finds the fork height where two branches diverge given their headers.
     pub fn find_fork_point(branch_a: &[BlockHeader], branch_b: &[BlockHeader]) -> Option<u64> {
         let min_len = branch_a.len().min(branch_b.len());
-        let mut fork_height = None;
+        if min_len == 0 {
+            return None;
+        }
+
+        // The common parent of two different height-1 branches is the implicit
+        // genesis block. More generally, branches supplied from a shared
+        // starting height have a common parent when their first headers point
+        // to the same previous hash and have the same height.
+        let first_a = &branch_a[0];
+        let first_b = &branch_b[0];
+        let mut fork_height = if first_a.height == first_b.height
+            && first_a.previous_hash == first_b.previous_hash
+            && first_a.height > 0
+        {
+            Some(first_a.height - 1)
+        } else {
+            None
+        };
 
         for i in 0..min_len {
             if branch_a[i].hash() == branch_b[i].hash() {
@@ -125,6 +142,26 @@ mod tests {
 
         assert!(work_hard > work_easy, "Harder target must yield more cumulative work");
         assert!(ForkChoiceSelector::is_heavier(&[header_easy.clone()], &[header_hard.clone()]));
+    }
+
+    #[test]
+    fn test_fork_point_recognizes_shared_genesis_parent() {
+        let mut a = BlockHeader {
+            previous_hash: [0x44; 32],
+            height: 1,
+            timestamp: 1000,
+            state_root: [0xA1; 32],
+            transactions_count: 0,
+            aggregate_proof_hash: [0; 32],
+            coinbase_commitment: [0; 32],
+            target_bits: 0x207fffff,
+            nonce: 1,
+        };
+        let mut b = a.clone();
+        a.state_root = [0xA2; 32];
+        b.state_root = [0xB2; 32];
+
+        assert_eq!(ForkChoiceSelector::find_fork_point(&[a], &[b]), Some(0));
     }
 
     #[test]
