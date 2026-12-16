@@ -33,6 +33,12 @@ impl NetworkService {
         Ok(())
     }
 
+    /// Removes a disconnected peer and its outbound channel.
+    pub fn unregister_peer(&self, peer_id: &str) {
+        self.outbound_channels.write().remove(peer_id);
+        self.peer_manager.remove_peer(peer_id);
+    }
+
     /// Broadcasts a newly mined or validated block payload to all active peers.
     pub fn broadcast_block(&self, block_bytes: Vec<u8>) {
         let msg = P2pMessage::BroadcastBlock { block_bytes };
