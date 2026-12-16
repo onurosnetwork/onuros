@@ -834,8 +834,8 @@
               </p>
             </div>
             <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
-              <span class="stark-pill" style="border-color: rgba(16, 185, 129, 0.4); color: #86efac;">v0.1.0-release</span>
-              <span class="stark-pill" style="border-color: rgba(0, 242, 254, 0.4); color: var(--accent-cyan);">x86_64 Native</span>
+              <span class="stark-pill" style="border-color: rgba(245, 158, 11, 0.4); color: #fbbf24;">Devnet prototype</span>
+              <span class="stark-pill" style="border-color: rgba(245, 158, 11, 0.4); color: #fbbf24;">Release pending</span>
               <span class="stark-pill" style="border-color: rgba(168, 85, 247, 0.4); color: #c084fc;">Release verification pending</span>
             </div>
           </div>
@@ -857,12 +857,12 @@
                 Native wallet prototype. Chain note scanning and private transaction submission are not production-ready.
               </p>
               <div style="margin-top: 0.75rem; background: rgba(0,0,0,0.4); border-radius: 6px; padding: 0.5rem; font-family: var(--mono); font-size: 0.68rem; color: #94a3b8; word-break: break-all;">
-                <strong>SHA-256:</strong><br>59c8535b552a92786bd660f266410c20d528f2a07cf0de219f982e2dffc8e88d
+                Release artifact and checksum not published
               </div>
             </div>
-            <a href="/downloads/Onuros-Wormhole-Wallet.exe" class="btn" download style="text-align: center; text-decoration: none; padding: 0.65rem;">
-              Download Desktop Wallet (.exe)
-            </a>
+            <span class="btn" aria-disabled="true" style="text-align: center; opacity: 0.55; padding: 0.65rem;">
+              Download unavailable — no verified binary published
+            </span>
           </div>
 
           <!-- 2. Multi-Threaded CLI Miner -->
@@ -880,12 +880,12 @@
                 CPU proof-of-work miner prototype. Pool-share submission and multi-miner payouts are disabled until payouts are committed by consensus.
               </p>
               <div style="margin-top: 0.75rem; background: rgba(0,0,0,0.4); border-radius: 6px; padding: 0.5rem; font-family: var(--mono); font-size: 0.68rem; color: #94a3b8; word-break: break-all;">
-                <strong>SHA-256:</strong><br>e7045b79315055eb8440929dd3c54c9b01c161de79be76218fafb96b234b0cc2
+                Release artifact and checksum not published
               </div>
             </div>
-            <a href="/downloads/Onuros-Miner.exe" class="btn" download style="background: rgba(16, 185, 129, 0.2); border-color: #10b981; color: #86efac; text-align: center; text-decoration: none; padding: 0.65rem;">
-              Download Onuros Miner (.exe)
-            </a>
+            <span class="btn" aria-disabled="true" style="background: rgba(16, 185, 129, 0.08); border-color: #10b981; color: #86efac; text-align: center; opacity: 0.55; padding: 0.65rem;">
+              Download unavailable — no verified binary published
+            </span>
           </div>
 
           <!-- 3. Production Node Daemon (Linux x86_64) -->
@@ -1707,7 +1707,7 @@
             }
 
             const circEl = document.getElementById('val-circulating-supply');
-            if (circEl) circEl.textContent = calculateCirculatingSupply(block.height);
+            if (circEl) circEl.textContent = 'Unavailable — chain issuance index not implemented';
           }
         } catch (e) {
           console.error('WS parse error:', e);
@@ -2021,12 +2021,12 @@
       isMinerRunning = false;
       const telemetry = document.getElementById('browser-miner-telemetry');
       const status = document.getElementById('worker-status');
+      updateMinerUI();
       if (telemetry) telemetry.style.display = 'block';
       if (status) {
         status.textContent = 'Unavailable: pool payouts are not committed by the current consensus block/state format.';
         status.style.color = '#fca5a5';
       }
-      updateMinerUI();
     }
 
     // --- In-Browser Post-Quantum Shielded Web Wallet (Web Crypto + WASM) ---
