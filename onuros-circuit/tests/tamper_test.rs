@@ -161,11 +161,11 @@ fn test_tamper_multi_slot_dummy_with_value_fails_stark() {
     let sender = MayoKeyPair::generate(&mut rng).expect("sender");
     let recip = MayoKeyPair::generate(&mut rng).expect("recip");
 
-    let in_note = Note::new(sender.public_key.address(), 100_000, [0x01; 32]);
+    let in_note = Note::new(sender.public_key.address(), 200_000, [0x01; 32]);
     let leaf = tree.append(in_note.commitment());
     let root = tree.root();
     let proof = tree.prove(leaf).expect("proof");
-    let out_note = Note::new(recip.public_key.address(), 90_000, [0x02; 32]);
+    let out_note = Note::new(recip.public_key.address(), 100_000, [0x02; 32]);
 
     let tx = TieredTransaction::create(
         TransactionTier::Standard2x2,
@@ -173,7 +173,7 @@ fn test_tamper_multi_slot_dummy_with_value_fails_stark() {
         vec![(in_note, [0x77; 32], proof)],
         vec![(out_note, [0u8; 64])],
         root,
-        10_000,
+        100_000,
         &mut rng,
     )
     .expect("tx");
@@ -221,14 +221,14 @@ fn test_multi_slot_air_rejects_missing_final_row_marker() {
     let mut tree = IncrementalMerkleTree::new();
     let sender = MayoKeyPair::generate(&mut rng).expect("sender");
     let recipient = MayoKeyPair::generate(&mut rng).expect("recipient");
-    let input = Note::new(sender.public_key.address(), 100_000, [0x41; 32]);
+    let input = Note::new(sender.public_key.address(), 200_000, [0x41; 32]);
     let leaf = tree.append(input.commitment());
     let proof = tree.prove(leaf).expect("proof");
-    let output = Note::new(recipient.public_key.address(), 90_000, [0x42; 32]);
+    let output = Note::new(recipient.public_key.address(), 100_000, [0x42; 32]);
     let tx = TieredTransaction::create(
         TransactionTier::Standard2x2, &sender,
         vec![(input, [0x43; 32], proof)], vec![(output, [0u8; 64])],
-        tree.root(), 10_000, &mut rng,
+        tree.root(), 100_000, &mut rng,
     ).expect("transaction");
     let mut trace = generate_multi_slot_trace(&tx, 8).expect("trace");
     for row in 0..8 {
@@ -252,10 +252,10 @@ fn test_multi_slot_air_rejects_early_final_row_marker() {
     let mut tree = IncrementalMerkleTree::new();
     let sender = MayoKeyPair::generate(&mut rng).expect("sender");
     let recipient = MayoKeyPair::generate(&mut rng).expect("recipient");
-    let input = Note::new(sender.public_key.address(), 100_000, [0x51; 32]);
+    let input = Note::new(sender.public_key.address(), 200_000, [0x51; 32]);
     let leaf = tree.append(input.commitment());
     let proof = tree.prove(leaf).expect("proof");
-    let output = Note::new(recipient.public_key.address(), 90_000, [0x52; 32]);
+    let output = Note::new(recipient.public_key.address(), 100_000, [0x52; 32]);
     let tx = TieredTransaction::create(
         TransactionTier::Standard2x2, &sender,
         vec![(input, [0x53; 32], proof)], vec![(output, [0u8; 64])],
