@@ -1219,10 +1219,10 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "blake3",
- "futures",
+
  "hex",
  "mayo-core",
- "onuros-circuit",
+
  "onuros-node",
  "onuros-protocol",
  "onuros-storage",
@@ -1261,7 +1261,7 @@ dependencies = [
  "blake3",
  "hex",
  "mayo-core",
- "onuros-circuit",
+
  "onuros-protocol",
  "onuros-storage",
  "p3-field",
