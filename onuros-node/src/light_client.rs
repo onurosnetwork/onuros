@@ -83,31 +83,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_light_client_checkpoint_and_headers_sync() {
+    fn test_light_client_rejects_unverified_checkpoint_without_state_change() {
         let mut client = LightClient::new();
 
-        // 1. Install verified checkpoint at height 1,000
+        // A statement without a genuine recursive proof must never establish
+        // a trusted light-client state root.
         let cp = CheckpointProof::create(0, 1000, [0x01; 32], [0x55; 32], [0xAA; 32], 50_000);
-        client.install_checkpoint(cp).expect("install checkpoint");
-
-        assert_eq!(client.verified_state_root(), Some([0x55; 32]));
-
-        // 2. Apply Block 1001 extending checkpoint
-        let header_1001 = BlockHeader {
-            previous_hash: [0x99; 32],
-            height: 1001,
-            timestamp: 2000,
-            state_root: [0x66; 32],
-            transactions_count: 5,
-            aggregate_proof_hash: [0x11; 32],
-            coinbase_commitment: [0u8; 32],
-            target_bits: 0x207fffff, // Fast PoW
-            nonce: 0,
-        };
-
-        let applied = client.apply_header(header_1001, 2010);
-        assert!(applied.is_ok());
-        assert_eq!(client.verified_state_root(), Some([0x66; 32]));
+        assert!(client.install_checkpoint(cp).is_err());
+        assert!(client.verified_checkpoint.is_none());
+        assert_eq!(client.verified_state_root(), None);
     }
 }
 
