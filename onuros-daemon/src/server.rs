@@ -90,194 +90,22 @@ pub fn create_router(state: AppState) -> Router {
 
 /// POST /v1/tx/submit
 async fn submit_transaction(
-    State(state): State<AppState>,
-    Json(payload): Json<TxSubmitRequest>,
+    State(_state): State<AppState>,
+    Json(_payload): Json<TxSubmitRequest>,
 ) -> Result<Json<TxSubmitResponse>, (StatusCode, String)> {
-    // 1. Decode public inputs (112 bytes)
-    let pi_bytes = hex::decode(&payload.public_inputs_hex)
-        .map_err(|e| (StatusCode::BAD_REQUEST, format!("Invalid public inputs hex: {e}")))?;
-    if pi_bytes.len() != WORMHOLE_PUBLIC_INPUT_BYTES {
-        return Err((StatusCode::BAD_REQUEST, format!("Public inputs must be {WORMHOLE_PUBLIC_INPUT_BYTES} bytes")));
-    }
-    let mut pi_arr = [0u8; WORMHOLE_PUBLIC_INPUT_BYTES];
-    pi_arr.copy_from_slice(&pi_bytes);
-    let public_inputs = WormholePublicInputs::from_bytes(&pi_arr);
-
-    // 2. Require the anchor to be the current canonical state root. The
-    // block assembler also enforces this; reject stale/untrusted anchors early
-    // so they cannot occupy mempool capacity.
-    let canonical_root = state
-        .store
-        .get_state_root()
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("State-root storage error: {e}")))?;
-    if public_inputs.anchor != canonical_root {
-        return Err((
-            StatusCode::CONFLICT,
-            "Transaction anchor does not match the current canonical state root".to_string(),
-        ));
-    }
-
-    // 3. Fast O(1) nullifier check against persistent storage.
-    let is_spent = state
-        .store
-        .is_nullifier_spent(&public_inputs.nullifier)
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Storage error: {e}")))?;
-    if is_spent {
-        return Err((StatusCode::BAD_REQUEST, "Double spend rejected: Nullifier already spent on-chain".to_string()));
-    }
-
-    // 3. Decode sender public key (2,986 bytes) and signature (681 bytes)
-    let pk_bytes = hex::decode(&payload.sender_public_key_hex)
-        .map_err(|e| (StatusCode::BAD_REQUEST, format!("Invalid public key hex: {e}")))?;
-    if pk_bytes.len() != MAYO3_PUBLIC_KEY_BYTES {
-        return Err((StatusCode::BAD_REQUEST, format!("MAYO-3 public key must be {MAYO3_PUBLIC_KEY_BYTES} bytes")));
-    }
-    let mut pk_arr = [0u8; MAYO3_PUBLIC_KEY_BYTES];
-    pk_arr.copy_from_slice(&pk_bytes);
-    let sender_pk = MayoPublicKey::from_bytes(&pk_arr)
-        .map_err(|e| (StatusCode::BAD_REQUEST, format!("Failed to parse MAYO-3 public key: {e}")))?;
-
-    let sig_bytes = hex::decode(&payload.signature_hex)
-        .map_err(|e| (StatusCode::BAD_REQUEST, format!("Invalid signature hex: {e}")))?;
-    if sig_bytes.len() != MAYO3_SIGNATURE_BYTES {
-        return Err((StatusCode::BAD_REQUEST, format!("MAYO-3 signature must be {MAYO3_SIGNATURE_BYTES} bytes")));
-    }
-    let mut sig_arr = [0u8; MAYO3_SIGNATURE_BYTES];
-    sig_arr.copy_from_slice(&sig_bytes);
-    let signature = MayoSignature::from_bytes(&sig_arr)
-        .map_err(|e| (StatusCode::BAD_REQUEST, format!("Failed to parse MAYO-3 signature: {e}")))?;
-
-    // 4. Verify MAYO-3 signature over transaction digest
-    let digest = public_inputs.signing_digest();
-    if !sender_pk.verify(&digest, &signature) {
-        return Err((StatusCode::UNAUTHORIZED, "Invalid MAYO-3 signature for transaction statement".to_string()));
-    }
-
-    // 5. Decode input note & spending secret
-    let input_blinding_b = hex::decode(&payload.input_blinding_hex)
-        .map_err(|_| (StatusCode::BAD_REQUEST, "Invalid input blinding".to_string()))?;
-    let spending_secret_b = hex::decode(&payload.spending_secret_hex)
-        .map_err(|_| (StatusCode::BAD_REQUEST, "Invalid spending secret".to_string()))?;
-    if input_blinding_b.len() != 32 || spending_secret_b.len() != 32 {
-        return Err((StatusCode::BAD_REQUEST, "Blinding and secret must be 32 bytes".to_string()));
-    }
-    let mut input_blinding = [0u8; 32];
-    input_blinding.copy_from_slice(&input_blinding_b);
-    let mut spending_secret = [0u8; 32];
-    spending_secret.copy_from_slice(&spending_secret_b);
-
-    let input_note = Note::new(sender_pk.address(), payload.input_value, input_blinding);
-
-    // 5b. Consensus Coinbase Maturity Guard (60 blocks window).
-    // Storage failures must fail closed; silently defaulting the height to zero
-    // or ignoring an error here would bypass the maturity rule.
-    let input_cm = input_note.commitment();
-    let current_h = state
-        .store
-        .get_chain_tip()
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Chain-tip storage error: {e}")))?
-        .map(|(height, _)| height)
-        .unwrap_or(0);
-    if let Some(mature_at) = state
-        .store
-        .is_coinbase_immature(&input_cm, current_h, onuros_node::COINBASE_MATURITY_BLOCKS)
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Coinbase maturity storage error: {e}")))?
-    {
-        return Err((
-            StatusCode::BAD_REQUEST,
-            format!("Coinbase maturity consensus violation: Mined note cannot be spent until block #{mature_at} (current height: #{current_h})")
-        ));
-    }
-
-    // 6. Decode output note
-    let out_owner_b = hex::decode(&payload.output_owner)
-        .map_err(|_| (StatusCode::BAD_REQUEST, "Invalid output owner hex".to_string()))?;
-    let out_blinding_b = hex::decode(&payload.output_blinding_hex)
-        .map_err(|_| (StatusCode::BAD_REQUEST, "Invalid output blinding hex".to_string()))?;
-    if out_owner_b.len() != 32 || out_blinding_b.len() != 32 {
-        return Err((StatusCode::BAD_REQUEST, "Output owner and blinding must be 32 bytes".to_string()));
-    }
-    let mut out_owner_arr = [0u8; 32];
-    out_owner_arr.copy_from_slice(&out_owner_b);
-    let mut out_blinding_arr = [0u8; 32];
-    out_blinding_arr.copy_from_slice(&out_blinding_b);
-
-    let output_note = Note::new(MayoAddress(out_owner_arr), payload.output_value, out_blinding_arr);
-
-    // 7. Decode Merkle proof
-    if payload.merkle_siblings_hex.len() != MERKLE_DEPTH {
-        return Err((StatusCode::BAD_REQUEST, format!("Merkle proof must contain {MERKLE_DEPTH} siblings")));
-    }
-    let mut siblings = [[0u8; 32]; MERKLE_DEPTH];
-    for (i, sib_hex) in payload.merkle_siblings_hex.iter().enumerate() {
-        let b = hex::decode(sib_hex).map_err(|_| (StatusCode::BAD_REQUEST, "Invalid sibling hex".to_string()))?;
-        if b.len() != 32 {
-            return Err((StatusCode::BAD_REQUEST, "Sibling must be 32 bytes".to_string()));
-        }
-        siblings[i].copy_from_slice(&b);
-    }
-    let merkle_proof = MerkleProof {
-        leaf_index: payload.merkle_leaf_index,
-        siblings,
-    };
-
-    // 8. Construct full transaction and submit to mempool
-    let tx = WormholeTransaction {
-        public_inputs,
-        input_note,
-        spending_secret,
-        merkle_proof,
-        output_note: output_note.clone(),
-        sender_public_key: sender_pk,
-        signature,
-    };
-
-    // Use the median of recent canonical headers for timelock enforcement.
-    // A wall-clock timestamp is not a consensus substitute for MTP.
-    let recent_headers = state
-        .store
-        .get_recent_headers(11)
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Recent-header storage error: {e}")))?;
-    let median_time_past = onuros_node::daa::calculate_median_time_past(&recent_headers);
-    state
-        .mempool
-        .submit_with_mtp(tx, median_time_past)
-        .map_err(|e| (StatusCode::BAD_REQUEST, format!("Mempool submission failed: {e}")))?;
-
-    let tx_hash = hex::encode(digest);
-    let out_addr_str = format!("ONRS_{}", hex::encode(output_note.owner.0));
-    let current_leaf = state.store.get_note_count().unwrap_or(0);
-    let now_ts = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs();
-
-    {
-        let mut map = state.address_notes.write();
-        let list = map.entry(out_addr_str).or_default();
-        let id = (list.len() + 1) as u64;
-        list.push(ScannedNoteDto {
-            id,
-            value: output_note.value / onuros_node::COIN,
-            commitment_hex: hex::encode(output_note.commitment()),
-            tx_hash: tx_hash.clone(),
-            timestamp: now_ts,
-            blinding_hex: payload.output_blinding_hex.clone(),
-            spending_secret_hex: "".to_string(),
-            leaf_index: current_leaf,
-        });
-    }
-
-    let _ = state.ws_sender.send(WsNotification::TxAccepted {
-        tx_hash: tx_hash.clone(),
-        fee: public_inputs.fee,
-    });
-
-    Ok(Json(TxSubmitResponse {
-        status: "accepted".to_string(),
-        tx_hash,
-        fee: public_inputs.fee,
-    }))
+    // The previous RPC accepted the complete private note witness (amounts,
+    // note blinding, Merkle path and spending-secret field) in plaintext at
+    // the node, then admitted it using host-side checks only. This is not a
+    // privacy-preserving transaction submission protocol and does not prove
+    // the full relation in the consensus verifier.
+    //
+    // Do not accept or retain private witness material until client-side
+    // proving, public-statement binding, and independent consensus proof
+    // verification are implemented.
+    Err((
+        StatusCode::SERVICE_UNAVAILABLE,
+        "Transaction submission is disabled: privacy-preserving client proofs and complete consensus verification are not implemented".to_string(),
+    ))
 }
 
 /// POST /v1/tx/tiered/submit
