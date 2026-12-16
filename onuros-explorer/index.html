@@ -2688,7 +2688,6 @@
           merkle_siblings_hex: proofData.siblings || new Array(32).fill("00".repeat(32)),
           recipient_address: recipient,
           amount: amountAtomic,
-          is_gasless: false
         };
 
         const jsonStr = JSON.stringify(transferReq);
