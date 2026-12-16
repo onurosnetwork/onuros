@@ -9,6 +9,7 @@
 
 use crate::merkle::MerkleProof;
 use crate::note::Note;
+use crate::transaction::MINIMUM_TX_FEE;
 use mayo_core::{MayoKeyPair, MayoPublicKey, MayoSignature};
 use rand::{CryptoRng, Rng, RngExt};
 use serde::{Deserialize, Serialize};
@@ -237,6 +238,16 @@ impl TieredTransaction {
         let max_in = tier.input_slots();
         let max_out = tier.output_slots();
 
+        if fee < MINIMUM_TX_FEE {
+            return Err("Tiered transaction fee below mandatory protocol minimum");
+        }
+        if real_inputs.is_empty() {
+            return Err("Tiered transaction must spend at least one real input note");
+        }
+        if real_outputs.is_empty() {
+            return Err("Tiered transaction must create at least one real output note");
+        }
+
         if real_inputs.len() > max_in {
             return Err("Too many inputs for selected tier");
         }
@@ -351,6 +362,16 @@ impl TieredTransaction {
 
     /// Verifies all semantic rules, balance conservation, and MAYO-3 signature.
     pub fn verify_integrity(&self) -> Result<(), &'static str> {
+        if self.public_inputs.fee < MINIMUM_TX_FEE {
+            return Err("Tiered transaction fee below mandatory protocol minimum");
+        }
+        if !self.input_slots.iter().any(|slot| !slot.is_dummy) {
+            return Err("Tiered transaction must spend at least one real input note");
+        }
+        if !self.output_slots.iter().any(|slot| !slot.is_dummy) {
+            return Err("Tiered transaction must create at least one real output note");
+        }
+
         // Rule 1: Slot and public-statement vector lengths must match the tier.
         if self.input_slots.len() != self.public_inputs.tier.input_slots() {
             return Err("Input slot count mismatch");
@@ -436,6 +457,43 @@ impl TieredTransaction {
 mod tests {
     use super::*;
     use crate::merkle::IncrementalMerkleTree;
+
+    #[test]
+    fn test_tiered_transaction_rejects_subminimum_fee() {
+        let mut rng = rand::rng();
+        let sender = MayoKeyPair::generate(&mut rng).expect("sender keypair");
+        let recipient = MayoKeyPair::generate(&mut rng).expect("recipient keypair");
+        let mut tree = IncrementalMerkleTree::new();
+        let input = Note::new(sender.public_key.address(), 1_000_000, [0x61; 32]);
+        let leaf = tree.append(input.commitment());
+        let proof = tree.prove(leaf).expect("membership proof");
+        let output = Note::new(recipient.public_key.address(), 999_999, [0x62; 32]);
+
+        assert!(TieredTransaction::create(
+            TransactionTier::Standard2x2,
+            &sender,
+            vec![(input, [0x63; 32], proof)],
+            vec![(output, [0; 64])],
+            tree.root(),
+            1,
+            &mut rng,
+        ).is_err());
+    }
+
+    #[test]
+    fn test_tiered_transaction_rejects_empty_spend_or_output() {
+        let mut rng = rand::rng();
+        let sender = MayoKeyPair::generate(&mut rng).expect("sender keypair");
+        assert!(TieredTransaction::create(
+            TransactionTier::Standard2x2,
+            &sender,
+            Vec::new(),
+            Vec::new(),
+            [0; 32],
+            MINIMUM_TX_FEE,
+            &mut rng,
+        ).is_err());
+    }
 
     #[test]
     fn test_standard_tier_2x2_lifecycle() {
