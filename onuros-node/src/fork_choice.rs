@@ -224,6 +224,7 @@ impl ForkChoiceSelector {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::INITIAL_TARGET_BITS;
 
     fn mine_header(mut header: BlockHeader) -> BlockHeader {
         for _ in 0..1_000_000 {
