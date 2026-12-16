@@ -165,7 +165,7 @@ mod tests {
             transactions_count: 0,
             aggregate_proof_hash: [0; 32],
             coinbase_commitment: [0u8; 32],
-            target_bits: 0x1e07ffff, // Harder target (smaller target value)
+            target_bits: INITIAL_TARGET_BITS, // Harder target than the easy test target
             nonce: 0,
         });
 
@@ -299,7 +299,7 @@ mod tests {
             transactions_count: 0,
             aggregate_proof_hash: [0; 32],
             coinbase_commitment: [0u8; 32],
-            target_bits: 0x1e07ffff,
+            target_bits: INITIAL_TARGET_BITS,
             nonce: 0,
         });
 
@@ -338,6 +338,8 @@ mod tests {
             target_bits: 0x1d00ffff,
             nonce: 0,
         };
+        assert!(is_valid_compact_target(header.target_bits));
+        assert!(is_valid_compact_target(0x1c00ffff));
         while check_pow(&header) {
             header.nonce = header.nonce.wrapping_add(1);
         }
