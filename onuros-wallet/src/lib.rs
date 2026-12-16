@@ -87,7 +87,7 @@ mod tests {
         let fee = onuros_protocol::MINIMUM_TX_FEE;
         let tx = create_transfer(
             &account,
-            &wallet_state,
+            &mut wallet_state,
             &store,
             alice_address,
             900_000,
