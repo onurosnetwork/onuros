@@ -372,7 +372,7 @@ fn test_benchmark_wall_clock_stark_scaling() {
                 1_000_000,
                 [(i & 0xFF) as u8; 32],
             );
-            let leaf = tree.append(note.commitment());
+            let leaf = tree.append(note.commitment()).expect("append note");
             let root = tree.root();
             let proof = tree.prove(leaf).expect("proof");
 
