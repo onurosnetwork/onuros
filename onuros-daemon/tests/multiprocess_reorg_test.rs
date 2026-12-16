@@ -119,6 +119,7 @@ async fn test_four_node_live_tcp_testbed_and_deep_nested_reorg() {
     branch_a_blocks.push(block_1a);
 
     for h in 2..=3 {
+        let branch_a_root = node1.store.preview_state_root(&[], &[0; 32]).expect("preview branch A root");
         let b = mine_block(Block {
             header: BlockHeader {
                 previous_hash: prev_a,
@@ -145,6 +146,7 @@ async fn test_four_node_live_tcp_testbed_and_deep_nested_reorg() {
     let mut prev_b = [0u8; 32];
     let mut branch_b_blocks = Vec::new();
     for h in 1..=5 {
+        let branch_b_root = node2.store.preview_state_root(&[], &[0; 32]).expect("preview branch B root");
         let b = mine_block(Block {
             header: BlockHeader {
                 previous_hash: prev_b,
