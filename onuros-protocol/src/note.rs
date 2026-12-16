@@ -53,13 +53,18 @@ impl Note {
         *hasher.finalize().as_bytes()
     }
 
-    /// Derives the 32-byte spent nullifier for this note using the owner's spending secret:
-    /// BLAKE3("ONRS_NOTE_NULLIFIER_V1" || spending_secret || note_commitment)
-    pub fn derive_nullifier(&self, spending_secret: &[u8; 32]) -> [u8; 32] {
+    /// Derives a stable, note-bound spent nullifier.
+    ///
+    /// The legacy caller-supplied secret is intentionally ignored: it was not
+    /// committed to the note, allowing one note to produce unlimited nullifiers
+    /// by varying that argument. The note blinding is already a private,
+    /// commitment-bound 256-bit value and therefore supplies the per-note secret.
+    /// BLAKE3("ONRS_NOTE_NULLIFIER_V2" || note_blinding || note_commitment)
+    pub fn derive_nullifier(&self, _legacy_spending_secret: &[u8; 32]) -> [u8; 32] {
         let commitment = self.commitment();
         let mut hasher = blake3::Hasher::new();
-        hasher.update(b"ONRS_NOTE_NULLIFIER_V1");
-        hasher.update(spending_secret);
+        hasher.update(b"ONRS_NOTE_NULLIFIER_V2");
+        hasher.update(&self.blinding);
         hasher.update(&commitment);
         *hasher.finalize().as_bytes()
     }
@@ -81,7 +86,10 @@ mod tests {
         let secret = [0x99; 32];
         let nf1 = note.derive_nullifier(&secret);
         let nf2 = note.derive_nullifier(&secret);
+        let different_unbound_secret = [0x55; 32];
+        let nf3 = note.derive_nullifier(&different_unbound_secret);
         assert_eq!(nf1, nf2);
+        assert_eq!(nf1, nf3, "caller-controlled secrets must not create alternate nullifiers");
         assert_ne!(cm1, nf1);
     }
 }
