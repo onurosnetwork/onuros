@@ -1,7 +1,7 @@
 //! Canonical Fork Choice & Cumulative Work Chain Selection
 
 use crate::block::BlockHeader;
-use crate::mining::{bits_to_target, check_pow, is_valid_compact_target, INITIAL_TARGET_BITS};
+use crate::mining::{bits_to_target, check_pow, is_valid_compact_target};
 
 /// Exact 320-bit accumulator for chain work. Five little-endian limbs are
 /// sufficient for a 256-bit per-block work value summed over at most u64::MAX
