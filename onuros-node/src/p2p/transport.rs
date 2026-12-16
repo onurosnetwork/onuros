@@ -5,8 +5,12 @@ use crate::p2p::service::NetworkService;
 use std::sync::Arc;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::mpsc;
-use tokio::time::{sleep, Duration};
+use tokio::sync::{mpsc, Semaphore};
+use tokio::time::{sleep, timeout, Duration};
+
+const MAX_BLOCKS_PER_RESPONSE: u32 = 500;
+const MAX_INBOUND_CONNECTIONS: usize = 64;
+const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// Reads a length-prefixed P2P message from an async stream.
 pub async fn read_p2p_message<R: AsyncReadExt + Unpin>(
@@ -58,7 +62,9 @@ pub async fn handle_p2p_connection(
     write_p2p_message(&mut writer, &hello).await?;
 
     // 2. Receive Peer Hello Handshake
-    let peer_hello = read_p2p_message(&mut reader).await?;
+    let peer_hello = timeout(HANDSHAKE_TIMEOUT, read_p2p_message(&mut reader))
+        .await
+        .map_err(|_| std::io::Error::new(std::io::ErrorKind::TimedOut, "P2P hello handshake timed out"))??;
     let (peer_height, peer_hash) = match peer_hello {
         P2pMessage::Hello {
             protocol_version,
@@ -83,19 +89,24 @@ pub async fn handle_p2p_connection(
         }
     };
 
-    let _ = network.peer_manager.update_peer(&peer_addr, peer_height, peer_hash);
+    network.peer_manager
+        .update_peer(&peer_addr, peer_height, peer_hash)
+        .map_err(|error| std::io::Error::new(std::io::ErrorKind::ConnectionRefused, error))?;
 
     // 3. Register Outbound Channel
     let (outbound_tx, mut outbound_rx) = mpsc::unbounded_channel::<P2pMessage>();
-    let _ = network.register_peer(&peer_addr, outbound_tx.clone());
+    network.register_peer(&peer_addr, outbound_tx.clone())
+        .map_err(|error| std::io::Error::new(std::io::ErrorKind::ConnectionRefused, error))?;
 
     // 4. Initial Block Sync: If peer is ahead, request missing blocks
     if peer_height > local_tip.0 {
-        let req = P2pMessage::GetBlocks {
-            start_height: local_tip.0 + 1,
-            max_count: 500,
-        };
-        let _ = outbound_tx.send(req);
+        if let Some(start_height) = local_tip.0.checked_add(1) {
+            let req = P2pMessage::GetBlocks {
+                start_height,
+                max_count: MAX_BLOCKS_PER_RESPONSE,
+            };
+            let _ = outbound_tx.send(req);
+        }
     }
 
     // 5. Spawn Outbound Writer Task
@@ -114,7 +125,7 @@ pub async fn handle_p2p_connection(
                 start_height,
                 max_count,
             } => {
-                let blocks = on_get_blocks(start_height, max_count);
+                let blocks = on_get_blocks(start_height, max_count.min(MAX_BLOCKS_PER_RESPONSE));
                 let resp = P2pMessage::BlocksResponse {
                     blocks_payload: blocks,
                 };
@@ -143,6 +154,7 @@ pub async fn handle_p2p_connection(
     }
 
     writer_handle.abort();
+    network.unregister_peer(&peer_addr);
     Ok(())
 }
 
@@ -157,8 +169,18 @@ pub async fn start_p2p_listener(
     on_tx_received: Arc<dyn Fn(Vec<u8>) -> bool + Send + Sync>,
 ) -> Result<(), std::io::Error> {
     let listener = TcpListener::bind(bind_addr).await?;
+    let inbound_slots = Arc::new(Semaphore::new(MAX_INBOUND_CONNECTIONS));
     tokio::spawn(async move {
         while let Ok((stream, addr)) = listener.accept().await {
+            let permit = match inbound_slots.clone().try_acquire_owned() {
+                Ok(permit) => permit,
+                Err(_) => {
+                    // Bound unauthenticated sockets so idle handshakes cannot
+                    // create an unbounded number of connection tasks.
+                    drop(stream);
+                    continue;
+                }
+            };
             let peer_addr = addr.to_string();
             let net = network.clone();
             let node_id = local_node_id.clone();
@@ -168,6 +190,7 @@ pub async fn start_p2p_listener(
             let tx_rx = on_tx_received.clone();
 
             tokio::spawn(async move {
+                let _permit = permit;
                 let _ = handle_p2p_connection(
                     stream,
                     peer_addr,
