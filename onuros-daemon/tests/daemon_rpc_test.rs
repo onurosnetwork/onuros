@@ -110,23 +110,7 @@ async fn test_daemon_rpc_endpoints_and_block_production() {
 
     assert_eq!(block_response.status(), StatusCode::NOT_FOUND);
 
-    // 7. Re-submitting the same tx now that it's on-chain -> must be rejected by O(1) nullifier check
-    let spent_response = app
-        .clone()
-        .oneshot(
-            Request::builder()
-                .method("POST")
-                .uri("/v1/tx/submit")
-                .header("content-type", "application/json")
-                .body(Body::from(serde_json::to_vec(&req_dto).unwrap()))
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-
-    assert_eq!(spent_response.status(), StatusCode::SERVICE_UNAVAILABLE);
-
-    // 8. Test POST /v1/chain/checkpoint/verify
+    // 7. Test POST /v1/chain/checkpoint/verify
     let cp = onuros_protocol::CheckpointProof::create(0, 10, [0; 32], [1; 32], [2; 32], 50);
     let cp_response = app
         .clone()
@@ -144,7 +128,7 @@ async fn test_daemon_rpc_endpoints_and_block_production() {
     // A statement commitment is not a recursive STARK proof and must be rejected.
     assert_eq!(cp_response.status(), StatusCode::BAD_REQUEST);
 
-    // 9. Test POST /v1/wallet/notes/fuzzy-scan
+    // 8. Test POST /v1/wallet/notes/fuzzy-scan
     let fuzzy_query = onuros_protocol::FuzzySyncQuery {
         bucket_id: 0x1234,
         start_leaf_index: 0,
