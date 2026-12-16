@@ -1,7 +1,7 @@
 //! Difficulty Adjustment Algorithm (DAA) & Timestamp Guards
 
 use crate::block::BlockHeader;
-use crate::mining::{bits_to_target, target_to_bits, INITIAL_TARGET_BITS};
+use crate::mining::{bits_to_target, is_valid_compact_target, target_to_bits, INITIAL_TARGET_BITS};
 
 /// Desired target time between blocks in seconds (5s for high-throughput consensus)
 pub const TARGET_BLOCK_INTERVAL_SECS: u64 = 5;
@@ -53,6 +53,15 @@ pub fn verify_timestamp_guards(
 
 /// Computes the next target bits using a damped proportional adjustment algorithm.
 pub fn calculate_next_target_bits(window_headers: &[BlockHeader]) -> u32 {
+    if window_headers.iter().any(|header| !is_valid_compact_target(header.target_bits))
+        || window_headers.windows(2).any(|pair| {
+            pair[1].height != pair[0].height.saturating_add(1)
+                || pair[1].previous_hash != pair[0].hash()
+        })
+    {
+        return 0;
+    }
+
     if window_headers.len() < DAA_WINDOW {
         return window_headers.last().map(|h| h.target_bits).unwrap_or(INITIAL_TARGET_BITS);
     }
@@ -122,8 +131,9 @@ mod tests {
     fn test_mtp_calculation() {
         let mut headers = Vec::new();
         for i in 0..11 {
+            let previous_hash = headers.last().map(BlockHeader::hash).unwrap_or([0; 32]);
             headers.push(BlockHeader {
-                previous_hash: [0; 32],
+                previous_hash,
                 height: i,
                 timestamp: 1000 + i * 10,
                 state_root: [0; 32],
@@ -159,8 +169,9 @@ mod tests {
     fn difficulty_adjustment_is_bounded_and_rejects_invalid_history() {
         let mut headers = Vec::new();
         for i in 0..DAA_WINDOW {
+            let previous_hash = headers.last().map(BlockHeader::hash).unwrap_or([0; 32]);
             headers.push(BlockHeader {
-                previous_hash: [0; 32],
+                previous_hash,
                 height: i as u64,
                 timestamp: 1_000 + i as u64,
                 state_root: [0; 32],
