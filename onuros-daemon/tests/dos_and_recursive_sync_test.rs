@@ -44,7 +44,7 @@ fn raw_block_commits_fail_closed_but_storage_fixture_helper_is_explicit() {
 #[test]
 fn recursive_checkpoint_proving_and_verification_fail_closed() {
     let root0 = [0x11; 32];
-    let root1 = [0x55; 32];
+    let _root1 = [0x55; 32];
     let root2 = [0x99; 32];
 
     assert!(prove_checkpoint_recursive(1, 5, root0, &[], root2, [0xAA; 32], 5).is_err());
