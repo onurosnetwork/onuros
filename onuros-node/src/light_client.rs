@@ -37,10 +37,11 @@ impl LightClient {
         // (or an equivalent authenticated DAA context) before headers can extend it.
         // The checkpoint format currently has neither, so falling back to the
         // genesis target would accept an incorrectly easy first post-checkpoint block.
-        if let Some(checkpoint) = &self.verified_checkpoint {
-            if checkpoint.end_height > 0 && self.headers_chain.is_empty() {
-                return Err("Cannot extend non-genesis checkpoint without authenticated difficulty context");
-            }
+        if self.verified_checkpoint.is_some() && self.headers_chain.is_empty() {
+            // CheckpointProof currently has no authenticated terminal header hash,
+            // timestamp, target, or recent DAA window. Its state statement alone
+            // cannot anchor the first post-checkpoint header.
+            return Err("Cannot extend checkpoint without authenticated header and difficulty context");
         }
 
         // 2. Enforce the deterministic next difficulty target. Checking only
@@ -64,6 +65,8 @@ impl LightClient {
             if cp.end_height.checked_add(1) != Some(header.height) {
                 return Err("Header height does not match checkpoint end height");
             }
+        } else if header.height != 1 || header.previous_hash != [0; 32] {
+            return Err("First header must extend the configured genesis anchor");
         }
 
         // 4. Proof of Work check
@@ -160,6 +163,28 @@ mod tests {
     }
 
     #[test]
+    fn first_header_must_extend_genesis_anchor() {
+        let mut client = LightClient::new();
+        let header = BlockHeader {
+            previous_hash: [0x99; 32],
+            height: 2,
+            timestamp: 1_700_000_000,
+            state_root: [0x33; 32],
+            transactions_count: 0,
+            aggregate_proof_hash: [0; 32],
+            coinbase_commitment: [0x44; 32],
+            target_bits: crate::mining::INITIAL_TARGET_BITS,
+            nonce: 0,
+        };
+        assert_eq!(
+            client.apply_header(header, 1_700_000_000),
+            Err("First header must extend the configured genesis anchor")
+        );
+        assert!(client.tip_header.is_none());
+        assert!(client.headers_chain.is_empty());
+    }
+
+    #[test]
     fn non_genesis_checkpoint_cannot_extend_without_difficulty_context() {
         let checkpoint = CheckpointProof::create(
             0, 100, [0; 32], [0x11; 32], [0x22; 32], 10,
@@ -182,7 +207,7 @@ mod tests {
         };
         assert_eq!(
             client.apply_header(header, 1_700_000_000),
-            Err("Cannot extend non-genesis checkpoint without authenticated difficulty context")
+            Err("Cannot extend checkpoint without authenticated header and difficulty context")
         );
         assert!(client.tip_header.is_none());
         assert!(client.headers_chain.is_empty());
