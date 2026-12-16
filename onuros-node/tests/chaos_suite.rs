@@ -85,12 +85,13 @@ fn test_network_partition_reorg_and_mempool_nullifier_resurrection() {
         fee: 100,
         flags: 0,
     };
+    let root_1a = store_a.preview_state_root(&[pi_a.clone()], &[0; 32]).expect("preview branch A root");
     let block_1a = Block {
         header: mine_header(BlockHeader {
             previous_hash: [0; 32],
             height: 1,
             timestamp: 1000,
-            state_root: [1; 32],
+            state_root: root_1a,
             transactions_count: 1,
             aggregate_proof_hash: [1; 32],
             coinbase_commitment: [0u8; 32],
@@ -107,12 +108,13 @@ fn test_network_partition_reorg_and_mempool_nullifier_resurrection() {
     let mut branch_b_blocks = Vec::new();
     let mut prev_hash = [0u8; 32];
     for h in 1..=3 {
+        let branch_root = store_b.preview_state_root(&[], &[0; 32]).expect("preview branch B root");
         let b = Block {
             header: mine_header(BlockHeader {
                 previous_hash: prev_hash,
                 height: h,
                 timestamp: 1000 + h * 10,
-                state_root: [(h as u8); 32],
+                state_root: branch_root,
                 transactions_count: 0,
                 aggregate_proof_hash: [(h as u8); 32],
                 coinbase_commitment: [0u8; 32],
@@ -185,6 +187,7 @@ fn test_redb_crash_and_restart_recovery() {
                 public_inputs: vec![pi],
                 aggregate_proof: vec![0xCA; 100],
             };
+            block.header.state_root = store.preview_state_root(&block.public_inputs, &block.header.coinbase_commitment).expect("preview crash-recovery state root");
             last_hash = block.header.hash();
             store.commit_block(&block).expect("commit");
         }
