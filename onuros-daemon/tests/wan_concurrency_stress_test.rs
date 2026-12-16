@@ -59,7 +59,7 @@ async fn test_wan_high_concurrency_stress_and_soundness() {
     let db_path = dir.path().join("wan_node.redb");
     let store = WormholeStore::open(&db_path).expect("open store");
     let mempool = Arc::new(Mempool::new());
-    let (ws_sender, _) = broadcast::channel::<WsNotification>(100);
+    let (_ws_sender, _) = broadcast::channel::<WsNotification>(100);
 
     let state = AppState::new_test(store.clone(), mempool);
 
@@ -132,6 +132,31 @@ async fn test_wan_high_concurrency_stress_and_soundness() {
         resp.status(),
         StatusCode::PAYLOAD_TOO_LARGE,
         "Over-4MB payload must be rejected with 413 Payload Too Large"
+    );
+
+    // Tiered submission must not claim acceptance until the complete
+    // private witness/proof is verified and the transaction is admitted.
+    let tiered_request = serde_json::json!({
+        "tiered_public_inputs_hex": "",
+        "sender_public_key_hex": "",
+        "signature_hex": ""
+    });
+    let tiered_response = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/v1/tx/tiered/submit")
+                .header("Content-Type", "application/json")
+                .body(Body::from(serde_json::to_vec(&tiered_request).unwrap()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        tiered_response.status(),
+        StatusCode::SERVICE_UNAVAILABLE,
+        "incomplete tiered transaction admission must fail closed"
     );
 
     // =========================================================================
