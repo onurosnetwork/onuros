@@ -8059,70 +8059,19 @@
   // 4. TELEMETRY & NETWORK FUNCTIONS
   
   async function syncOnChainNotes(manual = false) {
-    if (!currentVault || !currentVault.address) return;
+    // The daemon's current scan endpoint is an in-memory address map, not a
+    // persistent, authenticated chain scanner. Never convert its results into
+    // spendable wallet notes or balances.
     const btn = document.getElementById('sync-btn');
-    if (manual && btn) {
-      btn.textContent = 'Scanning...';
+    if (btn) {
+      btn.textContent = 'Chain scanning unavailable';
       btn.disabled = true;
     }
-
-    try {
-      const res = await fetch(`${activeRpcUrl}/v1/wallet/notes/scan`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ address: currentVault.address })
-      });
-      if (res.ok) {
-        const data = await res.json();
-        let newCount = 0;
-        let newAmount = 0;
-        for (const n of (data.notes || [])) {
-          const exists = (currentVault.notes || []).some(existing => existing.commitment === n.commitment_hex);
-          if (!exists) {
-            currentVault.notes = currentVault.notes || [];
-            currentVault.notes.push({
-              id: currentVault.notes.length + 1,
-              value: n.value,
-              commitment: n.commitment_hex,
-              is_spent: false,
-              timestamp: n.timestamp * 1000
-            });
-            currentVault.balance = (currentVault.balance || 0) + n.value;
-            currentVault.history = currentVault.history || [];
-            currentVault.history.unshift({
-              type: 'ON_CHAIN_RECEIVE',
-              amount: n.value,
-              tx_hash: n.tx_hash,
-              timestamp: new Date(n.timestamp * 1000).toISOString()
-            });
-            newCount++;
-            newAmount += n.value;
-          }
-        }
-        if (newCount > 0) {
-          SafeStorage.setItem(VAULT_STORAGE_KEY, JSON.stringify(currentVault));
-          renderDashboard();
-          if (manual) {
-            alert(`✓ Successfully synced ${newCount} on-chain note(s)! (+${newAmount} ONRS)\nNew Shielded Balance: ${currentVault.balance} ONRS`);
-          }
-        } else if (manual) {
-          alert(`Chain scan complete on ${activeRpcUrl}:\nNo new unspent notes found for ${currentVault.address.substring(0, 16)}...\n(Current Balance: ${currentVault.balance} ONRS)`);
-        }
-      } else if (manual) {
-        alert(`Node returned status ${res.status} when scanning for notes.`);
-      }
-    } catch (e) {
-      console.error('Note sync error:', e);
-      if (manual) {
-        alert(`Sync connection error to ${activeRpcUrl}: ${e.message}`);
-      }
-    } finally {
-      if (manual && btn) {
-        btn.textContent = '↻ Sync';
-        btn.disabled = false;
-      }
+    if (manual) {
+      alert('Chain note scanning is not production-ready. The current daemon endpoint does not prove note ownership or unspent status, so no notes or balances were imported.');
     }
   }
+
 
   async function pollTelemetry() {
     const startTime = performance.now();
