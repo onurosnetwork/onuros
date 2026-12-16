@@ -236,9 +236,6 @@ async fn main() {
     let stratum_server = Arc::new(StratumServer::new(
         &stratum_bind,
         template_manager.clone(),
-        mini_pool.clone(),
-        store.clone(),
-        ws_sender.clone(),
     ));
     let stratum_task = stratum_server.clone();
     tokio::spawn(async move {
