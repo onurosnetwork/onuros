@@ -97,13 +97,30 @@ impl Mempool {
         // 2. Cryptographic and semantic verification
         tx.verify_integrity()?;
 
+        // Re-check admission while holding the write locks. The earlier
+        // preflight is only an optimization; it cannot reserve a nullifier.
+        // This closes the race where two concurrent submissions both pass
+        // the read-only preflight for the same note.
         let mut nullifiers = self.spent_nullifiers.write();
         let mut pending = self.pending.write();
         let mut by_fee = self.by_fee.write();
 
-        // 3. Evict lowest fee if capacity reached
+        if nullifiers.contains(&nullifier) {
+            return Err("Double spend rejected: Nullifier already reserved in mempool");
+        }
+
+        // Capacity and fee-priority checks must also be repeated under lock:
+        // concurrent admissions may have filled the pool since preflight.
         if pending.len() >= self.max_capacity {
-            if let Some((&_lowest_fee, hashes)) = by_fee.iter_mut().next() {
+            if is_faucet {
+                return Err("Mempool full: No capacity for fee-exempt transaction");
+            }
+            let lowest_fee = by_fee.keys().next().copied();
+            if lowest_fee.is_some_and(|lowest| fee <= lowest) {
+                return Err("Mempool full: Fee too low for priority admission");
+            }
+
+            if let Some((_lowest_fee, hashes)) = by_fee.iter_mut().next() {
                 if let Some(evict_hash) = hashes.pop() {
                     if let Some(evicted_tx) = pending.remove(&evict_hash) {
                         nullifiers.remove(&evicted_tx.public_inputs.nullifier);
@@ -215,6 +232,37 @@ mod tests {
         let proof = tree.prove(leaf).unwrap();
         let out = Note::new(kp.public_key.address(), val - fee, [2; 32]);
         WormholeTransaction::create(&kp, [3; 32], note, proof, tree.root(), out, fee, &mut rng).unwrap()
+    }
+
+    #[test]
+    fn concurrent_duplicate_nullifier_submission_reserves_exactly_once() {
+        use std::sync::{Arc, Barrier};
+        use std::thread;
+
+        let mempool = Arc::new(Mempool::new());
+        let tx = dummy_tx(1_000_000, MIN_FEE_ATOMIC_ONRS);
+        let barrier = Arc::new(Barrier::new(3));
+
+        let handles: Vec<_> = (0..2)
+            .map(|_| {
+                let mempool = mempool.clone();
+                let tx = tx.clone();
+                let barrier = barrier.clone();
+                thread::spawn(move || {
+                    barrier.wait();
+                    mempool.submit(tx)
+                })
+            })
+            .collect();
+
+        barrier.wait();
+        let accepted = handles
+            .into_iter()
+            .filter(|handle| handle.join().expect("submission thread") .is_ok())
+            .count();
+
+        assert_eq!(accepted, 1, "only one concurrent spend may reserve a nullifier");
+        assert_eq!(mempool.size(), 1);
     }
 
     #[test]
