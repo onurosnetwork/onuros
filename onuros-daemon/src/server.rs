@@ -91,7 +91,7 @@ pub fn create_router(state: AppState) -> Router {
 /// POST /v1/tx/submit
 async fn submit_transaction(
     State(_state): State<AppState>,
-    Json(_payload): Json<TxSubmitRequest>,
+    _body: axum::body::Bytes,
 ) -> Result<Json<TxSubmitResponse>, (StatusCode, String)> {
     // The previous RPC accepted the complete private note witness (amounts,
     // note blinding, Merkle path and spending-secret field) in plaintext at
