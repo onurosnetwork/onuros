@@ -188,8 +188,8 @@ async fn get_epoch_proof_route(
                 "end_height": end_h,
                 "proof_size_bytes": proof_bytes.len(),
                 "proof_hex": hex::encode(&proof_bytes),
-                "compression_ratio": "99.0%",
-                "status": "finalized_and_compressed"
+                "verification_status": "unavailable",
+                "status": "unverified_artifact"
             })))
         }
         None => Err((
