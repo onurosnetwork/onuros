@@ -61,12 +61,7 @@ async fn test_wan_high_concurrency_stress_and_soundness() {
     let mempool = Arc::new(Mempool::new());
     let (ws_sender, _) = broadcast::channel::<WsNotification>(100);
 
-    let state = AppState {
-        store: store.clone(),
-        mempool,
-        ws_sender,
-        address_notes: Arc::new(parking_lot::RwLock::new(std::collections::HashMap::new())),
-    };
+    let state = AppState::new_test(store.clone(), mempool);
 
     let app = create_router(state);
     let wan = SimulatedWanChannel::new(5, 10, 5); // 5ms latency + 10ms jitter, 5% drop
@@ -111,7 +106,7 @@ async fn test_wan_high_concurrency_stress_and_soundness() {
     }
 
     // Attempt submitting solution for superseded version 0: MUST be rejected
-    let stale_res = template_mgr.submit_solution(v0, solved_old.header.nonce);
+    let stale_res = template_mgr.submit_solution(v0, solved_old.header.nonce, work0.shielded_coinbase_note.clone());
     assert!(
         stale_res.is_err(),
         "Superseded template solution must be rejected under rapid turnover"
@@ -194,6 +189,7 @@ async fn test_wan_high_concurrency_stress_and_soundness() {
             state_root: [1; 32],
             transactions_count: 1,
             aggregate_proof_hash: [1; 32],
+            coinbase_commitment: [0; 32],
             target_bits: INITIAL_TARGET_BITS,
             nonce: 10,
         },
@@ -246,6 +242,7 @@ async fn test_wan_high_concurrency_stress_and_soundness() {
                     state_root: [(h as u8); 32],
                     transactions_count: 0,
                     aggregate_proof_hash: [(h as u8); 32],
+                    coinbase_commitment: [0; 32],
                     target_bits: INITIAL_TARGET_BITS,
                     nonce: h * 10,
                 },
