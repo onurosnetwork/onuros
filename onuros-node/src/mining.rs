@@ -11,16 +11,19 @@ pub const COINBASE_MATURITY_BLOCKS: u64 = 60;
 
 /// Converts compact target bits into a 256-bit target threshold: `[u8; 32]`.
 pub fn bits_to_target(bits: u32) -> [u8; 32] {
-    let mut target = [0u8; 32];
     let exponent = (bits >> 24) as usize;
     let mantissa = bits & 0x007f_ffff;
+    if (bits & 0x0080_0000) != 0 || mantissa == 0 || exponent == 0 || exponent > 32 {
+        return [0; 32];
+    }
 
+    let mut target = [0u8; 32];
     if exponent <= 3 {
         let val = mantissa >> (8 * (3 - exponent));
         target[31] = (val & 0xFF) as u8;
         target[30] = ((val >> 8) & 0xFF) as u8;
         target[29] = ((val >> 16) & 0xFF) as u8;
-    } else if exponent <= 32 {
+    } else {
         let offset = 32 - exponent;
         target[offset] = ((mantissa >> 16) & 0xFF) as u8;
         if offset + 1 < 32 {
@@ -29,10 +32,11 @@ pub fn bits_to_target(bits: u32) -> [u8; 32] {
         if offset + 2 < 32 {
             target[offset + 2] = (mantissa & 0xFF) as u8;
         }
-    } else {
-        target = [0xFF; 32];
     }
 
+    if target_to_bits(&target) != bits {
+        return [0; 32];
+    }
     target
 }
 
@@ -42,7 +46,6 @@ pub fn target_to_bits(target: &[u8; 32]) -> u32 {
     while first_nonzero < 32 && target[first_nonzero] == 0 {
         first_nonzero += 1;
     }
-
     if first_nonzero == 32 {
         return 0;
     }
@@ -64,12 +67,20 @@ pub fn target_to_bits(target: &[u8; 32]) -> u32 {
     }
 }
 
+/// Rejects negative, zero, overflowing, and non-canonical compact targets.
+pub fn is_valid_compact_target(bits: u32) -> bool {
+    let target = bits_to_target(bits);
+    target != [0; 32] && target_to_bits(&target) == bits
+}
+
 /// Validates whether a block header meets its specified target difficulty.
 pub fn check_pow(header: &BlockHeader) -> bool {
-    let hash = header.hash();
-    let target = bits_to_target(header.target_bits);
-    hash <= target
+    if !is_valid_compact_target(header.target_bits) {
+        return false;
+    }
+    header.hash() <= bits_to_target(header.target_bits)
 }
+
 
 /// Block template sent to miners containing pending transactions and coinbase specification.
 #[derive(Clone, Debug)]
@@ -122,6 +133,33 @@ impl BlockTemplate {
 mod tests {
     use super::*;
     use mayo_core::MayoAddress;
+
+    #[test]
+    fn compact_target_rejects_negative_zero_overflow_and_noncanonical_values() {
+        for invalid in [0x1d80ffff, 0x2100ffff, 0x1d000000, 0x00000001, 0, 0x1f0007ff] {
+            assert!(!is_valid_compact_target(invalid));
+            assert_eq!(bits_to_target(invalid), [0; 32]);
+        }
+        assert!(is_valid_compact_target(INITIAL_TARGET_BITS));
+        assert_eq!(target_to_bits(&bits_to_target(INITIAL_TARGET_BITS)), INITIAL_TARGET_BITS);
+        assert!(is_valid_compact_target(0x207fffff));
+    }
+
+    #[test]
+    fn proof_of_work_rejects_invalid_compact_targets() {
+        let header = BlockHeader {
+            previous_hash: [0; 32],
+            height: 1,
+            timestamp: 1_700_000_000,
+            state_root: [0; 32],
+            transactions_count: 0,
+            aggregate_proof_hash: [0; 32],
+            coinbase_commitment: [0; 32],
+            target_bits: 0x2100ffff,
+            nonce: 0,
+        };
+        assert!(!check_pow(&header));
+    }
 
     #[test]
     fn test_bits_and_target_conversion() {
