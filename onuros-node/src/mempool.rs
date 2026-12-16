@@ -81,44 +81,62 @@ impl Mempool {
         let nullifier = tx.public_inputs.nullifier;
         let fee = tx.public_inputs.fee;
         let is_faucet = (tx.public_inputs.flags & onuros_protocol::FLAG_FAUCET_MINT) != 0;
-        let is_hash_for_gas = (tx.public_inputs.flags & onuros_protocol::FLAG_HASH_FOR_GAS) != 0;
 
-        // Hash-for-Gas carries its nonce in the fee field, not an economic fee.
-        // Fee-exempt transactions still obey duplicate-nullifier and capacity checks.
-        if !is_faucet && !is_hash_for_gas {
+        // 1. Fast pre-check (Faucet mints are exempt; all user transactions must pay >= MIN_FEE_ATOMIC_ONRS)
+        if !is_faucet {
             self.fast_preflight_check(&[nullifier], fee)?;
         } else {
             let pending_nullifiers = self.spent_nullifiers.read();
             if pending_nullifiers.contains(&nullifier) {
                 return Err("Double spend rejected: Nullifier already reserved in mempool");
             }
-            if self.pending.read().len() >= self.max_capacity {
-                return Err("Mempool full: No capacity for fee-exempt transaction");
-            }
         }
 
         // 2. Cryptographic and semantic verification
         tx.verify_integrity()?;
 
+        // Lock order must match remove_committed and drain_batch.
         let mut nullifiers = self.spent_nullifiers.write();
         let mut pending = self.pending.write();
         let mut by_fee = self.by_fee.write();
 
-        // 3. Evict lowest fee if capacity reached
+        // Preflight runs before expensive verification; repeat all admission
+        // decisions under the write locks to make reservation and eviction atomic.
+        if nullifiers.contains(&nullifier) {
+            return Err("Double spend rejected: Nullifier already reserved in mempool");
+        }
+
         if pending.len() >= self.max_capacity {
-            if let Some((&_lowest_fee, hashes)) = by_fee.iter_mut().next() {
-                if let Some(evict_hash) = hashes.pop() {
-                    if let Some(evicted_tx) = pending.remove(&evict_hash) {
-                        nullifiers.remove(&evicted_tx.public_inputs.nullifier);
-                    }
-                }
+            let lowest_fee = by_fee
+                .keys()
+                .next()
+                .copied()
+                .ok_or("Mempool index inconsistent: pending transactions have no fee entry")?;
+            if is_faucet || fee <= lowest_fee {
+                return Err("Mempool full: Fee too low for priority admission");
+            }
+
+            let (evict_hash, bucket_empty) = {
+                let hashes = by_fee
+                    .get_mut(&lowest_fee)
+                    .ok_or("Mempool index inconsistent: lowest fee entry missing")?;
+                let evict_hash = hashes
+                    .pop()
+                    .ok_or("Mempool index inconsistent: lowest fee bucket empty")?;
+                (evict_hash, hashes.is_empty())
+            };
+            let evicted_tx = pending
+                .remove(&evict_hash)
+                .ok_or("Mempool index inconsistent: eviction transaction missing")?;
+            nullifiers.remove(&evicted_tx.public_inputs.nullifier);
+            if bucket_empty {
+                by_fee.remove(&lowest_fee);
             }
         }
 
         let tx_hash = tx.public_inputs.nullifier;
         nullifiers.insert(nullifier);
-        let priority_fee = if is_hash_for_gas { 0 } else { fee };
-        by_fee.entry(priority_fee).or_default().push(tx_hash);
+        by_fee.entry(fee).or_default().push(tx_hash);
         pending.insert(tx_hash, tx);
 
         Ok(())
@@ -139,12 +157,7 @@ impl Mempool {
         let mut to_remove_hashes = Vec::new();
         for (hash, tx) in pending.iter() {
             if spent_nfs.contains(&tx.public_inputs.nullifier) {
-                let priority_fee = if (tx.public_inputs.flags & onuros_protocol::FLAG_HASH_FOR_GAS) != 0 {
-                    0
-                } else {
-                    tx.public_inputs.fee
-                };
-                to_remove_hashes.push((*hash, priority_fee));
+                to_remove_hashes.push((*hash, tx.public_inputs.fee));
             }
         }
 
@@ -168,8 +181,11 @@ impl Mempool {
 
     /// Fetches a batch of up to `max_count` transactions ordered by fee priority.
     pub fn drain_batch(&self, max_count: usize) -> Vec<WormholeTransaction> {
-        let mut pending = self.pending.write();
+        if max_count == 0 {
+            return Vec::new();
+        }
         let mut nullifiers = self.spent_nullifiers.write();
+        let mut pending = self.pending.write();
         let mut by_fee = self.by_fee.write();
 
         let mut batch = Vec::with_capacity(max_count);
@@ -224,6 +240,76 @@ mod tests {
         let proof = tree.prove(leaf).unwrap();
         let out = Note::new(kp.public_key.address(), val - fee, [2; 32]);
         WormholeTransaction::create(&kp, [3; 32], note, proof, tree.root(), out, fee, &mut rng).unwrap()
+    }
+
+    #[test]
+    fn test_concurrent_duplicate_nullifier_is_reserved_once() {
+        use std::sync::{Arc, Barrier};
+        use std::thread;
+
+        let mempool = Arc::new(Mempool::new_with_capacity(4));
+        let tx = dummy_tx(1_000_000, 100_000);
+        let duplicate = tx.clone();
+        let barrier = Arc::new(Barrier::new(3));
+
+        let pool_a = Arc::clone(&mempool);
+        let gate_a = Arc::clone(&barrier);
+        let a = thread::spawn(move || {
+            gate_a.wait();
+            pool_a.submit(tx)
+        });
+        let pool_b = Arc::clone(&mempool);
+        let gate_b = Arc::clone(&barrier);
+        let b = thread::spawn(move || {
+            gate_b.wait();
+            pool_b.submit(duplicate)
+        });
+
+        barrier.wait();
+        let result_a = a.join().expect("submit thread A");
+        let result_b = b.join().expect("submit thread B");
+        assert_ne!(result_a.is_ok(), result_b.is_ok());
+        assert_eq!(mempool.size(), 1);
+    }
+
+    #[test]
+    fn test_concurrent_capacity_admission_preserves_highest_fee() {
+        use std::sync::{Arc, Barrier};
+        use std::thread;
+
+        let mempool = Arc::new(Mempool::new_with_capacity(1));
+        let low_fee = dummy_tx(1_000_000, 100_000);
+        let high_fee = dummy_tx(1_000_000, 500_000);
+        let barrier = Arc::new(Barrier::new(3));
+
+        let low_pool = Arc::clone(&mempool);
+        let low_gate = Arc::clone(&barrier);
+        let low = thread::spawn(move || {
+            low_gate.wait();
+            low_pool.submit(low_fee)
+        });
+        let high_pool = Arc::clone(&mempool);
+        let high_gate = Arc::clone(&barrier);
+        let high = thread::spawn(move || {
+            high_gate.wait();
+            high_pool.submit(high_fee)
+        });
+
+        barrier.wait();
+        let _ = low.join().expect("low-fee submit thread");
+        let _ = high.join().expect("high-fee submit thread");
+        assert_eq!(mempool.size(), 1);
+        let winner = mempool.drain_batch(1);
+        assert_eq!(winner.len(), 1);
+        assert_eq!(winner[0].public_inputs.fee, 500_000);
+    }
+
+    #[test]
+    fn test_drain_zero_returns_no_transactions() {
+        let mempool = Mempool::new_with_capacity(4);
+        mempool.submit(dummy_tx(1_000_000, 100_000)).expect("submit");
+        assert!(mempool.drain_batch(0).is_empty());
+        assert_eq!(mempool.size(), 1);
     }
 
     #[test]
