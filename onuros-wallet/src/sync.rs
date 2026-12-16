@@ -12,10 +12,15 @@ pub struct TrackedNote {
     pub spending_secret_hex: String,
     pub leaf_index: u64,
     pub is_spent: bool,
+    /// Whether this note commitment is present in the current canonical state tree.
+    #[serde(default = "default_confirmed")]
+    pub is_confirmed: bool,
     /// Transaction digest reserving this note locally until confirmation or rejection.
     #[serde(default)]
     pub pending_tx_hash_hex: String,
 }
+
+fn default_confirmed() -> bool { true }
 
 impl TrackedNote {
     pub fn new(
@@ -30,6 +35,7 @@ impl TrackedNote {
             spending_secret_hex: hex::encode(spending_secret),
             leaf_index,
             is_spent: false,
+            is_confirmed: true,
             pending_tx_hash_hex: String::new(),
         }
     }
@@ -98,14 +104,27 @@ impl WalletState {
             let (note, secret) = tracked
                 .to_note(owner)
                 .map_err(|_| StorageError::InconsistentState("Invalid tracked wallet note encoding"))?;
-            let nullifier = note.derive_nullifier(&secret);
-            let is_spent = store.is_nullifier_spent(&nullifier)?;
-            spend_status.push(is_spent);
+            let commitment = note.commitment();
+            let indexed_commitment = store.get_note_commitment(tracked.leaf_index)?;
+            let canonical_leaf_index = if indexed_commitment == Some(commitment) {
+                Some(tracked.leaf_index)
+            } else {
+                store.get_leaf_index_by_commitment(&commitment)?
+            };
 
-            if !is_spent && tracked.pending_tx_hash_hex.is_empty() {
-                total_spendable = total_spendable
-                    .checked_add(tracked.value)
-                    .ok_or(StorageError::InconsistentState("Wallet spendable balance overflow"))?;
+            if let Some(leaf_index) = canonical_leaf_index {
+                let nullifier = note.derive_nullifier(&secret);
+                let is_spent = store.is_nullifier_spent(&nullifier)?;
+                spend_status.push((is_spent, true, leaf_index));
+                if !is_spent && tracked.pending_tx_hash_hex.is_empty() {
+                    total_spendable = total_spendable
+                        .checked_add(tracked.value)
+                        .ok_or(StorageError::InconsistentState("Wallet spendable balance overflow"))?;
+                }
+            } else {
+                // A reorg may remove a previously tracked output. Keep the record
+                // for possible recovery, but never expose it as spendable.
+                spend_status.push((false, false, tracked.leaf_index));
             }
         }
 
@@ -147,8 +166,10 @@ impl WalletState {
             }
         }
 
-        for (tracked, is_spent) in self.notes.iter_mut().zip(spend_status) {
+        for (tracked, (is_spent, is_confirmed, leaf_index)) in self.notes.iter_mut().zip(spend_status) {
             tracked.is_spent = is_spent;
+            tracked.is_confirmed = is_confirmed;
+            tracked.leaf_index = leaf_index;
             // Canonical confirmation supersedes the local pending reservation.
             if is_spent {
                 tracked.pending_tx_hash_hex.clear();
@@ -164,14 +185,14 @@ impl WalletState {
     pub fn spendable_balance(&self) -> u64 {
         self.notes
             .iter()
-            .filter(|n| !n.is_spent && n.pending_tx_hash_hex.is_empty())
+            .filter(|n| n.is_confirmed && !n.is_spent && n.pending_tx_hash_hex.is_empty())
             .map(|n| n.value)
             .fold(0u64, u64::saturating_add)
     }
 
     /// Selects an unspent note capable of funding `amount + fee`.
     pub fn select_note(&self) -> Option<&TrackedNote> {
-        self.notes.iter().find(|n| !n.is_spent && n.pending_tx_hash_hex.is_empty())
+        self.notes.iter().find(|n| n.is_confirmed && !n.is_spent && n.pending_tx_hash_hex.is_empty())
     }
 
     /// Releases local note reservations only when the caller has established that
