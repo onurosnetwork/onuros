@@ -37,7 +37,7 @@ async fn test_two_node_live_tcp_handshake_sync_and_gossip() {
             fee: 10,
             flags: 0,
         };
-        let b = Block {
+        let mut b = Block {
             header: BlockHeader {
                 previous_hash: prev_hash,
                 height: h,
@@ -52,6 +52,7 @@ async fn test_two_node_live_tcp_handshake_sync_and_gossip() {
             public_inputs: vec![pi],
             aggregate_proof: vec![0],
         };
+        b.header.state_root = store1.preview_state_root(&b.public_inputs, &b.header.coinbase_commitment).expect("preview post-block state root");
         prev_hash = b.header.hash();
         store1.commit_block(&b).expect("commit on node 1");
     }
@@ -189,7 +190,7 @@ async fn test_two_node_live_tcp_handshake_sync_and_gossip() {
         fee: 10,
         flags: 0,
     };
-    let block4 = Block {
+    let mut block4 = Block {
         header: BlockHeader {
             previous_hash: tip1_final.1,
             height: 4,
@@ -204,6 +205,7 @@ async fn test_two_node_live_tcp_handshake_sync_and_gossip() {
         public_inputs: vec![pi4],
         aggregate_proof: vec![0],
     };
+        block4.header.state_root = store1.preview_state_root(&block4.public_inputs, &block4.header.coinbase_commitment).expect("preview post-block state root");
 
     store1.commit_block(&block4).expect("commit block 4 on node 1");
     net1.broadcast_block(encode_block(&block4));
