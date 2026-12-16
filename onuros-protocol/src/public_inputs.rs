@@ -6,6 +6,16 @@ pub const WORMHOLE_PUBLIC_INPUT_BYTES: usize = 112;
 
 /// Exactly 112-byte public inputs for a Wormhole shielded transfer.
 ///
+/// A block action row may represent an input-only or output-only slot:
+/// - `nullifier == [0; 32]` means no input is spent in this row.
+/// - `output_commitment == [0; 32]` means no note is created in this row.
+/// - Both fields may not be zero in the same row.
+///
+/// Zero is reserved and must never be emitted as a real note commitment or
+/// real spent nullifier. Storage skips the absent side while retaining the
+/// non-zero side. This is a consensus-format change and requires coordinated
+/// activation before use on an existing network.
+///
 /// Wire layout:
 /// - bytes  0..32 : State Anchor (Merkle root proving existence of spent note)
 /// - bytes 32..64 : Input Nullifier (Prevents double spending)
