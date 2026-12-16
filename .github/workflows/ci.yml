@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Workspace tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out Onuros
+        uses: actions/checkout@v4
+        with:
+          path: onuros
+
+      - name: Check out MAYO dependency
+        uses: actions/checkout@v4
+        with:
+          repository: onurosnetwork/onuros-mayo
+          path: onuros-mayo
+
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: onuros -> target
+
+      - name: Check formatting
+        working-directory: onuros
+        run: cargo fmt --all -- --check
+
+      - name: Run workspace tests
+        working-directory: onuros
+        run: cargo test --workspace --locked
+
+      - name: Run Clippy
+        working-directory: onuros
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
