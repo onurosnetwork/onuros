@@ -217,5 +217,48 @@ mod tests {
         assert_eq!(phase2, DandelionPhase::Fluff, "Duplicate stem must immediately trigger fluff diffusion");
         assert_eq!(router.stempool_len(), 0);
     }
+
+    #[test]
+    fn fluffed_cache_evicts_oldest_hash_at_capacity() {
+        let mut cache = FluffedCache::default();
+        for i in 0..=MAX_FLUFFED_CACHE_ENTRIES {
+            let mut hash = [0u8; 32];
+            hash[..8].copy_from_slice(&(i as u64).to_le_bytes());
+            cache.insert(hash);
+        }
+        let mut oldest = [0u8; 32];
+        oldest[..8].copy_from_slice(&0u64.to_le_bytes());
+        let mut newest = [0u8; 32];
+        newest[..8].copy_from_slice(&(MAX_FLUFFED_CACHE_ENTRIES as u64).to_le_bytes());
+        assert_eq!(cache.hashes.len(), MAX_FLUFFED_CACHE_ENTRIES);
+        assert!(!cache.contains(&oldest));
+        assert!(cache.contains(&newest));
+    }
+
+    #[test]
+    fn full_stempool_falls_back_to_fluff_without_growing() {
+        let mut rng = rand::rng();
+        let router = DandelionRouter::new(100);
+        router.rotate_epoch_if_needed(&["peer_a".to_string()], &mut rng);
+        let tx = make_test_tx();
+        {
+            let mut stempool = router.stempool.write();
+            for i in 0..MAX_STEMPOOL_ENTRIES {
+                let mut hash = [0u8; 32];
+                hash[..8].copy_from_slice(&(i as u64).to_le_bytes());
+                stempool.insert(hash, StemTransaction {
+                    tx: tx.clone(),
+                    tx_hash: hash,
+                    embargo_expiry: Instant::now() + Duration::from_secs(60),
+                    hops: 1,
+                });
+            }
+        }
+        let (phase, target) = router.process_incoming_tx(tx, DandelionPhase::Stem, &mut rng);
+        assert_eq!(phase, DandelionPhase::Fluff);
+        assert!(target.is_none());
+        assert_eq!(router.stempool_len(), MAX_STEMPOOL_ENTRIES);
+    }
+
 }
 
