@@ -128,7 +128,7 @@ async fn test_daemon_rpc_endpoints_and_block_production() {
     // A statement commitment is not a recursive STARK proof and must be rejected.
     assert_eq!(cp_response.status(), StatusCode::BAD_REQUEST);
 
-    // 8. Test POST /v1/wallet/notes/fuzzy-scan
+    // 8. Fuzzy scanning must fail closed until authenticated scan tags exist.
     let fuzzy_query = onuros_protocol::FuzzySyncQuery {
         bucket_id: 0x1234,
         start_leaf_index: 0,
@@ -147,6 +147,6 @@ async fn test_daemon_rpc_endpoints_and_block_production() {
         .await
         .unwrap();
 
-    assert_eq!(fuzzy_response.status(), StatusCode::OK);
+    assert_eq!(fuzzy_response.status(), StatusCode::SERVICE_UNAVAILABLE);
 }
 
