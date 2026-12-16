@@ -593,24 +593,37 @@ async fn submit_mining_solution(
         .collect();
     state.mempool.remove_committed(&committed_nullifiers);
 
-    // Record the coinbase note for the miner so it appears in their balance scan
-    let now_ts = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs();
-    let current_leaf = state.store.get_note_count().unwrap_or(0);
-    
-    {
-        let mut map = state.address_notes.write();
-        let list = map.entry(payload.miner_address.clone()).or_default();
-        let id = (list.len() + 1) as u64;
-        list.push(ScannedNoteDto {
-            id,
-            value: coinbase_reward,
-            commitment_hex: hex::encode(block.header.coinbase_commitment),
-            tx_hash: block_hash_hex.clone(), // Coinbase doesn't have a tx hash, use block hash
-            timestamp: now_ts,
-            blinding_hex: payload.coinbase_blinding_hex,
-            spending_secret_hex: "".to_string(), // Mined note, no secret yet
-            leaf_index: current_leaf.saturating_sub(1), // It was appended as the last leaf
-        });
+    // Resolve the exact canonical leaf by commitment. Never guess an index from
+    // a note count or substitute leaf zero after a storage read failure.
+    match state.store.get_leaf_index_by_commitment(&block.header.coinbase_commitment) {
+        Ok(Some(leaf_index)) => {
+            let now_ts = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs();
+            let mut map = state.address_notes.write();
+            let list = map.entry(payload.miner_address.clone()).or_default();
+            let id = (list.len() + 1) as u64;
+            list.push(ScannedNoteDto {
+                id,
+                value: coinbase_reward,
+                commitment_hex: hex::encode(block.header.coinbase_commitment),
+                tx_hash: block_hash_hex.clone(),
+                timestamp: now_ts,
+                blinding_hex: payload.coinbase_blinding_hex,
+                spending_secret_hex: String::new(),
+                leaf_index,
+            });
+        }
+        Ok(None) => tracing::error!(
+            block_hash = %block_hash_hex,
+            "Committed coinbase commitment is missing from the canonical note tree"
+        ),
+        Err(error) => tracing::error!(
+            block_hash = %block_hash_hex,
+            error = %error,
+            "Failed to locate committed coinbase note; skipping in-memory wallet index"
+        ),
     }
 
     // Broadcast new block
