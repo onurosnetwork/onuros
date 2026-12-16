@@ -191,3 +191,46 @@ impl BlockAssemblerService {
     }
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mayo_core::MayoKeyPair;
+    use onuros_node::Mempool;
+    use onuros_protocol::{IncrementalMerkleTree, Note, WormholeTransaction, MINIMUM_TX_FEE};
+
+    #[test]
+    fn template_prover_failure_preserves_mempool_transactions() {
+        let mut rng = rand::rng();
+        let sender = MayoKeyPair::generate(&mut rng).expect("sender keypair");
+        let recipient = MayoKeyPair::generate(&mut rng).expect("recipient keypair");
+        let mut tree = IncrementalMerkleTree::new();
+        let input = Note::new(sender.public_key.address(), 500_000, [0x31; 32]);
+        let leaf = tree.append(input.commitment());
+        let anchor = tree.root();
+        let proof = tree.prove(leaf).expect("membership proof");
+        let output = Note::new(recipient.public_key.address(), 400_000, [0x32; 32]);
+        let tx = WormholeTransaction::create(
+            &sender,
+            [0x33; 32],
+            input,
+            proof,
+            anchor,
+            output,
+            MINIMUM_TX_FEE,
+            &mut rng,
+        )
+        .expect("valid transaction");
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let store = WormholeStore::open(dir.path().join("template-fail.redb")).expect("store");
+        let mempool = Arc::new(Mempool::new());
+        mempool.submit(tx).expect("mempool admission");
+        let (ws_sender, _) = broadcast::channel(8);
+        let assembler = BlockAssemblerService::new(store, mempool.clone(), ws_sender);
+
+        let result = assembler.produce_template(1);
+        assert!(result.is_err(), "template creation must fail closed without a real prover");
+        assert_eq!(mempool.size(), 1, "template failure must not lose admitted transactions");
+    }
+}
