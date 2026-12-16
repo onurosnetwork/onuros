@@ -108,6 +108,7 @@ impl WormholeStore {
             let mut blocks_tab = write_tx.open_table(BLOCKS_TABLE)?;
             let mut hash_tab = write_tx.open_table(BLOCK_HASH_INDEX)?;
             let mut nullifiers_tab = write_tx.open_table(NULLIFIERS_TABLE)?;
+            let mut coinbase_tab = write_tx.open_table(COINBASE_TABLE)?;
             let mut leaves_tab = write_tx.open_table(NOTE_LEAVES_TABLE)?;
             let mut coinbase_tab = write_tx.open_table(COINBASE_TABLE)?;
             let mut filters_tab = write_tx.open_table(COMPACT_FILTERS_TABLE)?;
@@ -364,14 +365,25 @@ impl WormholeStore {
                     }
                 }
 
-                // 4. Remove block from blocks table and hash index
+                // 4. Remove coinbase maturity metadata before deleting the
+                // block. Leaving this index behind makes a rolled-back reward
+                // appear to remain immature (or later mature) on the new chain.
+                if let Some(entry) = blocks_tab.get(h)? {
+                    let rolled_back_block = decode_block(entry.value()).map_err(StorageError::Codec)?;
+                    let commitment = rolled_back_block.header.coinbase_commitment;
+                    if commitment != [0u8; 32] {
+                        coinbase_tab.remove(&commitment)?;
+                    }
+                }
+
+                // 5. Remove block from blocks table and hash index
                 blocks_tab.remove(h)?;
                 hash_tab.remove(&undo.block_hash)?;
 
-                // 5. Remove undo record
+                // 6. Remove undo record
                 undo_tab.remove(h)?;
 
-                // 6. Restore metadata to prior state of this block
+                // 7. Restore metadata to prior state of this block
                 meta_tab.insert(META_TIP_HEIGHT, &undo.prior_tip_height.to_le_bytes() as &[u8])?;
                 meta_tab.insert(META_TIP_HASH, &undo.prior_tip_hash as &[u8])?;
                 meta_tab.insert(META_STATE_ROOT, &undo.prior_state_root as &[u8])?;
@@ -1124,5 +1136,32 @@ mod tests {
         let b10 = store.get_block_by_height(10).unwrap().expect("b10");
         assert_eq!(b10.header.height, 10);
     }
+    #[test]
+    fn rollback_removes_coinbase_maturity_index_entries() {
+        let store = WormholeStore::open_ephemeral().expect("open store");
+        let commitment = [0xC7; 32];
+        let block = Block {
+            header: BlockHeader {
+                previous_hash: [0; 32],
+                height: 1,
+                timestamp: 1_700_000_000,
+                state_root: [0; 32],
+                transactions_count: 0,
+                aggregate_proof_hash: [0; 32],
+                coinbase_commitment: commitment,
+                target_bits: 0x1f07ffff,
+                nonce: 0,
+            },
+            public_inputs: Vec::new(),
+            aggregate_proof: Vec::new(),
+        };
+
+        store.commit_block(&block).expect("commit coinbase block");
+        assert_eq!(store.is_coinbase_immature(&commitment, 1, 60).unwrap(), Some(61));
+
+        assert_eq!(store.rollback_to_height(0).unwrap(), 1);
+        assert_eq!(store.is_coinbase_immature(&commitment, 100, 60).unwrap(), None);
+    }
+
 }
 
