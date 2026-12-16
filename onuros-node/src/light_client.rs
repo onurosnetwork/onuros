@@ -66,7 +66,11 @@ impl LightClient {
         self.tip_header
             .as_ref()
             .map(|tip| tip.state_root)
-            .or_else(|| self.verified_checkpoint.as_ref().map(|cp| cp.final_state_root))
+            .or_else(|| {
+                self.verified_checkpoint
+                    .as_ref()
+                    .map(|cp| cp.final_state_root)
+            })
     }
 
     /// Verifies that a note exists in state without querying a full node.
