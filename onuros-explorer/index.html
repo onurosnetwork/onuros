@@ -2383,34 +2383,19 @@
 
     async function handleSyncWalletFilters() {
       if (!sessionKeypair) return;
+      sessionNotes = [];
+      updateWalletDashboard();
       const syncBtn = document.getElementById('btn-sync-wallet');
-      if (syncBtn) syncBtn.innerHTML = 'Syncing...';
-
-      try {
-        const scanRes = await fetch(`${API_BASE}/v1/wallet/notes/scan`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ address: sessionKeypair.address })
-        });
-        if (scanRes.ok) {
-          const scanData = await scanRes.json();
-          sessionNotes = scanData.notes || [];
-        }
-        updateWalletDashboard();
-      } catch (err) {
-        console.warn("Sync error:", err);
-      } finally {
-        if (syncBtn) syncBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg> Oblivious Sync (BIP 157)';
-      }
+      if (syncBtn) syncBtn.textContent = 'Note scanning unavailable';
+      alert('Wallet note scanning is not production-ready. The daemon currently lacks a complete persistent note index and authenticated scan-tag verification; no balance can be confirmed.');
     }
+
 
     function updateWalletDashboard() {
       if (!sessionKeypair) return;
       document.getElementById('wallet-active-address').textContent = sessionKeypair.address;
-      const totalAtomic = sessionNotes.reduce((acc, n) => acc + (n.value || 0), 0);
-      const onrs = (totalAtomic / 100000000).toFixed(4);
-      document.getElementById('wallet-balance-onrs').textContent = `${onrs} ONRS`;
-      document.getElementById('wallet-notes-count').textContent = `${sessionNotes.length} Unspent Shielded Note(s)`;
+      document.getElementById('wallet-balance-onrs').textContent = 'Unavailable';
+      document.getElementById('wallet-notes-count').textContent = 'Note scanning not implemented';
     }
 
     async function handleSendTransfer() {
