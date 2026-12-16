@@ -867,7 +867,12 @@ async fn submit_mining_solution(
     let mut blinding = [0u8; 32];
     blinding.copy_from_slice(&blinding_bytes);
 
-    let coinbase_note = onuros_protocol::Note::new(miner_address, 50 * onuros_node::COIN, blinding);
+    let (_, active_template) = state.template_manager.get_active_work().ok_or((
+        StatusCode::SERVICE_UNAVAILABLE,
+        "No active mining template".to_string(),
+    ))?;
+    let coinbase_reward = active_template.coinbase_reward;
+    let coinbase_note = onuros_protocol::Note::new(miner_address, coinbase_reward, blinding);
 
     // Validate PoW and finalize block
     let block = state.template_manager.submit_solution(version, payload.nonce, coinbase_note)
@@ -889,7 +894,7 @@ async fn submit_mining_solution(
         let id = (list.len() + 1) as u64;
         list.push(ScannedNoteDto {
             id,
-            value: 50 * onuros_node::COIN,
+            value: coinbase_reward,
             commitment_hex: hex::encode(block.header.coinbase_commitment),
             tx_hash: block_hash_hex.clone(), // Coinbase doesn't have a tx hash, use block hash
             timestamp: now_ts,
