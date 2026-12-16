@@ -63,13 +63,10 @@ impl LightClient {
 
     /// Returns the active verified state root.
     pub fn verified_state_root(&self) -> Option<[u8; 32]> {
-        if let Some(tip) = &self.tip_header {
-            Some(tip.state_root)
-        } else if let Some(cp) = &self.verified_checkpoint {
-            Some(cp.final_state_root)
-        } else {
-            None
-        }
+        self.tip_header
+            .as_ref()
+            .map(|tip| tip.state_root)
+            .or_else(|| self.verified_checkpoint.as_ref().map(|cp| cp.final_state_root))
     }
 
     /// Verifies that a note exists in state without querying a full node.
