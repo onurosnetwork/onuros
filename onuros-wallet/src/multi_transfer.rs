@@ -19,30 +19,45 @@ pub fn select_coins(
 ) -> Result<(Vec<TrackedNote>, u64), &'static str> {
     let needed = target_amount.checked_add(fee).ok_or("Amount + fee overflow")?;
 
-    let mut unspent: Vec<_> = notes.iter().filter(|n| !n.is_spent && n.pending_tx_hash_hex.is_empty()).cloned().collect();
-    // Sort descending by note value to minimize number of inputs
+    if max_slots == 0 {
+        return Err("Transaction tier does not allow any inputs");
+    }
+
+    let mut unspent: Vec<_> = notes
+        .iter()
+        .filter(|n| !n.is_spent && n.pending_tx_hash_hex.is_empty() && n.value > 0)
+        .cloned()
+        .collect();
+    // Sort descending by note value to minimize number of inputs.
     unspent.sort_by(|a, b| b.value.cmp(&a.value));
 
     let mut selected = Vec::new();
-    let mut accumulated = 0u64;
+    let mut seen_leaf_indices = std::collections::HashSet::new();
+    let mut remaining = needed;
 
     for note in unspent {
-        accumulated = accumulated.checked_add(note.value).ok_or("Selected note total overflow")?;
-        selected.push(note);
-        if accumulated >= needed {
-            break;
+        if !seen_leaf_indices.insert(note.leaf_index) {
+            return Err("Duplicate tracked note leaf index");
         }
+
+        // Compare against the remaining amount before adding. This avoids a u64
+        // overflow when the mathematical input sum exceeds u64::MAX even though
+        // the requested amount is already fully funded by the current note.
+        if note.value >= remaining {
+            let change = note.value - remaining;
+            selected.push(note);
+            return Ok((selected, change));
+        }
+
+        remaining -= note.value;
+        selected.push(note);
         if selected.len() >= max_slots {
             return Err("Cannot fund transaction: Exceeds maximum input slots for tier");
         }
     }
 
-    if accumulated < needed {
-        return Err("Insufficient spendable balance in wallet");
-    }
+    return Err("Insufficient spendable balance in wallet");
 
-    let change = accumulated - needed;
-    Ok((selected, change))
 }
 
 /// Builds, signs, and executes a multi-recipient tiered transaction with automatic change and receipts.
@@ -168,12 +183,23 @@ mod tests {
     use onuros_protocol::WormholePublicInputs;
 
     #[test]
-    fn coin_selection_rejects_value_overflow() {
+    fn coin_selection_handles_sum_above_u64_when_target_is_funded() {
         let notes = vec![
-            TrackedNote::new(1, [1; 32], [2; 32], 0),
-            TrackedNote::new(u64::MAX, [3; 32], [4; 32], 1),
+            TrackedNote::new(u64::MAX - 10, [1; 32], [2; 32], 0),
+            TrackedNote::new(20, [3; 32], [4; 32], 1),
         ];
-        assert_eq!(select_coins(&notes, u64::MAX, 0, 2).err().expect("overflow must be rejected"), "Selected note total overflow");
+        let (selected, change) = select_coins(&notes, u64::MAX, 0, 2).expect("funded selection");
+        assert_eq!(selected.len(), 2);
+        assert_eq!(change, 10);
+    }
+
+    #[test]
+    fn coin_selection_rejects_duplicate_leaf_indices() {
+        let notes = vec![
+            TrackedNote::new(60, [1; 32], [2; 32], 7),
+            TrackedNote::new(60, [3; 32], [4; 32], 7),
+        ];
+        assert_eq!(select_coins(&notes, 100, 0, 2).err().expect("duplicate must be rejected"), "Duplicate tracked note leaf index");
     }
 
     #[test]
