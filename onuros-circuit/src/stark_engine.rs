@@ -308,6 +308,24 @@ pub fn prove_and_verify_batch(
     log_blowup: usize,
     num_queries: usize,
 ) -> Result<(Proof<WormholeStarkConfig>, usize, std::time::Duration, std::time::Duration), String> {
+    // Validate the complete witness before projecting values into the 29-bit trace.
+    // The trace generator decomposes only 29 bits; without these checks high bits
+    // would be silently truncated and the STARK would prove a different statement.
+    if transactions.is_empty() {
+        return Err("Cannot prove an empty Wormhole transaction batch".to_string());
+    }
+    for (index, tx) in transactions.iter().enumerate() {
+        tx.verify_integrity()
+            .map_err(|e| format!("Transaction {index} failed integrity validation: {e}"))?;
+        if tx.input_note.value > MAX_SAFE_NOTE_VALUE
+            || tx.output_note.value > MAX_SAFE_NOTE_VALUE
+            || tx.public_inputs.fee > MAX_SAFE_NOTE_VALUE
+        {
+            return Err(format!(
+                "Transaction {index} contains an amount outside the 29-bit STARK range"
+            ));
+        }
+    }
     let config = create_stark_config(log_blowup, num_queries);
     let air = WormholeTransitionAir;
     let trace = generate_transition_trace(transactions, 8);
@@ -366,6 +384,25 @@ mod tests {
         println!("Real KoalaBear STARK Proving Time:  {:.2?}", prove_time);
         println!("Real KoalaBear STARK Verify Time:   {:.2?}", verify_time);
         println!("Real KoalaBear STARK Proof Size:    ~{} bytes", size);
+    }
+
+    #[test]
+    fn test_batch_prover_rejects_values_outside_air_range() {
+        let mut rng = rand::rng();
+        let mut tree = IncrementalMerkleTree::new();
+        let sender = MayoKeyPair::generate(&mut rng).expect("sender");
+        let recipient = MayoKeyPair::generate(&mut rng).expect("recipient");
+        let oversized = MAX_SAFE_NOTE_VALUE + 1;
+        let input_note = Note::new(sender.public_key.address(), oversized, [0x31; 32]);
+        let leaf = tree.append(input_note.commitment());
+        let root = tree.root();
+        let proof = tree.prove(leaf).expect("membership proof");
+        let output_note = Note::new(recipient.public_key.address(), oversized - 100_000, [0x32; 32]);
+        let tx = WormholeTransaction::create(
+            &sender, [0x33; 32], input_note, proof, root, output_note, 100_000, &mut rng,
+        ).expect("transaction construction");
+        let result = prove_and_verify_batch(&[tx], 2, 16);
+        assert!(result.is_err(), "the prover must reject values that would be truncated by the 29-bit trace");
     }
 
     #[test]
