@@ -243,7 +243,7 @@ async fn main() {
     });
     info!("Stratum TCP Mining Bridge active on {}", stratum_bind);
 
-    // Background template generator & 24/7 consensus solver with Mini-Pool distribution
+    // Background template generator and consensus solver
     if cfg.mine {
         let assembler = Arc::new(BlockAssemblerService::new(store.clone(), mempool.clone(), ws_sender.clone()));
         let tm_for_assembler = template_manager.clone();
@@ -271,19 +271,6 @@ async fn main() {
                 let tip = store_for_mine.get_chain_tip().ok().flatten().map(|(h, _)| h).unwrap_or(0);
                 match assembler.produce_template(cfg.max_block_txs) {
                     Ok(Some(mut template)) => {
-                        // Check if mini-pool has active shares from community/browser miners
-                        let pool_shares = mini_pool_for_assembler.get_round_shares_count();
-                        let mut distribution = Vec::new();
-
-                        if pool_shares > 0 {
-                            let mut blinding = [0u8; 32];
-                            rand::fill(&mut blinding);
-                            distribution = mini_pool_for_assembler.resolve_round_distribution(template.coinbase_reward, blinding);
-                            if let Some((_, _, first_note)) = distribution.first() {
-                                template.shielded_coinbase_note = first_note.clone();
-                            }
-                        }
-
                         // Publish fresh template for next round
                         tm_for_assembler.update_template(template.clone());
 
@@ -300,28 +287,6 @@ async fn main() {
                                             solved_block.header.nonce,
                                             distribution.len()
                                         );
-
-                                        // Credit mini-pool miners with their earned shielded notes
-                                        if !distribution.is_empty() {
-                                            let now_ts = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs();
-                                            let current_leaf = store_for_mine.get_note_count().unwrap_or(0);
-                                            let mut map = address_notes_for_mine.write();
-                                            for (idx, (payout_addr, reward, note)) in distribution.iter().enumerate() {
-                                                let addr_str = format!("ONRS_{}", hex::encode(payout_addr.0));
-                                                let list = map.entry(addr_str).or_default();
-                                                let id = (list.len() + 1) as u64;
-                                                list.push(onuros_daemon::ScannedNoteDto {
-                                                    id,
-                                                    value: *reward,
-                                                    commitment_hex: hex::encode(note.commitment()),
-                                                    tx_hash: hex::encode(solved_block.header.hash()),
-                                                    timestamp: now_ts,
-                                                    blinding_hex: hex::encode(note.blinding),
-                                                    spending_secret_hex: "".to_string(),
-                                                    leaf_index: current_leaf.saturating_sub(distribution.len() as u64 - idx as u64),
-                                                });
-                                            }
-                                        }
 
                                         // Epoch-level proof aggregation and proof pruning remain disabled.
                                         // The current codebase does not yet provide a genuine recursive
