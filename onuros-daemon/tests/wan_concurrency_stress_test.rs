@@ -85,7 +85,7 @@ async fn test_wan_high_concurrency_stress_and_soundness() {
     template_mgr.update_template(t0.clone());
 
     let (v0, work0) = template_mgr.get_active_work().unwrap();
-    let solved_old = work0.mine_solution(0, 10_000).unwrap();
+    let solved_old = work0.mine_solution([0; 32], 0, 10_000).unwrap();
 
     // Spawn 8 concurrent miner tasks
     let mut handles = Vec::new();
@@ -97,7 +97,7 @@ async fn test_wan_high_concurrency_stress_and_soundness() {
             t.height = 2 + i;
             mgr.update_template(t);
             let (v, work) = mgr.get_active_work().unwrap();
-            let _ = work.mine_solution(0, 1_000);
+            let _ = work.mine_solution([0; 32], 0, 1_000);
             v
         }));
     }
@@ -107,7 +107,7 @@ async fn test_wan_high_concurrency_stress_and_soundness() {
 
     // Attempt submitting solution for superseded version 0: MUST be rejected
     let stale_note = Note::new(mayo_core::MayoAddress([0; 32]), 50, [0; 32]);
-    let stale_res = template_mgr.submit_solution(v0, solved_old.header.nonce, stale_note);
+    let stale_res = template_mgr.submit_solution(v0, solved_old.header.nonce, stale_note, [0; 32]);
     assert!(stale_res.is_err(), "Superseded template solution must be rejected under rapid turnover");
 
     // =========================================================================
