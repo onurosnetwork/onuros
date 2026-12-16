@@ -9,7 +9,7 @@ use tokio::sync::mpsc;
 
 pub struct NetworkService {
     pub peer_manager: Arc<PeerManager>,
-    outbound_channels: RwLock<HashMap<String, mpsc::UnboundedSender<P2pMessage>>>,
+    outbound_channels: RwLock<HashMap<String, mpsc::Sender<P2pMessage>>>,
 }
 
 impl NetworkService {
@@ -24,7 +24,7 @@ impl NetworkService {
     pub fn register_peer(
         &self,
         peer_id: &str,
-        sender: mpsc::UnboundedSender<P2pMessage>,
+        sender: mpsc::Sender<P2pMessage>,
     ) -> Result<(), &'static str> {
         if self.peer_manager.is_banned(peer_id) {
             return Err("Cannot connect banned peer");
@@ -55,11 +55,22 @@ impl NetworkService {
     }
 
     fn broadcast_message(&self, msg: P2pMessage) {
-        let channels = self.outbound_channels.read();
-        for (peer_id, tx) in channels.iter() {
-            if !self.peer_manager.is_banned(peer_id) {
-                let _ = tx.send(msg.clone());
-            }
+        // Outbound queues are bounded. Disconnect peers that cannot keep up
+        // rather than allowing unbounded memory growth under slow-reader pressure.
+        let slow_or_closed: Vec<String> = {
+            let channels = self.outbound_channels.read();
+            channels.iter()
+                .filter_map(|(peer_id, tx)| {
+                    if self.peer_manager.is_banned(peer_id) || tx.try_send(msg.clone()).is_err() {
+                        Some(peer_id.clone())
+                    } else {
+                        None
+                    }
+                })
+                .collect()
+        };
+        for peer_id in slow_or_closed {
+            self.unregister_peer(&peer_id);
         }
     }
 
@@ -69,7 +80,7 @@ impl NetworkService {
             return Err("Peer is banned");
         }
         if let Some(ch) = self.outbound_channels.read().get(peer_id) {
-            ch.send(msg).map_err(|_| "Failed to send to peer channel")?;
+            ch.try_send(msg).map_err(|_| "Peer outbound queue is full or disconnected")?;
             Ok(())
         } else {
             Err("Peer not connected")
