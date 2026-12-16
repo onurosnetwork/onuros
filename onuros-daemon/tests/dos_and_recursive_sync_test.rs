@@ -2,14 +2,14 @@ use std::sync::Arc;
 use std::time::Duration;
 use tempfile::tempdir;
 use tokio::sync::broadcast;
-use onuros_circuit::stark_engine::{prove_checkpoint_recursive, verify_checkpoint_recursive};
+use onuros_circuit::stark_engine::prove_checkpoint_recursive;
 use onuros_daemon::WsNotification;
 use onuros_node::block::{Block, BlockHeader};
 use onuros_node::mining::INITIAL_TARGET_BITS;
 use onuros_node::{
     spawn_outbound_peer_worker, start_p2p_listener, Mempool, NetworkService,
 };
-use onuros_protocol::{Note, WormholePublicInputs};
+use onuros_protocol::{Note, WormholePublicInputs, MINIMUM_TX_FEE};
 use onuros_storage::{decode_block, encode_block, WormholeStore};
 use onuros_wallet::PaymentReceipt;
 
@@ -31,7 +31,7 @@ async fn test_multi_node_dos_pressure_recursive_sync_and_receipt_verification() 
     // 1. FAST MEMPOOL ADMISSION & DOS REJECTION UNDER PRESSURE
     // =========================================================================
     let nf_dup = [0x55; 32];
-    assert!(mempool1.fast_preflight_check(&[nf_dup], 50).is_ok());
+    assert!(mempool1.fast_preflight_check(&[nf_dup], MINIMUM_TX_FEE).is_ok());
 
     // Fee below network threshold rejected immediately in O(1)
     assert!(mempool1.fast_preflight_check(&[[0x66; 32]], 5).is_err());
@@ -52,7 +52,7 @@ async fn test_multi_node_dos_pressure_recursive_sync_and_receipt_verification() 
             anchor: [0; 32],
             nullifier: [(h as u8 + 0x80); 32],
             output_commitment: cm,
-            fee: 50,
+            fee: MINIMUM_TX_FEE,
             flags: 0,
         };
 
@@ -83,11 +83,14 @@ async fn test_multi_node_dos_pressure_recursive_sync_and_receipt_verification() 
     assert_eq!(store1.get_chain_tip().unwrap().unwrap().0, 5);
 
     // =========================================================================
-    // 3. RECURSIVE CHECKPOINT PROOF (Heights 1 -> 5)
+    // 3. RECURSIVE CHECKPOINT PROOF MUST FAIL CLOSED UNTIL IMPLEMENTED
     // =========================================================================
+    // Chain synchronization and receipt verification below are independent of
+    // recursive proof support. Do not let this integration test imply that a
+    // witness-only checkpoint is a cryptographically verified recursive proof.
     let _tip1_root = store1.get_state_root().unwrap();
     let intermediate = vec![([1u8; 32], [2u8; 32]), ([2u8; 32], [5u8; 32])];
-    let checkpoint = prove_checkpoint_recursive(
+    let checkpoint_result = prove_checkpoint_recursive(
         1,
         5,
         [1u8; 32],
@@ -95,11 +98,11 @@ async fn test_multi_node_dos_pressure_recursive_sync_and_receipt_verification() 
         [5u8; 32],
         [0xAA; 32],
         5,
-    )
-    .expect("generate recursive checkpoint proof");
-
-    // Verify checkpoint proof cryptographically
-    assert!(verify_checkpoint_recursive(&checkpoint).is_ok());
+    );
+    assert!(
+        checkpoint_result.is_err(),
+        "recursive checkpoint generation must fail closed until a real recursive verifier exists"
+    );
 
     // =========================================================================
     // 4. LIVE TCP P2P SYNC (Node 2 catches up to Node 1)
