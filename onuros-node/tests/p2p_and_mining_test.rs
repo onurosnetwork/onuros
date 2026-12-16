@@ -78,8 +78,9 @@ fn test_difficulty_adjustment_and_mtp_time_guards() {
 
     // 1. Build initial window of 11 blocks with steady 10s intervals
     for i in 0..11 {
+        let previous_hash = headers.last().map(BlockHeader::hash).unwrap_or([0; 32]);
         headers.push(BlockHeader {
-            previous_hash: [0; 32],
+            previous_hash,
             height: i,
             timestamp: 1000 + i * TARGET_BLOCK_INTERVAL_SECS,
             state_root: [0; 32],
@@ -139,8 +140,9 @@ fn test_difficulty_adjustment_and_mtp_time_guards() {
     // 2. Test DAA response when blocks come in 4x faster (hashrate surge)
     let mut fast_headers = Vec::new();
     for i in 0..11 {
+        let previous_hash = fast_headers.last().map(BlockHeader::hash).unwrap_or([0; 32]);
         fast_headers.push(BlockHeader {
-            previous_hash: [0; 32],
+            previous_hash,
             height: i,
             timestamp: 1000 + i * 2, // 2s intervals instead of 10s!
             state_root: [0; 32],
