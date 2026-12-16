@@ -66,7 +66,7 @@ impl TemplateManager {
 
     /// Validates and commits a miner's PoW solution.
     /// Rejects stale solutions if a newer template or block has been published.
-    pub fn submit_solution(&self, version: u64, nonce: u64, miner_coinbase_note: onuros_protocol::Note) -> Result<Block, &'static str> {
+    pub fn submit_solution(&self, version: u64, nonce: u64, miner_coinbase_note: onuros_protocol::Note, post_state_root: [u8; 32]) -> Result<Block, &'static str> {
         let guard = self.active_template.read();
         let (active_ver, template) = match guard.as_ref() {
             Some(t) => t,
@@ -89,7 +89,7 @@ impl TemplateManager {
             previous_hash: template.previous_hash,
             height: template.height,
             timestamp: template.timestamp,
-            state_root: template.state_root,
+            state_root: post_state_root,
             transactions_count,
             aggregate_proof_hash: template.aggregate_proof_hash,
             coinbase_commitment: miner_coinbase_note.commitment(),
@@ -374,7 +374,7 @@ mod tests {
 
         // Solve template 1
         let solved_block = active_t1.mine_solution(0, 10_000).expect("mine 1");
-        let submitted = mgr.submit_solution(ver1, solved_block.header.nonce, note.clone());
+        let submitted = mgr.submit_solution(ver1, solved_block.header.nonce, note.clone(), [1; 32]);
         assert!(submitted.is_ok());
 
         // Update to template 2 (e.g. Block 1 arrived)
@@ -393,7 +393,7 @@ mod tests {
         mgr.update_template(template2);
 
         // Submitting solution for stale version 1 must now be rejected
-        let stale_sub = mgr.submit_solution(ver1, solved_block.header.nonce, note);
+        let stale_sub = mgr.submit_solution(ver1, solved_block.header.nonce, note, [1; 32]);
         assert!(stale_sub.is_err(), "Stale template submission MUST be rejected");
     }
 
