@@ -2,7 +2,7 @@
 
 use crate::account::WalletAccount;
 use crate::receipt::PaymentReceipt;
-use crate::sync::{TrackedNote, WalletState};
+use crate::sync::{PendingChange, TrackedNote, WalletState};
 use mayo_core::MayoAddress;
 use rand::{CryptoRng, Rng, RngExt};
 use onuros_protocol::{
@@ -130,10 +130,14 @@ pub fn build_tiered_transfer<R: CryptoRng + Rng>(
         real_outputs.push((note, *memo));
     }
 
+    let mut pending_change_data = None;
     if change > 0 {
-        let mut change_blinding = [0u8; 32];
-        rng.fill(&mut change_blinding);
+        // Derive a fresh note key from a random nonce, not the wallet note count.
+        let change_nonce = rng.random::<u64>();
+        let change_blinding = account.derive_blinding(change_nonce);
+        let change_secret = account.derive_spending_secret(change_nonce);
         let change_note = Note::new(account.address(), change, change_blinding);
+        pending_change_data = Some((change, change_blinding, change_secret, change_note.commitment()));
         // Its canonical leaf index is unknown until block inclusion.
         real_outputs.push((change_note, [0u8; 64]));
     }
@@ -169,8 +173,17 @@ pub fn build_tiered_transfer<R: CryptoRng + Rng>(
         }
     }
 
-    // Do not insert change into WalletState with a guessed leaf index. The wallet
-    // must discover its canonical commitment and index after block inclusion.
+    // Persist exact change note material; sync promotes it only after the same
+    // commitment is found in canonical storage and its real leaf index is known.
+    if let Some((value, blinding, spending_secret, commitment)) = pending_change_data {
+        wallet_state.pending_changes.push(PendingChange {
+            tx_hash_hex: pending_hash,
+            value,
+            blinding_hex: hex::encode(blinding),
+            spending_secret_hex: hex::encode(spending_secret),
+            commitment_hex: hex::encode(commitment),
+        });
+    }
 
     Ok((tx, receipts))
 }
@@ -275,6 +288,7 @@ mod tests {
         // Inputs are reserved until canonical confirmation; change is not tracked
         // with a guessed leaf index before block inclusion.
         assert_eq!(wallet_state.notes.len(), 2);
+        assert_eq!(wallet_state.pending_changes.len(), 1);
         assert_eq!(wallet_state.spendable_balance(), 0);
         assert!(wallet_state.notes.iter().all(|n| n.pending_tx_hash_hex == hex::encode(tx.public_inputs.signing_digest())));
     }
