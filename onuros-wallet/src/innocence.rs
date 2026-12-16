@@ -7,7 +7,7 @@
 use crate::account::WalletAccount;
 use crate::sync::TrackedNote;
 use serde_json;
-use onuros_protocol::{AuditorScope, InnocenceArtifact, InnocenceStatement, InnocenceWitness, MerkleProof};
+use onuros_protocol::{AuditorScope, InnocenceArtifact, MerkleProof};
 
 pub const INNOCENCE_PROOF_MAGIC: &[u8; 8] = b"ONRS_INN";
 
