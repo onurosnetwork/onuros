@@ -206,7 +206,6 @@ pub struct WasmTransferRequestDto {
     pub merkle_siblings_hex: Vec<String>,
     pub recipient_address: String,
     pub amount: u64,
-    pub is_gasless: bool,
 }
 
 fn string_to_ptr(s: String) -> *mut u8 {
@@ -272,7 +271,6 @@ pub extern "C" fn wasm_wallet_restore_account(entropy_ptr: *const u8) -> *mut u8
 }
 
 /// Creates, signs, and packages a shielded transfer inside WebAssembly.
-/// Solves Hash-for-Gas micro-PoW if `is_gasless == true`.
 #[no_mangle]
 pub extern "C" fn wasm_wallet_create_transfer(json_ptr: *const u8, json_len: usize) -> *mut u8 {
     if json_ptr.is_null() || json_len == 0 {
