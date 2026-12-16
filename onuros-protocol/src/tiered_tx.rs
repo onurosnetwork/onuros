@@ -15,7 +15,7 @@ use rand::{CryptoRng, Rng, RngExt};
 use serde::{Deserialize, Serialize};
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
-pub const TIERED_TX_MAGIC: [u8; 4] = [0x57, 0x4D, 0x49, 0x4F]; // "WMIO" (Wormhole Multi In-Out)
+pub const TIERED_TX_MAGIC: [u8; 4] = [0x57, 0x4D, 0x49, 0x32]; // "WMI2" (versioned tiered statement)
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(u8)]
@@ -63,6 +63,8 @@ pub fn derive_dummy_commitment(tx_nonce: &[u8; 32], slot: usize) -> [u8; 32] {
 pub struct TieredPublicInputs {
     pub tier: TransactionTier,
     pub anchor: [u8; 32],
+    /// Public transaction salt binding all padded dummy slots to this statement.
+    pub tx_nonce: [u8; 32],
     pub nullifiers: Vec<[u8; 32]>,
     pub output_commitments: Vec<[u8; 32]>,
     pub fee: u64,
@@ -76,6 +78,7 @@ impl TieredPublicInputs {
         hasher.update(b"ONRS_TIERED_TX_STATEMENT_V1");
         hasher.update(&[self.tier as u8]);
         hasher.update(&self.anchor);
+        hasher.update(&self.tx_nonce);
         for nf in &self.nullifiers {
             hasher.update(nf);
         }
@@ -93,6 +96,7 @@ impl TieredPublicInputs {
         buf.extend_from_slice(&TIERED_TX_MAGIC);
         buf.push(self.tier as u8);
         buf.extend_from_slice(&self.anchor);
+        buf.extend_from_slice(&self.tx_nonce);
 
         buf.push(self.nullifiers.len() as u8);
         for nf in &self.nullifiers {
@@ -111,7 +115,7 @@ impl TieredPublicInputs {
 
     /// Deserializes tiered public inputs from canonical binary format.
     pub fn decode(bytes: &[u8]) -> Result<Self, &'static str> {
-        if bytes.len() < 4 + 1 + 32 + 1 + 1 + 16 {
+        if bytes.len() < 4 + 1 + 32 + 32 + 1 + 1 + 16 {
             return Err("Buffer too short for tiered public inputs");
         }
         if &bytes[0..4] != TIERED_TX_MAGIC {
@@ -126,7 +130,9 @@ impl TieredPublicInputs {
 
         let mut anchor = [0u8; 32];
         anchor.copy_from_slice(&bytes[5..37]);
-        let mut cursor = 37;
+        let mut tx_nonce = [0u8; 32];
+        tx_nonce.copy_from_slice(&bytes[37..69]);
+        let mut cursor = 69;
 
         let nf_count = bytes[cursor] as usize;
         cursor += 1;
@@ -182,6 +188,7 @@ impl TieredPublicInputs {
         Ok(Self {
             tier,
             anchor,
+            tx_nonce,
             nullifiers,
             output_commitments,
             fee,
@@ -339,6 +346,7 @@ impl TieredTransaction {
         let public_inputs = TieredPublicInputs {
             tier,
             anchor,
+            tx_nonce,
             nullifiers,
             output_commitments: commitments,
             fee,
@@ -426,6 +434,10 @@ impl TieredTransaction {
                 if slot.note.value != 0 {
                     return Err("Dummy input slot must have zero value");
                 }
+                let expected_dummy_nf = derive_dummy_nullifier(&self.public_inputs.tx_nonce, i);
+                if self.public_inputs.nullifiers[i] != expected_dummy_nf {
+                    return Err("Dummy input nullifier does not match transaction nonce and slot");
+                }
             }
         }
 
@@ -439,6 +451,10 @@ impl TieredTransaction {
             } else {
                 if slot.note.value != 0 {
                     return Err("Dummy output slot must have zero value");
+                }
+                let expected_dummy_cm = derive_dummy_commitment(&self.public_inputs.tx_nonce, j);
+                if self.public_inputs.output_commitments[j] != expected_dummy_cm {
+                    return Err("Dummy output commitment does not match transaction nonce and slot");
                 }
             }
         }
