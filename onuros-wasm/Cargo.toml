@@ -16,6 +16,6 @@ hex = "0.4"
 blake3 = { version = "1.5", default-features = false }
 onuros-protocol = { path = "../onuros-protocol" }
 getrandom = { version = "0.4", features = ["wasm_js"] }
-mayo-core = { git = "https://github.com/onurosnetwork/onuros-mayo.git", rev = "3086b0dce1dc293d931bae8d3575835e38591288" }
+mayo-core = { git = "https://github.com/onurosnetwork/onuros-mayo.git", rev = "8d209ba0905f0b678e232809d8700a0f9b32b594" }
 rand = "0.10"
 
