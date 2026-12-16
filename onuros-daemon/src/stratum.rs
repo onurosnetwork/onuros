@@ -134,11 +134,7 @@ impl StratumServer {
                     if let Some(user_val) = req.params.first().and_then(|v| v.as_str()) {
                         worker_name = user_val.to_string();
                         // Parse ONRS_ address if provided
-                        let hex_str = if user_val.starts_with("ONRS_") {
-                            &user_val[5..]
-                        } else {
-                            user_val
-                        };
+                        let hex_str = user_val.strip_prefix("ONRS_").unwrap_or(user_val);
 
                         if let Ok(bytes) = hex::decode(hex_str) {
                             if bytes.len() >= 32 {
@@ -205,23 +201,22 @@ impl StratumServer {
                 "mining.submit" => {
                     // params: [worker_name, job_id, extranonce2, ntime, nonce]
                     let job_id_str = req.params.get(1).and_then(|v| v.as_str()).unwrap_or("");
-                    let version: u64 = if job_id_str.starts_with("job_") {
-                        job_id_str[4..].parse().unwrap_or(0)
-                    } else {
-                        job_id_str.parse().unwrap_or(0)
-                    };
+                    let version: u64 = job_id_str
+                        .strip_prefix("job_")
+                        .unwrap_or(job_id_str)
+                        .parse()
+                        .unwrap_or_default();
 
-                    let nonce: u64 = if let Some(nonce_val) = req.params.get(4) {
-                        if let Some(s) = nonce_val.as_str() {
-                            u64::from_str_radix(s.trim_start_matches("0x"), 16).unwrap_or(0)
-                        } else if let Some(n) = nonce_val.as_u64() {
-                            n
-                        } else {
-                            0
-                        }
-                    } else {
-                        0
-                    };
+                    let nonce: u64 = req
+                        .params
+                        .get(4)
+                        .map(|nonce_val| {
+                            nonce_val.as_str().map_or_else(
+                                || nonce_val.as_u64().unwrap_or_default(),
+                                |s| u64::from_str_radix(s.trim_start_matches("0x"), 16).unwrap_or_default(),
+                            )
+                        })
+                        .unwrap_or_default();
 
                     let miner_addr = authenticated_address.unwrap_or_else(|| {
                         let hash = blake3::hash(worker_name.as_bytes());
