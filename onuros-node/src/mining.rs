@@ -99,7 +99,7 @@ pub struct BlockTemplate {
 
 impl BlockTemplate {
     /// Attempts to find a valid nonce satisfying target difficulty up to `max_iterations`.
-    pub fn mine_solution(&self, start_nonce: u64, max_iterations: u64) -> Option<Block> {
+    pub fn mine_solution(&self, post_state_root: [u8; 32], start_nonce: u64, max_iterations: u64) -> Option<Block> {
         if !is_valid_compact_target(self.target_bits) {
             return None;
         }
@@ -108,7 +108,7 @@ impl BlockTemplate {
             previous_hash: self.previous_hash,
             height: self.height,
             timestamp: self.timestamp,
-            state_root: self.state_root,
+            state_root: post_state_root,
             transactions_count,
             aggregate_proof_hash: self.aggregate_proof_hash,
             coinbase_commitment: self.shielded_coinbase_note.commitment(),
@@ -194,7 +194,7 @@ mod tests {
             shielded_coinbase_note: coinbase_note,
         };
 
-        let mined_block = template.mine_solution(0, 100_000).expect("should find valid nonce");
+        let mined_block = template.mine_solution([0x55; 32], 0, 100_000).expect("should find valid nonce");
         assert!(check_pow(&mined_block.header));
     }
 }
