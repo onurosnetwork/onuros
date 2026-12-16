@@ -164,8 +164,14 @@ mod tests {
         let (ws_sender, _) = broadcast::channel(8);
         let assembler = BlockAssemblerService::new(store, mempool.clone(), ws_sender);
 
+        let direct_result = assembler.produce_block(1);
+        assert!(direct_result.is_err(), "direct block commits must remain disabled");
+        assert_eq!(mempool.size(), 1, "direct block rejection must preserve mempool transactions");
+        assert!(assembler.store.get_chain_tip().expect("chain tip query").is_none());
+
         let result = assembler.produce_template(1);
         assert!(result.is_err(), "template creation must fail closed without a real prover");
-        assert_eq!(mempool.size(), 1, "template failure must not lose admitted transactions");
+        assert_eq!(mempool.size(), 1, "failed template creation must not lose admitted transactions");
+        assert!(assembler.store.get_chain_tip().expect("chain tip query").is_none());
     }
 }
