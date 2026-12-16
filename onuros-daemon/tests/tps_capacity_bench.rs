@@ -3,8 +3,8 @@
 //! reported as network capacity or production throughput.
 
 use onuros_daemon::{BlockAssemblerService, CircuitProver, WsNotification};
-use onuros_node::{Block, BlockHeader, Mempool};
 use onuros_node::mining::INITIAL_TARGET_BITS;
+use onuros_node::{Block, BlockHeader, Mempool};
 use onuros_storage::WormholeStore;
 use std::sync::Arc;
 use tokio::sync::broadcast;

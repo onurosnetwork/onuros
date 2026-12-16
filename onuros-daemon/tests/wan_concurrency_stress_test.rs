@@ -106,7 +106,11 @@ async fn test_wan_high_concurrency_stress_and_soundness() {
     }
 
     // Attempt submitting solution for superseded version 0: MUST be rejected
-    let stale_res = template_mgr.submit_solution(v0, solved_old.header.nonce, work0.shielded_coinbase_note.clone());
+    let stale_res = template_mgr.submit_solution(
+        v0,
+        solved_old.header.nonce,
+        work0.shielded_coinbase_note.clone(),
+    );
     assert!(
         stale_res.is_err(),
         "Superseded template solution must be rejected under rapid turnover"
