@@ -504,6 +504,14 @@ mod tests {
             Err("Output commitment count does not match tier slot count")
         );
 
+        let mut overflowing_values = base.clone();
+        overflowing_values.input_slots[0].note.value = u64::MAX;
+        overflowing_values.input_slots[1].note.value = 1;
+        assert_eq!(
+            overflowing_values.verify_integrity(),
+            Err("Input value sum overflow")
+        );
+
         let mut unsupported_flags = base;
         unsupported_flags.public_inputs.flags = 1;
         assert_eq!(
