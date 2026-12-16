@@ -222,8 +222,8 @@ fn main() {
             println!("Connecting to {} for light-client checkpoint verification...", daemon_url);
             match rpc_get(&tip_url) {
                 Ok(resp) => {
-                    println!("Verified Light Checkpoint: {}", resp);
-                    println!("State Continuity: Verified state root and fast-sync validity without downloading archival blocks.");
+                    println!("Unverified daemon tip response: {}", resp);
+                    println!("No checkpoint proof was fetched or cryptographically verified. This response must not be treated as verified light-client state.");
                 }
                 Err(e) => println!("Checkpoint sync failed: {}", e),
             }
@@ -248,7 +248,10 @@ fn main() {
             let endpoint = format!("{}/v1/wallet/notes/scan", daemon_url.trim_end_matches('/'));
             let body = format!("{{\"address\":\"{}\"}}", address);
             match rpc_post(&endpoint, &body) {
-                Ok(resp) => println!("Scan result: {}", resp),
+                Ok(resp) => {
+                    println!("Daemon note-index response (not a verified wallet balance): {}", resp);
+                    println!("The current endpoint does not perform authenticated full-wallet note discovery.");
+                },
                 Err(e) => println!("RPC error: {}", e),
             }
         }
