@@ -41,10 +41,15 @@ impl CircuitProver {
             // 3. Explicit AIR Constraint Validation: Balance conservation in KoalaBear
             let in_val = KoalaBear::new((tx.input_note.value % KOALABEAR_MODULUS) as u32);
             let out_val = KoalaBear::new((tx.output_note.value % KOALABEAR_MODULUS) as u32);
-            let fee_val = KoalaBear::new((tx.public_inputs.fee % KOALABEAR_MODULUS) as u32);
-
-            if in_val != out_val + fee_val {
-                return Err("AIR balance conservation violation in KoalaBear field");
+            if (tx.public_inputs.flags & onuros_protocol::FLAG_HASH_FOR_GAS) != 0 {
+                if in_val != out_val {
+                    return Err("Hash-for-Gas balance conservation violation in KoalaBear field");
+                }
+            } else {
+                let fee_val = KoalaBear::new((tx.public_inputs.fee % KOALABEAR_MODULUS) as u32);
+                if in_val != out_val + fee_val {
+                    return Err("AIR balance conservation violation in KoalaBear field");
+                }
             }
 
             // 4. Explicit AIR Constraint Validation: First 8 nibbles of signature in GF16
@@ -57,7 +62,10 @@ impl CircuitProver {
             }
 
             // Check intra-batch indexing
-            if tx.public_inputs.fee == 0 && i > 0 && (tx.public_inputs.flags & onuros_protocol::FLAG_FAUCET_MINT) == 0 {
+            if tx.public_inputs.fee == 0
+                && (tx.public_inputs.flags & onuros_protocol::FLAG_HASH_FOR_GAS) == 0
+                && i > 0
+                && (tx.public_inputs.flags & onuros_protocol::FLAG_FAUCET_MINT) == 0 {
                 return Err("Zero-fee transactions only allowed for coinbase at index 0");
             }
         }
