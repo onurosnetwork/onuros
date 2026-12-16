@@ -1531,75 +1531,16 @@
       document.getElementById('innocence-artifact-json').value = JSON.stringify(sample, null, 2);
     }
 
-    async function verifyComplianceProof() {
+    function verifyComplianceProof() {
       const resEl = document.getElementById('innocence-result');
-      const auditorPk = document.getElementById('innocence-auditor-pk').value.trim();
-      const sessionId = document.getElementById('innocence-session-id').value.trim();
-      const aspRoot = document.getElementById('innocence-asp-root').value.trim();
-      const jsonStr = document.getElementById('innocence-artifact-json').value.trim();
-
       resEl.style.display = 'block';
-      resEl.style.background = 'rgba(0, 242, 254, 0.1)';
-      resEl.style.color = 'var(--accent-cyan)';
-      resEl.textContent = 'Verifying Plonky3 Innocence Proof against canonical state tree and approved association set...';
-
-      try {
-        const artifact = JSON.parse(jsonStr);
-
-        const verifyPayload = {
-          artifact: artifact,
-          auditor_scope: {
-            auditor_public_key_hex: auditorPk,
-            session_id: sessionId
-          },
-          approved_association_root_hex: aspRoot
-        };
-
-        const res = await fetch(`${API_BASE}/v1/compliance/verify`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(verifyPayload)
-        });
-
-        const data = await res.json();
-
-        if (data.is_valid) {
-          resEl.style.background = 'rgba(16, 185, 129, 0.2)';
-          resEl.style.borderColor = 'rgba(16, 185, 129, 0.5)';
-          resEl.style.color = '#86efac';
-          resEl.innerHTML = `
-            <div style="font-size: 1.1rem; font-weight: 800; margin-bottom: 0.5rem; display: flex; align-items: center; gap: 0.5rem;">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></svg>
-              VERIFIED COMPLIANT (ZERO TAINT)
-            </div>
-            <div style="line-height: 1.6; font-size: 0.82rem; color: #f1f5f9;">
-              &bull; Mathematical Status: <strong>${data.status}</strong><br>
-              &bull; Association Set Anchor: <strong style="color:var(--accent-cyan)">PROVEN (Approved Clean Set)</strong><br>
-              &bull; On-Chain State Anchor: <strong>CONFIRMED CANONICAL</strong><br>
-              &bull; Auditor Scope Binding: <strong>VERIFIED (Non-Replayable)</strong><br>
-              &bull; Plonky3 STARK Proof Frame: <strong>VALID (Soundness 128-bit)</strong><br>
-              &bull; Metadata Leakage: <strong>0 BYTES (Addresses, amounts, and balances remain 100% hidden)</strong>
-            </div>
-          `;
-        } else {
-          resEl.style.background = 'rgba(239, 68, 68, 0.15)';
-          resEl.style.borderColor = 'rgba(239, 68, 68, 0.4)';
-          resEl.style.color = '#fca5a5';
-          resEl.innerHTML = `
-            <div style="font-weight: 700; margin-bottom: 0.3rem;">✗ Verification Failed</div>
-            <div>Reason: ${data.status}</div>
-            <div style="font-size: 0.75rem; margin-top: 0.4rem; color: var(--text-muted);">
-              Association Set Valid: ${data.association_set_valid} | Scope Binding: ${data.scope_binding_valid} | Anchor Valid: ${data.chain_anchor_valid}
-            </div>
-          `;
-        }
-      } catch (e) {
-        resEl.style.background = 'rgba(239, 68, 68, 0.15)';
-        resEl.style.borderColor = 'rgba(239, 68, 68, 0.4)';
-        resEl.style.color = '#fca5a5';
-        resEl.textContent = 'Verification error: ' + e.message;
-      }
+      resEl.style.background = 'rgba(239, 68, 68, 0.15)';
+      resEl.style.borderColor = 'rgba(239, 68, 68, 0.4)';
+      resEl.style.color = '#fca5a5';
+      resEl.textContent = 'Proof of Innocence verification is unavailable. The current implementation does not verify the required cryptographic statement and Merkle relations. Do not use this feature to claim that funds are compliant or free of taint.';
     }
+
+
 
     function calculateCirculatingSupply(height) {
       const HALVING_INTERVAL = 25228800;
