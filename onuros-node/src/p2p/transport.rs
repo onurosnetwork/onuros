@@ -307,9 +307,9 @@ pub fn spawn_outbound_peer_worker(
     tokio::spawn(async move {
         let mut retry_delay = OUTBOUND_RETRY_INITIAL;
         loop {
-            let connected_at = tokio::time::Instant::now();
             let connect_result = timeout(OUTBOUND_CONNECT_TIMEOUT, TcpStream::connect(&peer_addr)).await;
             if let Ok(Ok(stream)) = connect_result {
+                let session_started = tokio::time::Instant::now();
                 let tip = local_tip_getter();
                 let _ = handle_p2p_connection(
                     stream,
@@ -325,7 +325,7 @@ pub fn spawn_outbound_peer_worker(
 
                 // A session that remained healthy for at least 30 seconds earns
                 // a fresh initial retry interval; short failures keep backing off.
-                if connected_at.elapsed() >= Duration::from_secs(30) {
+                if session_started.elapsed() >= Duration::from_secs(30) {
                     retry_delay = OUTBOUND_RETRY_INITIAL;
                 } else {
                     retry_delay = next_outbound_retry_delay(retry_delay);
