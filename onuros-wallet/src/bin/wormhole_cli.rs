@@ -6,7 +6,7 @@ use std::io::{self, Read, Write};
 use std::net::TcpStream;
 use std::path::Path;
 use onuros_storage::WormholeStore;
-use onuros_wallet::{EncryptedVault, MasterSeed, PaymentReceipt, WalletAccount, WalletState};
+use onuros_wallet::{EncryptedVault, MasterSeed, PaymentReceipt, WalletAccount};
 
 fn print_usage() {
     println!("\n================================================================================");
@@ -155,26 +155,9 @@ fn main() {
                 println!("Error: Missing vault_path or db_path");
                 return;
             }
-            let path = &args[2];
-            let db_path = &args[3];
-            let password = resolve_password(args.get(4).map(|s| s.as_str()));
-
-            let json = fs::read_to_string(path).expect("failed to read vault file");
-            let vault = EncryptedVault::from_json(&json).expect("failed to parse vault");
-            let seed = vault.decrypt(&password).expect("incorrect password");
-            let account = WalletAccount::from_seed(seed).expect("failed to derive account");
-
-            // This CLI has no authenticated note-discovery/import path. An empty
-            // WalletState cannot represent the user's on-chain funds.
-            println!("Wallet balance unavailable: authenticated note discovery is not implemented; refusing to report an empty-wallet balance.");
-            return;
-
-            let store = WormholeStore::open(Path::new(db_path)).expect("failed to open database");
-            let mut state = WalletState::new();
-
-            let balance = state.sync_with_store(&store, account.address()).expect("sync failed");
-            println!("Account Address:   {}", account.address());
-            println!("Spendable Balance: {} atomic ONRS", balance);
+            // No authenticated wallet note-discovery/import path exists yet.
+            // Do not construct an empty WalletState and misreport zero funds.
+            println!("Wallet balance unavailable: authenticated note discovery is not implemented.");
         }
 
         "history" => {
@@ -182,35 +165,8 @@ fn main() {
                 println!("Usage: wormhole-cli history <vault.json> <db_path> [password|-]");
                 return;
             }
-            let path = &args[2];
-            let db_path = &args[3];
-            let password = resolve_password(args.get(4).map(|s| s.as_str()));
-
-            let json = fs::read_to_string(path).expect("failed to read vault file");
-            let vault = EncryptedVault::from_json(&json).expect("failed to parse vault");
-            let seed = vault.decrypt(&password).expect("incorrect password");
-            let account = WalletAccount::from_seed(seed).expect("failed to derive account");
-
-            // This CLI has no authenticated note-discovery/import path. An empty
-            // WalletState cannot represent the user's on-chain history.
+            // No authenticated wallet note-discovery/import path exists yet.
             println!("Wallet history unavailable: authenticated note discovery is not implemented.");
-            return;
-
-            let store = WormholeStore::open(Path::new(db_path)).expect("failed to open database");
-            let mut state = WalletState::new();
-            let balance = state.sync_with_store(&store, account.address()).expect("sync failed");
-
-            println!("\n================================================================================");
-            println!("                       WALLET NOTE & TRANSACTION HISTORY");
-            println!("================================================================================");
-            println!("Account Address:          {}", account.address());
-            println!("Total Spendable Balance:  {} atomic ONRS", balance);
-            println!("Tracked Notes Count:      {}\n", state.notes.len());
-            for (i, note) in state.notes.iter().enumerate() {
-                let status = if note.is_spent { "SPENT" } else { "UNSPENT" };
-                println!("Note #{:<3} | Value: {:>10} ONRS | Status: [{:^7}] | Leaf Index: {}", i + 1, note.value, status, note.leaf_index);
-            }
-            println!("================================================================================\n");
         }
 
         "receipt-export" => {
