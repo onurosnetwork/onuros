@@ -63,9 +63,15 @@ impl WormholeTransaction {
 
         // 3. Nullifier derivation
         let nullifier = input_note.derive_nullifier(&spending_secret);
+        if nullifier == [0u8; 32] {
+            return Err("Derived nullifier collides with reserved no-input marker");
+        }
 
         // 4. Output commitment
         let output_commitment = output_note.commitment();
+        if output_commitment == [0u8; 32] {
+            return Err("Output commitment collides with reserved no-output marker");
+        }
 
         // 5. Construct 112-byte public inputs
         let public_inputs = WormholePublicInputs {
