@@ -76,7 +76,7 @@ fn test_multi_miner_template_solving_and_coinbase() {
     };
 
     // Miner solves PoW template
-    let solved_block = template.mine_solution(1000, 50_000).expect("solution found");
+    let solved_block = template.mine_solution([0x12; 32], 1000, 50_000).expect("solution found");
     assert_eq!(solved_block.header.height, 100);
     assert!(check_pow(&solved_block.header));
     assert_eq!(solved_block.header.previous_hash, [0x55; 32]);
