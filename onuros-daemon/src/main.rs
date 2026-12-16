@@ -268,7 +268,7 @@ async fn main() {
 
                 let tip = store_for_mine.get_chain_tip().ok().flatten().map(|(h, _)| h).unwrap_or(0);
                 match assembler.produce_template(cfg.max_block_txs) {
-                    Ok(Some(template) => {
+                    Ok(Some(template)) => {
                         // Publish fresh template for next round
                         tm_for_assembler.update_template(template.clone());
 
