@@ -3,25 +3,111 @@
 use crate::block::BlockHeader;
 use crate::mining::{bits_to_target, check_pow, is_valid_compact_target, INITIAL_TARGET_BITS};
 
-/// Computes the approximate 128-bit work represented by a difficulty target.
-pub fn target_to_work(target_bits: u32) -> u128 {
-    // Invalid compact targets decode to zero. They must contribute zero work,
-    // never the maximum possible work.
+/// Exact 320-bit accumulator for chain work. Five little-endian limbs are
+/// sufficient for a 256-bit per-block work value summed over at most u64::MAX
+/// headers. Ordering is numeric, not the array's native lexicographic order.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct ChainWork([u64; 5]);
+
+impl Ord for ChainWork {
+    fn cmp(&self, other: &Self) -> core::cmp::Ordering {
+        for i in (0..5).rev() {
+            match self.0[i].cmp(&other.0[i]) {
+                core::cmp::Ordering::Equal => {}
+                ordering => return ordering,
+            }
+        }
+        core::cmp::Ordering::Equal
+    }
+}
+
+impl PartialOrd for ChainWork {
+    fn partial_cmp(&self, other: &Self) -> Option<core::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl ChainWork {
+    fn from_target(target: &[u8; 32]) -> Self {
+        let mut value = Self::default();
+        for (i, byte) in target.iter().rev().enumerate() {
+            value.0[i / 8] |= (*byte as u64) << ((i % 8) * 8);
+        }
+        value
+    }
+
+    fn add_one(&mut self) -> bool {
+        for limb in &mut self.0 {
+            let (next, overflow) = limb.overflowing_add(1);
+            *limb = next;
+            if !overflow { return true; }
+        }
+        false
+    }
+
+    fn shift_left_one_and_add_bit(&mut self, bit: u64) {
+        let mut carry = bit;
+        for limb in &mut self.0 {
+            let next_carry = *limb >> 63;
+            *limb = (*limb << 1) | carry;
+            carry = next_carry;
+        }
+        debug_assert_eq!(carry, 0);
+    }
+
+    fn subtract(&mut self, other: &Self) {
+        let mut borrow = false;
+        for i in 0..5 {
+            let (a, b1) = self.0[i].overflowing_sub(other.0[i]);
+            let (b, b2) = a.overflowing_sub(borrow as u64);
+            self.0[i] = b;
+            borrow = b1 || b2;
+        }
+        debug_assert!(!borrow);
+    }
+
+    fn set_bit(&mut self, bit: usize) {
+        self.0[bit / 64] |= 1u64 << (bit % 64);
+    }
+
+    fn checked_add(self, other: Self) -> Option<Self> {
+        let mut result = Self::default();
+        let mut carry = false;
+        for i in 0..5 {
+            let (a, c1) = self.0[i].overflowing_add(other.0[i]);
+            let (b, c2) = a.overflowing_add(carry as u64);
+            result.0[i] = b;
+            carry = c1 || c2;
+        }
+        if carry { None } else { Some(result) }
+    }
+}
+
+/// Computes exact per-block work: floor(2^256 / (target + 1)).
+/// Invalid compact targets contribute no work. The 320-bit long division
+/// explicitly represents the 2^256 numerator without truncation.
+pub fn target_to_work(target_bits: u32) -> ChainWork {
     if !is_valid_compact_target(target_bits) {
-        return 0;
+        return ChainWork::default();
     }
+
     let target = bits_to_target(target_bits);
-    // Work = 2^256 / (target + 1), capped to u128.
-    // Approximate by taking the most significant 128 target bits:
-    let mut top_val = 0u128;
-    for i in 0..16 {
-        top_val = (top_val << 8) | (target[i] as u128);
+    let mut divisor = ChainWork::from_target(&target);
+    // Valid compact targets have a clear sign bit and therefore fit below
+    // 2^255; adding one cannot overflow this 320-bit representation.
+    assert!(divisor.add_one(), "compact target plus one overflowed");
+
+    let mut remainder = ChainWork::default();
+    let mut quotient = ChainWork::default();
+    // Numerator is exactly 2^256.
+    for bit in (0..320).rev() {
+        remainder.shift_left_one_and_add_bit(if bit == 256 { 1 } else { 0 });
+        if remainder >= divisor {
+            remainder.subtract(&divisor);
+            quotient.set_bit(bit);
+        }
     }
-    if top_val == 0 {
-        u128::MAX
-    } else {
-        u128::MAX / (top_val + 1)
-    }
+    quotient
 }
 
 /// Local policy limit for automatic reorganizations (~8.3 minutes at 5-second blocks).
@@ -68,7 +154,7 @@ impl ForkChoiceSelector {
 
     /// Compares two competing branches. Returns true if `branch_b` has strictly more
     /// cumulative work than `branch_a`. Invalid compact targets invalidate the
-    /// candidate branch; sums saturate because this API intentionally caps work at u128.
+    /// candidate branch. Cumulative work is compared exactly using 320-bit arithmetic.
     pub fn is_heavier(branch_a: &[BlockHeader], branch_b: &[BlockHeader]) -> bool {
         if !is_well_formed_branch(branch_a) || !is_well_formed_branch(branch_b) {
             return false;
@@ -78,12 +164,16 @@ impl ForkChoiceSelector {
                 return false;
             }
         }
-        let work_a = branch_a.iter().fold(0u128, |sum, h| {
-            sum.saturating_add(target_to_work(h.target_bits))
+        let work_a = branch_a.iter().try_fold(ChainWork::default(), |sum, h| {
+            sum.checked_add(target_to_work(h.target_bits))
         });
-        let work_b = branch_b.iter().fold(0u128, |sum, h| {
-            sum.saturating_add(target_to_work(h.target_bits))
+        let work_b = branch_b.iter().try_fold(ChainWork::default(), |sum, h| {
+            sum.checked_add(target_to_work(h.target_bits))
         });
+        let (Some(work_a), Some(work_b)) = (work_a, work_b) else {
+            // Arithmetic overflow must never produce a chain-selection decision.
+            return false;
+        };
 
         if work_b > work_a {
             true
@@ -141,6 +231,28 @@ mod tests {
             header.nonce = header.nonce.wrapping_add(1);
         }
         panic!("test header did not meet its proof-of-work target");
+    }
+
+    #[test]
+    fn exact_work_uses_full_target_precision_and_wide_accumulation() {
+        // For 0x207fffff, floor(2^256 / (target + 1)) is exactly 2.
+        let easy = target_to_work(0x207fffff);
+        assert_eq!(easy.0, [2, 0, 0, 0, 0]);
+
+        // A harder target must contribute strictly more exact work.
+        let hard = target_to_work(INITIAL_TARGET_BITS);
+        assert!(hard > easy);
+
+        // Accumulation must not saturate at u128 or lose low-order work.
+        let total = (0..10_000).try_fold(ChainWork::default(), |sum, _| {
+            sum.checked_add(easy)
+        }).expect("320-bit work accumulator should not overflow");
+        assert_eq!(total.0, [20_000, 0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn exact_work_rejects_invalid_compact_target() {
+        assert_eq!(target_to_work(0x2100ffff), ChainWork::default());
     }
 
     #[test]
