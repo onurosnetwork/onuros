@@ -47,7 +47,7 @@ This document provides a transparent, auditable breakdown of what is cryptograph
 - **Regular RPC admission:** current canonical anchor is checked; coinbase maturity storage errors fail closed; note timelocks use median time past from recent canonical headers. CI must confirm these changes.
 - **Block import:** P2P block reception remains disabled until a production block/transaction proof verifier exists. Mining, pool, and Stratum paths likewise refuse canonical block commit when the verifier is unavailable.
 - **Dandelion++ Relay:** Transactions travel anonymously along stem lines before diffuse fluffing, breaking IP-to-transaction correlation.
-- **Cumulative Work Fork Choice:** Competing branches are evaluated using 128-bit work sums ($2^{256} / \text{target}$); heavier branches supersede shorter ones automatically.
+- **Cumulative Work Fork Choice:** Competing branches are evaluated using exact per-header work $\lfloor 2^{256} / (\text{target}+1) \rfloor$ and a checked 320-bit cumulative accumulator. Invalid compact targets and malformed/insufficient-PoW branches are rejected. This implementation is committed on the audit branch; CI validation is pending. The local reorganization-depth limit remains policy, not cryptographic finality.
 - **Atomic Rollback:** Reorgs revert blocks, resurrect spent nullifiers, and restore Merkle trees in a single atomic ACID write transaction.
 - **DAA & MTP Guards:** Damped proportional difficulty adjustment over 10-block windows, enforced with Median-Time-Past (11 blocks) and 2-hour future drift rejection.
 
