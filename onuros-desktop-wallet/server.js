@@ -6,18 +6,10 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
-const { exec, execSync } = require('child_process');
+const { exec } = require('child_process');
 
 const PORT = 3344;
-const DEFAULT_NODE_URL = 'https://explorer.onuros.com';
-const WALLET_DIR = path.join(process.env.USERPROFILE || process.env.HOME || '.', '.wormhole');
-const VAULT_FILE = path.join(WALLET_DIR, 'wallet.vault');
-const DB_FILE = path.join(WALLET_DIR, 'wallet.redb');
-
-if (!fs.existsSync(WALLET_DIR)) {
-  fs.mkdirSync(WALLET_DIR, { recursive: true });
-}
-
+const DEFAULT_NODE_URL = process.env.ONUROS_RPC_URL || 'http://127.0.0.1:8545';
 // In-memory active session state
 let session = {
   isUnlocked: false,
@@ -57,9 +49,23 @@ function fetchJson(url, options = {}) {
 }
 
 const server = http.createServer(async (req, res) => {
-  // Enable CORS for local client
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  const allowedHosts = new Set([`127.0.0.1:${PORT}`, `localhost:${PORT}`]);
+  if (!allowedHosts.has(req.headers.host)) {
+    res.writeHead(403, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: 'Host not allowed' }));
+    return;
+  }
+  const origin = req.headers.origin;
+  if (origin && origin !== `http://127.0.0.1:${PORT}` && origin !== `http://localhost:${PORT}`) {
+    res.writeHead(403, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: 'Origin not allowed' }));
+    return;
+  }
+  if (origin) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+  }
+  res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
 
   if (req.method === 'OPTIONS') {
@@ -68,7 +74,7 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  const url = new URL(req.url, `http://${req.headers.host}`);
+  const url = new URL(req.url, `http://127.0.0.1:${PORT}`);
 
   // Serve Static Frontend
   if (url.pathname === '/' || url.pathname === '/index.html') {
@@ -80,18 +86,16 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
-  // Parse JSON Body for POST
-  let body = {};
-  if (req.method === 'POST') {
-    try {
-      const buffers = [];
-      for await (const chunk of req) buffers.push(chunk);
-      body = JSON.parse(Buffer.concat(buffers).toString() || '{}');
-    } catch (e) {
-      res.writeHead(400, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ error: 'Invalid JSON body' }));
-      return;
-    }
+  // Wallet mutation endpoints are deliberately disabled: the previous
+  // implementation generated SHA-256 pseudo-addresses, fake notes, and
+  // fabricated transfer receipts without MAYO signatures or consensus proofs.
+  // Do not accept passwords, secrets, or transaction requests here.
+  if (url.pathname.startsWith('/api/') && !(url.pathname === '/api/status' && req.method === 'GET')) {
+    res.writeHead(503, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify({
+      error: 'Wallet operations are unavailable: real key derivation, encrypted vaults, authenticated note scanning, and consensus-verified transactions are not implemented.'
+    }));
+    return;
   }
 
   // REST API Routes
@@ -110,57 +114,15 @@ const server = http.createServer(async (req, res) => {
       hasVault,
       isUnlocked: session.isUnlocked,
       address: session.address,
-      balance: session.balance,
+      balance: null,
+      wallet_status: 'unavailable_not_implemented',
       nodeUrl: session.nodeUrl,
       nodeTip
     }));
     return;
   }
 
-  if (url.pathname === '/api/vault/create' && req.method === 'POST') {
-    const { password } = body;
-    if (!password || password.length < 6) {
-      res.writeHead(400, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ error: 'Password must be at least 6 characters' }));
-      return;
-    }
-
-    // Generate simulated MAYO-3 account address & keys deterministically
-    const crypto = require('crypto');
-    const salt = crypto.randomBytes(16);
-    const hash = crypto.pbkdf2Sync(password, salt, 100000, 32, 'sha256');
-    const address = 'ONRS_' + crypto.createHash('sha256').update(hash).digest('hex');
-    const ivk = crypto.createHash('sha256').update('ONRS_IVK_V1' + hash.toString('hex')).digest('hex');
-    const ovk = crypto.createHash('sha256').update('ONRS_OVK_V1' + hash.toString('hex')).digest('hex');
-
-    const vaultData = {
-      version: 1,
-      salt: salt.toString('hex'),
-      address,
-      ivk,
-      ovk,
-      encryptedSeed: hash.toString('hex'),
-      created_at: new Date().toISOString()
-    };
-
-    fs.writeFileSync(VAULT_FILE, JSON.stringify(vaultData, null, 2));
-
-    session.isUnlocked = true;
-    session.address = address;
-    session.ivk = ivk;
-    session.ovk = ovk;
-    session.balance = 0;
-    session.notes = [];
-
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ success: true, address, ivk, ovk }));
-    return;
-  }
-
-  if (url.pathname === '/api/vault/unlock' && req.method === 'POST') {
-    const { password } = body;
-    if (!fs.existsSync(VAULT_FILE)) {
-      res.writeHead(404, { 'Content-Type': 'application/json' });
+  res.writeHead(404, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ error: 'No wallet vault found. Please create one first.' }));
       return;
     }
@@ -354,11 +316,11 @@ const server = http.createServer(async (req, res) => {
 server.listen(PORT, '127.0.0.1', () => {
   const url = `http://127.0.0.1:${PORT}`;
   console.log('================================================================================');
-  console.log('       ONUROS WORMHOLE DESKTOP SHIELDED WALLET RUNNING');
+  console.log('       ONUROS DESKTOP WALLET PROTOTYPE (READ-ONLY MODE)');
   console.log('================================================================================');
   console.log(`  Local GUI:        ${url}`);
   console.log(`  Target Node:      ${DEFAULT_NODE_URL}`);
-  console.log(`  Vault Directory:  ${WALLET_DIR}`);
+  console.log('  Wallet actions:   Disabled until real cryptographic and consensus support exists');
   console.log('================================================================================');
 
   // Auto-launch default browser on Windows or Linux
