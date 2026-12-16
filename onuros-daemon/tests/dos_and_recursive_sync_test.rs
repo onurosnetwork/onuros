@@ -64,6 +64,7 @@ async fn test_multi_node_dos_pressure_recursive_sync_and_receipt_verification() 
                 state_root: [(h as u8); 32],
                 transactions_count: 1,
                 aggregate_proof_hash: [(h as u8); 32],
+                coinbase_commitment: [0; 32],
                 target_bits: INITIAL_TARGET_BITS,
                 nonce: h * 200,
             },
