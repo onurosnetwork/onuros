@@ -106,6 +106,65 @@ impl WormholeStore {
         })
     }
 
+    /// Computes the post-block note-tree root without committing any state.
+    /// The temporary write transaction is dropped, so this preview cannot mutate canonical storage.
+    pub fn preview_state_root(
+        &self,
+        public_inputs: &[onuros_protocol::WormholePublicInputs],
+        coinbase_commitment: &[u8; 32],
+    ) -> Result<[u8; 32], StorageError> {
+        let write_tx = self.db.begin_write()?;
+        let result = {
+            let mut leaves_tab = write_tx.open_table(NOTE_LEAVES_TABLE)?;
+            let mut nodes_tab = write_tx.open_table(MERKLE_NODES_TABLE)?;
+            let meta_tab = write_tx.open_table(METADATA_TABLE)?;
+            let mut note_count = match meta_tab.get(META_NOTE_COUNT)? {
+                Some(entry) => {
+                    let mut bytes = [0u8; 8];
+                    bytes.copy_from_slice(entry.value());
+                    u64::from_le_bytes(bytes)
+                }
+                None => 0,
+            };
+            let mut root = match meta_tab.get(META_STATE_ROOT)? {
+                Some(entry) => {
+                    let mut bytes = [0u8; 32];
+                    bytes.copy_from_slice(entry.value());
+                    bytes
+                }
+                None => self.state_tree.zero_root(),
+            };
+            let mut deltas = HashMap::new();
+            for inputs in public_inputs {
+                if inputs.output_commitment == [0u8; 32] {
+                    continue;
+                }
+                root = self.state_tree.append_with_deltas(
+                    &mut leaves_tab,
+                    &mut nodes_tab,
+                    &mut deltas,
+                    note_count,
+                    inputs.output_commitment,
+                )?;
+                note_count = note_count.checked_add(1)
+                    .ok_or(StorageError::InconsistentState("Note count overflow"))?;
+            }
+            if *coinbase_commitment != [0u8; 32] {
+                root = self.state_tree.append_with_deltas(
+                    &mut leaves_tab,
+                    &mut nodes_tab,
+                    &mut deltas,
+                    note_count,
+                    *coinbase_commitment,
+                )?;
+            }
+            root
+        };
+        // Explicitly drop the uncommitted transaction; all preview writes roll back.
+        drop(write_tx);
+        Ok(result)
+    }
+
     /// Atomically commits a new canonical block and updates all state indices in a single ACID transaction.
     pub fn commit_block(&self, block: &Block) -> Result<(), StorageError> {
         let write_tx = self.db.begin_write()?;
@@ -244,6 +303,14 @@ impl WormholeStore {
                 )?;
                 note_count = note_count.checked_add(1)
                     .ok_or(StorageError::InconsistentState("Note count overflow"))?;
+            }
+
+            // The header commits the resulting (post-block) state, including all
+            // transaction outputs and the miner-specific coinbase commitment.
+            if block.header.state_root != new_root {
+                return Err(StorageError::InconsistentState(
+                    "Block header state root does not match the resulting note tree",
+                ));
             }
 
             // 5. Store serialized block payload
