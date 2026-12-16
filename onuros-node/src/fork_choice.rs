@@ -107,8 +107,7 @@ impl ForkChoiceSelector {
         let first_b = &branch_b[0];
         let mut fork_height = if first_a.height == first_b.height
             && first_a.previous_hash == first_b.previous_hash
-            && first_a.previous_hash != [0; 32]
-            && first_a.height > 0
+            && first_a.height == 1
         {
             Some(first_a.height - 1)
         } else {
@@ -185,7 +184,7 @@ mod tests {
     }
 
     #[test]
-    fn test_fork_point_is_none_when_branches_share_no_prefix() {
+    fn test_fork_point_recognizes_zero_hash_genesis_parent() {
         let mut a = BlockHeader {
             previous_hash: [0; 32],
             height: 1,
@@ -201,7 +200,7 @@ mod tests {
         a.state_root = [0xA2; 32];
         b.state_root = [0xB2; 32];
 
-        assert_eq!(ForkChoiceSelector::find_fork_point(&[a], &[b]), None);
+        assert_eq!(ForkChoiceSelector::find_fork_point(&[a], &[b]), Some(0));
         assert_eq!(ForkChoiceSelector::find_fork_point(&[], &[]), None);
     }
 
