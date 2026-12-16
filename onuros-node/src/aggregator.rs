@@ -54,9 +54,17 @@ impl BlockAggregator {
     ) -> Result<Block, &'static str> {
         let mut public_inputs = Vec::with_capacity(transactions.len());
         let mut batch_nullifiers = HashSet::new();
+        let expected_anchor = self.state_tree.root();
 
-        // 1. Validate intra-batch consistency and state validity
+        // Validate every transaction before mutating canonical state. Do not rely
+        // on callers having passed through the mempool: this method is public.
         for tx in transactions {
+            tx.verify_integrity()
+                .map_err(|_| "Block contains a transaction that failed integrity validation")?;
+            if tx.public_inputs.anchor != expected_anchor {
+                return Err("Transaction anchor does not match the current canonical state root");
+            }
+
             let nf = tx.public_inputs.nullifier;
 
             // Reject intra-batch duplicate nullifiers
@@ -79,7 +87,11 @@ impl BlockAggregator {
         }
 
         let new_state_root = self.state_tree.root();
-        self.current_height += 1;
+        self.current_height = self.current_height
+            .checked_add(1)
+            .ok_or("Block height overflow")?;
+        let transaction_count = u32::try_from(public_inputs.len())
+            .map_err(|_| "Too many transactions for block header count")?;
 
         // 3. Generate aggregate proof frame
         let mut proof_hasher = blake3::Hasher::new();
@@ -100,7 +112,7 @@ impl BlockAggregator {
             height: self.current_height,
             timestamp,
             state_root: new_state_root,
-            transactions_count: public_inputs.len() as u32,
+            transactions_count: transaction_count,
             aggregate_proof_hash,
             coinbase_commitment: [0u8; 32], // Zero for non-mined mock blocks
             target_bits: crate::mining::INITIAL_TARGET_BITS,
