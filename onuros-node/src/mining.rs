@@ -100,12 +100,16 @@ pub struct BlockTemplate {
 impl BlockTemplate {
     /// Attempts to find a valid nonce satisfying target difficulty up to `max_iterations`.
     pub fn mine_solution(&self, start_nonce: u64, max_iterations: u64) -> Option<Block> {
+        if !is_valid_compact_target(self.target_bits) {
+            return None;
+        }
+        let transactions_count = u32::try_from(self.public_inputs.len()).ok()?;
         let mut header = BlockHeader {
             previous_hash: self.previous_hash,
             height: self.height,
             timestamp: self.timestamp,
             state_root: self.state_root,
-            transactions_count: self.public_inputs.len() as u32,
+            transactions_count,
             aggregate_proof_hash: self.aggregate_proof_hash,
             coinbase_commitment: self.shielded_coinbase_note.commitment(),
             target_bits: self.target_bits,
@@ -115,7 +119,10 @@ impl BlockTemplate {
         let target = bits_to_target(self.target_bits);
 
         for n in 0..max_iterations {
-            header.nonce = start_nonce.wrapping_add(n);
+            let Some(nonce) = start_nonce.checked_add(n) else {
+                break;
+            };
+            header.nonce = nonce;
             if header.hash() <= target {
                 return Some(Block {
                     header,
