@@ -178,7 +178,7 @@ fn test_tamper_multi_slot_dummy_with_value_fails_stark() {
     )
     .expect("tx");
 
-    let mut trace_mat = generate_multi_slot_trace(&tx, 8);
+    let mut trace_mat = generate_multi_slot_trace(&tx, 8).expect("valid multi-slot trace");
     let config = create_stark_config(2, 16);
     let air = MultiSlotTransitionAir;
 
@@ -190,6 +190,57 @@ fn test_tamper_multi_slot_dummy_with_value_fails_stark() {
         let verify_res = verify(&config, &air, &proof, &[]);
         assert!(verify_res.is_err(), "Forged non-zero value in dummy slot MUST be rejected");
     }
+}
+
+
+#[test]
+fn test_multi_slot_air_rejects_missing_final_row_marker() {
+    let mut rng = rand::rng();
+    let mut tree = IncrementalMerkleTree::new();
+    let sender = MayoKeyPair::generate(&mut rng).expect("sender");
+    let recipient = MayoKeyPair::generate(&mut rng).expect("recipient");
+    let input = Note::new(sender.public_key.address(), 100_000, [0x41; 32]);
+    let leaf = tree.append(input.commitment());
+    let proof = tree.prove(leaf).expect("proof");
+    let output = Note::new(recipient.public_key.address(), 90_000, [0x42; 32]);
+    let tx = TieredTransaction::create(
+        TransactionTier::Standard2x2, &sender,
+        vec![(input, [0x43; 32], proof)], vec![(output, [0u8; 64])],
+        tree.root(), 10_000, &mut rng,
+    ).expect("transaction");
+    let mut trace = generate_multi_slot_trace(&tx, 8).expect("trace");
+    for row in 0..8 {
+        trace.values[row * MULTI_SLOT_AIR_WIDTH + 5] = Val::new(0);
+    }
+    let config = create_stark_config(2, 16);
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        prove(&config, &MultiSlotTransitionAir, trace)
+    }));
+    assert!(matches!(result, Ok(Err(_))), "a trace without a terminal marker must be rejected");
+}
+
+#[test]
+fn test_multi_slot_air_rejects_early_final_row_marker() {
+    let mut rng = rand::rng();
+    let mut tree = IncrementalMerkleTree::new();
+    let sender = MayoKeyPair::generate(&mut rng).expect("sender");
+    let recipient = MayoKeyPair::generate(&mut rng).expect("recipient");
+    let input = Note::new(sender.public_key.address(), 100_000, [0x51; 32]);
+    let leaf = tree.append(input.commitment());
+    let proof = tree.prove(leaf).expect("proof");
+    let output = Note::new(recipient.public_key.address(), 90_000, [0x52; 32]);
+    let tx = TieredTransaction::create(
+        TransactionTier::Standard2x2, &sender,
+        vec![(input, [0x53; 32], proof)], vec![(output, [0u8; 64])],
+        tree.root(), 10_000, &mut rng,
+    ).expect("transaction");
+    let mut trace = generate_multi_slot_trace(&tx, 8).expect("trace");
+    trace.values[5] = Val::new(1);
+    let config = create_stark_config(2, 16);
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        prove(&config, &MultiSlotTransitionAir, trace)
+    }));
+    assert!(matches!(result, Ok(Err(_))), "an early terminal marker must be rejected");
 }
 
 #[test]
