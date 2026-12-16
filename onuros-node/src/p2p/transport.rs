@@ -15,6 +15,10 @@ const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(15);
 // This prevents idle sockets from occupying all bounded inbound connection slots.
 const P2P_IDLE_TIMEOUT: Duration = Duration::from_secs(300);
 
+fn blocks_response_within_limit(block_count: usize) -> bool {
+    block_count <= MAX_BLOCKS_PER_RESPONSE as usize
+}
+
 /// Reads a length-prefixed P2P message from an async stream.
 pub async fn read_p2p_message<R: AsyncReadExt + Unpin>(
     reader: &mut R,
@@ -151,7 +155,7 @@ pub async fn handle_p2p_connection(
                 // A peer must not exceed the maximum response size requested
                 // by this protocol version. Reject the whole response before
                 // invoking any block-import callbacks.
-                if blocks_payload.len() > MAX_BLOCKS_PER_RESPONSE as usize {
+                if !blocks_response_within_limit(blocks_payload.len()) {
                     tracing::warn!(
                         peer = %peer_addr,
                         received = blocks_payload.len(),
@@ -188,12 +192,12 @@ pub async fn handle_p2p_connection(
 
 #[cfg(test)]
 mod response_limit_tests {
-    use super::MAX_BLOCKS_PER_RESPONSE;
+    use super::blocks_response_within_limit;
 
     #[test]
-    fn blocks_response_limit_is_exactly_the_protocol_maximum() {
-        assert!(MAX_BLOCKS_PER_RESPONSE as usize == 500);
-        assert!((MAX_BLOCKS_PER_RESPONSE as usize) <= u16::MAX as usize);
+    fn blocks_response_accepts_limit_and_rejects_one_over() {
+        assert!(blocks_response_within_limit(500));
+        assert!(!blocks_response_within_limit(501));
     }
 }
 
