@@ -27,9 +27,14 @@ impl TemplateManager {
     /// Publishes a newly assembled template from provers and increments version.
     pub fn update_template(&self, template: BlockTemplate) {
         let mut ver = self.current_version.write();
-        *ver += 1;
-        let version = *ver;
-        *self.active_template.write() = Some((version, template));
+        let Some(next_version) = ver.checked_add(1) else {
+            // Exhaustion must invalidate work instead of panicking or
+            // reusing a version that could make an old solution appear fresh.
+            *self.active_template.write() = None;
+            return;
+        };
+        *ver = next_version;
+        *self.active_template.write() = Some((next_version, template));
     }
 
     /// Fetches the latest work template for miners.
@@ -90,6 +95,9 @@ pub const MAX_POOL_ROUND_SHARES: usize = 20_000;
 
 /// Evaluates whether a candidate block header satisfies a specific share difficulty target.
 pub fn check_share_pow(header: &BlockHeader, share_target_bits: u32) -> bool {
+    if !crate::mining::is_valid_compact_target(share_target_bits) {
+        return false;
+    }
     let hash = header.hash();
     let target = crate::mining::bits_to_target(share_target_bits);
     hash <= target
@@ -425,5 +433,42 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn invalid_compact_share_target_is_rejected() {
+        let header = BlockHeader {
+            previous_hash: [0; 32],
+            height: 1,
+            timestamp: 1_700_000_000,
+            state_root: [0; 32],
+            transactions_count: 0,
+            aggregate_proof_hash: [0; 32],
+            coinbase_commitment: [0; 32],
+            target_bits: 0x207fffff,
+            nonce: 0,
+        };
+        assert!(!check_share_pow(&header, 0x2100ffff));
+        assert!(!check_share_pow(&header, 0));
+    }
+
+    #[test]
+    fn template_version_exhaustion_invalidates_active_work() {
+        let manager = TemplateManager::new();
+        *manager.current_version.write() = u64::MAX;
+        let note = Note::new(MayoAddress([1; 32]), 1, [2; 32]);
+        manager.update_template(BlockTemplate {
+            height: 1,
+            previous_hash: [0; 32],
+            timestamp: 1,
+            target_bits: 0x207fffff,
+            state_root: [0; 32],
+            public_inputs: Vec::new(),
+            aggregate_proof: Vec::new(),
+            aggregate_proof_hash: [0; 32],
+            coinbase_reward: 1,
+            shielded_coinbase_note: note,
+        });
+        assert!(manager.get_active_work().is_none());
+    }
+
 }
 
