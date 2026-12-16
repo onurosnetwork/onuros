@@ -393,7 +393,7 @@ mod tests {
 
     #[test]
     fn test_invalid_compact_target_never_receives_maximum_work() {
-        assert_eq!(target_to_work(0x2100ffff), 0);
+        assert_eq!(target_to_work(0x2100ffff), ChainWork::default());
 
         let valid = mine_header(BlockHeader {
             previous_hash: [0; 32],
