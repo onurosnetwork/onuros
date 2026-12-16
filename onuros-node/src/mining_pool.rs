@@ -83,12 +83,14 @@ impl TemplateManager {
         }
 
         // 2. Build candidate header with miner's nonce and coinbase
+        let transactions_count = u32::try_from(template.public_inputs.len())
+            .map_err(|_| "Too many transactions in block template")?;
         let header = BlockHeader {
             previous_hash: template.previous_hash,
             height: template.height,
             timestamp: template.timestamp,
             state_root: template.state_root,
-            transactions_count: template.public_inputs.len() as u32,
+            transactions_count,
             aggregate_proof_hash: template.aggregate_proof_hash,
             coinbase_commitment: miner_coinbase_note.commitment(),
             target_bits: template.target_bits,
