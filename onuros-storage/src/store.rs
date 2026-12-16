@@ -12,8 +12,9 @@ use thiserror::Error;
 use onuros_node::{Block, BlockHeader};
 use onuros_protocol::MerkleProof;
 
-/// Maximum consensus reorganization depth (100 blocks = ~8.3 minutes).
-/// Blocks older than 100 blocks are considered finalized and cannot be rolled back.
+/// Maximum local rollback depth (100 blocks, approximately 8.3 minutes at target cadence).
+/// This is an operational storage limit, not consensus finality: it does not prove that
+/// blocks older than this depth are globally irreversible or cryptographically finalized.
 pub const MAX_REORG_DEPTH: u64 = 100;
 
 #[derive(Error, Debug)]
