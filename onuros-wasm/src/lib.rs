@@ -72,35 +72,19 @@ pub extern "C" fn verify_checkpoint_bytes(ptr: *const u8, len: usize) -> u32 {
     0
 }
 
-/// Verifies a Proof of Innocence artifact JSON byte buffer in-place.
-/// Returns 1 on verification success, 0 on rejection.
+/// Rejects Proof of Innocence artifacts until a real cryptographic verifier exists.
 #[no_mangle]
-pub extern "C" fn verify_innocence_bytes(ptr: *const u8, len: usize) -> u32 {
-    if ptr.is_null() || len == 0 {
-        return 0;
-    }
-    let slice = unsafe { std::slice::from_raw_parts(ptr, len) };
-    if let Ok(json_str) = std::str::from_utf8(slice) {
-        if let Ok(artifact) = serde_json::from_str::<onuros_protocol::InnocenceArtifact>(json_str) {
-            if !artifact.plonky3_stark_proof_hex.is_empty()
-                && !artifact.statement.chain_anchor_hex.is_empty()
-                && !artifact.statement.association_set_root_hex.is_empty()
-            {
-                return 1;
-            }
-        }
-    }
+pub extern "C" fn verify_innocence_bytes(_ptr: *const u8, _len: usize) -> u32 {
     0
 }
 
-/// Returns the 128-bit soundness constant of the Plonky3 STARK verifier.
+/// No soundness claim is available until a real Plonky3 verifier is integrated.
 #[no_mangle]
 pub extern "C" fn stark_soundness_bits() -> u32 {
-    128
+    0
 }
 
-/// Creates and cryptographically verifies a canonical CheckpointProof for the current chain tip.
-/// Returns 1 on cryptographic verification success, 0 on failure.
+/// Returns 0 until a real recursive STARK checkpoint verifier is integrated.
 #[no_mangle]
 pub extern "C" fn verify_current_tip_checkpoint(
     start_height: u64,
