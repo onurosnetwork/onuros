@@ -25,7 +25,7 @@ pub fn select_coins(
 
     let mut unspent: Vec<_> = notes
         .iter()
-        .filter(|n| !n.is_spent && n.pending_tx_hash_hex.is_empty() && n.value > 0)
+        .filter(|n| n.is_confirmed && !n.is_spent && n.pending_tx_hash_hex.is_empty() && n.value > 0)
         .cloned()
         .collect();
     // Sort descending by note value to minimize number of inputs.
