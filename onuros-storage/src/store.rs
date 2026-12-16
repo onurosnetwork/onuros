@@ -420,7 +420,9 @@ impl WormholeStore {
         let coinbase_tab = read_tx.open_table(COINBASE_TABLE)?;
         if let Some(entry) = coinbase_tab.get(commitment)? {
             let mined_height = entry.value();
-            let mature_at = mined_height + maturity_window;
+            let mature_at = mined_height
+                .checked_add(maturity_window)
+                .ok_or(StorageError::InconsistentState("Coinbase maturity height overflow"))?;
             if current_height < mature_at {
                 return Ok(Some(mature_at));
             }
