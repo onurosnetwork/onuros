@@ -2,8 +2,8 @@
 //!
 //! Provides direct compatibility with GPU mining rigs, HiveOS, RaveOS, and ASIC hardware.
 
-use crate::circuit_prover::CircuitProver;
 use mayo_core::MayoAddress;
+use onuros_node::TemplateManager;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -46,7 +46,7 @@ impl StratumServer {
     }
 
     pub async fn start(self: Arc<Self>) {
-        info!("Stratum TCP Mining Bridge listening on {}", self.bind_addr);
+        info!("Stratum endpoint listening on {} (pool share submissions disabled)", self.bind_addr);
         let listener = match TcpListener::bind(&self.bind_addr).await {
             Ok(l) => l,
             Err(e) => {
