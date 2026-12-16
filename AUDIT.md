@@ -42,3 +42,6 @@ This document provides a transparent, auditable breakdown of what is cryptograph
 ### C. Development & Testing Status
 - **Plonky3 Version:** Pinned to `p3-* = "=0.8.0"` over KoalaBear field ($p = 2^{31} - 2^{24} + 1$).
 - **Test Coverage:** 59 automated unit, integration, and chaos tests passing in release mode with zero compiler warnings.
+
+
+| **Tiered Transaction Host Validation** | **Hardening committed — validation pending** | Enforces tier-sized nullifier and output-commitment vectors before indexing, rejects unsupported flags, and uses checked arithmetic for input/output totals and fee addition. | Added malformed-vector and unsupported-flag regression tests; CI validation pending. Dummy-slot statement binding and full transaction AIR binding remain open. |
