@@ -908,7 +908,7 @@ mod tests {
                 height: 1,
                 timestamp: 1_700_000_000,
                 state_root: [0; 32],
-                transactions_count: 3,
+                transactions_count: 4,
                 aggregate_proof_hash: [0; 32],
                 coinbase_commitment: [0; 32],
                 target_bits: 0x207fffff,
@@ -936,6 +936,13 @@ mod tests {
                     fee: 0,
                     flags: 0,
                 },
+                WormholePublicInputs {
+                    anchor: initial_root,
+                    nullifier: [0xA3; 32],
+                    output_commitment: [0; 32],
+                    fee: 0,
+                    flags: 0,
+                },
             ],
             aggregate_proof: Vec::new(),
         };
@@ -944,6 +951,7 @@ mod tests {
         assert_eq!(store.get_note_count().expect("note count"), 3);
         assert!(store.is_nullifier_spent(&[0xA1; 32]).expect("nf A1"));
         assert!(store.is_nullifier_spent(&[0xA2; 32]).expect("nf A2"));
+        assert!(store.is_nullifier_spent(&[0xA3; 32]).expect("nf A3"));
         assert!(!store.is_nullifier_spent(&[0; 32]).expect("zero sentinel"));
         for (index, commitment) in [[0xB1; 32], [0xB2; 32], [0xB3; 32]].iter().enumerate() {
             let proof = store.get_merkle_proof(index as u64).expect("output proof");
