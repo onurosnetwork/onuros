@@ -310,14 +310,8 @@ fn test_tamper_checkpoint_initial_root_mismatch_fails() {
     )
     .is_err());
 
-    let metadata = onuros_protocol::CheckpointProof::create(
-        1,
-        10,
-        initial_root,
-        final_root,
-        [0xAA; 32],
-        100,
-    );
+    let metadata =
+        onuros_protocol::CheckpointProof::create(1, 10, initial_root, final_root, [0xAA; 32], 100);
     assert!(metadata.recursive_proof_bytes.is_empty());
     assert!(metadata.verify_checkpoint().is_err());
     assert!(onuros_circuit::stark_engine::verify_checkpoint_recursive(&metadata).is_err());
