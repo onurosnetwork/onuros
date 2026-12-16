@@ -413,6 +413,9 @@ impl WormholeStore {
 
     /// Fetches the last `count` block headers in ascending order for DAA difficulty computation.
     pub fn get_recent_headers(&self, count: usize) -> Result<Vec<BlockHeader>, StorageError> {
+        if count == 0 {
+            return Ok(Vec::new());
+        }
         let tip = self.get_chain_tip()?;
         let (current_height, _) = match tip {
             Some(t) => t,
@@ -725,9 +728,17 @@ impl WormholeStore {
     pub fn get_block_filters(&self, start_height: u64, count: u64) -> Result<Vec<(u64, [u8; 32])>, StorageError> {
         let read_tx = self.db.begin_read()?;
         let filters_tab = read_tx.open_table(COMPACT_FILTERS_TABLE)?;
-        let mut result = Vec::with_capacity(count as usize);
+        if count == 0 {
+            return Ok(Vec::new());
+        }
+        let capacity = usize::try_from(count)
+            .map_err(|_| StorageError::InconsistentState("Filter count exceeds addressable memory"))?;
+        let end_height = start_height
+            .checked_add(count)
+            .ok_or(StorageError::InconsistentState("Filter range height overflow"))?;
+        let mut result = Vec::with_capacity(capacity);
 
-        for h in start_height..(start_height + count) {
+        for h in start_height..end_height {
             if let Some(entry) = filters_tab.get(h)? {
                 let mut filter_bytes = [0u8; 32];
                 filter_bytes.copy_from_slice(entry.value());
@@ -1161,6 +1172,22 @@ mod tests {
 
         assert_eq!(store.rollback_to_height(0).unwrap(), 1);
         assert_eq!(store.is_coinbase_immature(&commitment, 100, 60).unwrap(), None);
+    }
+
+    #[test]
+    fn zero_length_header_and_filter_queries_are_empty() {
+        let store = WormholeStore::open_ephemeral().expect("open store");
+        assert!(store.get_recent_headers(0).unwrap().is_empty());
+        assert!(store.get_block_filters(0, 0).unwrap().is_empty());
+    }
+
+    #[test]
+    fn block_filter_range_rejects_height_overflow() {
+        let store = WormholeStore::open_ephemeral().expect("open store");
+        assert!(matches!(
+            store.get_block_filters(u64::MAX, 1),
+            Err(StorageError::InconsistentState("Filter range height overflow"))
+        ));
     }
 
 }
