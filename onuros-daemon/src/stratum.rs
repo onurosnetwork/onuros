@@ -24,23 +24,14 @@ struct StratumResponse {
     error: Option<serde_json::Value>,
 }
 
-#[derive(Serialize, Deserialize, Debug)]
-struct StratumNotification {
-    id: Option<serde_json::Value>,
-    method: String,
-    params: Vec<serde_json::Value>,
-}
-
 pub struct StratumServer {
     bind_addr: String,
-    template_manager: Arc<TemplateManager>,
 }
 
 impl StratumServer {
-    pub fn new(bind_addr: &str, template_manager: Arc<TemplateManager>) -> Self {
+    pub fn new(bind_addr: &str, _template_manager: Arc<TemplateManager>) -> Self {
         Self {
             bind_addr: bind_addr.to_string(),
-            template_manager,
         }
     }
 
@@ -73,9 +64,6 @@ impl StratumServer {
         info!("Stratum client connected: {}", peer_addr);
         let (reader, mut writer) = socket.into_split();
         let mut lines = BufReader::new(reader).lines();
-
-        let mut authenticated_address: Option<MayoAddress> = None;
-        let mut worker_name = format!("{}", peer_addr);
 
         while let Ok(Some(line)) = lines.next_line().await {
             let line = line.trim();
