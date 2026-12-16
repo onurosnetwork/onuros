@@ -145,10 +145,7 @@ impl BlockAssemblerService {
             .unwrap_or_default();
         let target_bits = onuros_node::calculate_next_target_bits(&recent_headers);
 
-        let total_fees: u64 = valid_txs.iter()
-            .filter(|tx| (tx.public_inputs.flags & onuros_protocol::FLAG_HASH_FOR_GAS) == 0)
-            .map(|tx| tx.public_inputs.fee)
-            .sum();
+        let total_fees: u64 = valid_txs.iter().map(|tx| tx.public_inputs.fee).sum();
         let block_reward = onuros_node::calculate_block_reward(next_height)
             .saturating_add(total_fees);
 
