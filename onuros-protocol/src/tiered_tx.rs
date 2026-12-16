@@ -474,4 +474,42 @@ mod tests {
         let decoded_pi = TieredPublicInputs::decode(&bytes).expect("decode pi");
         assert_eq!(tx.public_inputs, decoded_pi);
     }
+    #[test]
+    fn test_integrity_rejects_malformed_public_statement_lengths_without_panicking() {
+        let mut rng = rand::rng();
+        let mut tree = IncrementalMerkleTree::new();
+        let sender = MayoKeyPair::generate(&mut rng).expect("sender");
+        let recipient = MayoKeyPair::generate(&mut rng).expect("recipient");
+        let input = Note::new(sender.public_key.address(), 100_000, [0x61; 32]);
+        let leaf = tree.append(input.commitment());
+        let proof = tree.prove(leaf).expect("proof");
+        let output = Note::new(recipient.public_key.address(), 90_000, [0x62; 32]);
+        let base = TieredTransaction::create(
+            TransactionTier::Standard2x2, &sender,
+            vec![(input, [0x63; 32], proof)], vec![(output, [0u8; 64])],
+            tree.root(), 10_000, &mut rng,
+        ).expect("transaction");
+
+        let mut missing_nullifier = base.clone();
+        missing_nullifier.public_inputs.nullifiers.pop();
+        assert_eq!(
+            missing_nullifier.verify_integrity(),
+            Err("Nullifier count does not match tier slot count")
+        );
+
+        let mut missing_commitment = base.clone();
+        missing_commitment.public_inputs.output_commitments.pop();
+        assert_eq!(
+            missing_commitment.verify_integrity(),
+            Err("Output commitment count does not match tier slot count")
+        );
+
+        let mut unsupported_flags = base;
+        unsupported_flags.public_inputs.flags = 1;
+        assert_eq!(
+            unsupported_flags.verify_integrity(),
+            Err("Unsupported tiered transaction flags")
+        );
+    }
+
 }
