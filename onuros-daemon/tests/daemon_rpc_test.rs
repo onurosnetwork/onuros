@@ -127,14 +127,13 @@ async fn test_daemon_rpc_endpoints_and_block_production() {
 
     assert_eq!(dup_response.status(), StatusCode::BAD_REQUEST);
 
-    // 5. Produce Block using BlockAssemblerService
+    // 5. Block production must fail closed until a genuine aggregate prover exists.
     let assembler = BlockAssemblerService::new(store.clone(), mempool.clone(), ws_sender.clone());
-    let produced = assembler.produce_block(10).expect("produce block").expect("block produced");
-    assert_eq!(produced.header.height, 1);
-    assert_eq!(produced.header.transactions_count, 1);
-    assert_eq!(mempool.len(), 0);
+    let production_error = assembler.produce_block(10).expect_err("proof generation must be disabled");
+    assert!(production_error.contains("aggregate STARK proving is disabled"));
+    assert_eq!(mempool.len(), 1, "failed proof generation must preserve pending transactions");
 
-    // 6. Query GET /v1/chain/block/1
+    // 6. No block may be committed without a genuine aggregate proof.
     let block_response = app
         .clone()
         .oneshot(
@@ -146,7 +145,7 @@ async fn test_daemon_rpc_endpoints_and_block_production() {
         .await
         .unwrap();
 
-    assert_eq!(block_response.status(), StatusCode::OK);
+    assert_eq!(block_response.status(), StatusCode::NOT_FOUND);
 
     // 7. Re-submitting the same tx now that it's on-chain -> must be rejected by O(1) nullifier check
     let spent_response = app
