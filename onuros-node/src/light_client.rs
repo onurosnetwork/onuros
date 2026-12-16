@@ -92,14 +92,8 @@ mod tests {
     #[test]
     fn light_client_rejects_unverified_checkpoint_and_unanchored_headers() {
         let mut client = LightClient::new();
-        let checkpoint = CheckpointProof::create(
-            0,
-            1000,
-            [0x01; 32],
-            [0x55; 32],
-            [0xAA; 32],
-            50_000,
-        );
+        let checkpoint =
+            CheckpointProof::create(0, 1000, [0x01; 32], [0x55; 32], [0xAA; 32], 50_000);
         assert!(client.install_checkpoint(checkpoint).is_err());
         assert_eq!(client.verified_state_root(), None);
 
