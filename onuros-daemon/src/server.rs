@@ -123,6 +123,7 @@ pub fn create_router(state: AppState) -> Router {
 }
 
 /// POST /v1/tx/submit
+#[allow(dead_code)] // Intentionally disconnected until its complete validation path is implemented.
 async fn submit_transaction(
     State(state): State<AppState>,
     Json(payload): Json<TxSubmitRequest>,
@@ -368,6 +369,7 @@ async fn submit_transaction(
 }
 
 /// POST /v1/tx/tiered/submit
+#[allow(dead_code)] // Intentionally disconnected until its complete validation path is implemented.
 async fn submit_tiered_transaction(
     State(state): State<AppState>,
     Json(payload): Json<TieredTxSubmitRequest>,
@@ -473,6 +475,7 @@ async fn submit_tiered_transaction(
 }
 
 /// POST /v1/faucet/claim
+#[allow(dead_code)] // Intentionally disconnected until its complete validation path is implemented.
 async fn claim_faucet(
     State(state): State<AppState>,
     Json(payload): Json<FaucetClaimRequest>,
@@ -818,6 +821,7 @@ async fn get_merkle_proof_by_commitment_route(
 }
 
 /// POST /v1/chain/checkpoint/verify
+#[allow(dead_code)] // Intentionally disconnected until its complete validation path is implemented.
 async fn verify_checkpoint_route(
     Json(payload): Json<CheckpointProof>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
@@ -893,6 +897,7 @@ async fn get_block_filters_route(
 }
 
 /// POST /v1/wallet/notes/scan
+#[allow(dead_code)] // Intentionally disconnected until its complete validation path is implemented.
 async fn scan_notes_for_address(
     State(state): State<AppState>,
     Json(payload): Json<NoteScanRequest>,
@@ -922,6 +927,7 @@ async fn scan_notes_for_address(
 }
 
 /// POST /v1/wallet/notes/fuzzy-scan
+#[allow(dead_code)] // Intentionally disconnected until its complete validation path is implemented.
 async fn fuzzy_scan_route(
     State(state): State<AppState>,
     Json(payload): Json<FuzzySyncQuery>,
@@ -949,7 +955,7 @@ async fn fuzzy_scan_route(
     }
 
     // Decoy padding: Pad response to a multiple of 16 (minimum 16) to prevent side-channel traffic analysis
-    let padded_target = ((candidates.len() + 15) / 16).max(1) * 16;
+    let padded_target = candidates.len().div_ceil(16).max(1) * 16;
     let mut decoy_idx = 0u64;
     while candidates.len() < padded_target {
         let mut decoy_hasher = blake3::Hasher::new();
@@ -988,6 +994,7 @@ async fn handle_websocket_connection(
 }
 
 /// GET /v1/mining/work
+#[allow(dead_code)] // Intentionally disconnected until its complete validation path is implemented.
 async fn get_mining_work(
     State(state): State<AppState>,
     axum::extract::Query(params): axum::extract::Query<std::collections::HashMap<String, String>>,
@@ -1049,6 +1056,7 @@ async fn get_mining_work(
 }
 
 /// POST /v1/mining/submit
+#[allow(dead_code)] // Intentionally disconnected until its complete validation path is implemented.
 async fn submit_mining_solution(
     State(state): State<AppState>,
     Json(payload): Json<MiningSubmitRequest>,
@@ -1149,6 +1157,7 @@ async fn submit_mining_solution(
 }
 
 /// POST /v1/mining/share
+#[allow(dead_code)] // Intentionally disconnected until its complete validation path is implemented.
 async fn submit_pool_share(
     State(state): State<AppState>,
     Json(payload): Json<ShareSubmitRequest>,
@@ -1283,6 +1292,7 @@ async fn get_pool_stats_route(
 }
 
 /// POST /v1/compliance/verify
+#[allow(dead_code)] // Intentionally disconnected until its complete validation path is implemented.
 async fn verify_compliance_route(
     State(state): State<AppState>,
     Json(payload): Json<ComplianceVerifyRequest>,
