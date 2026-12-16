@@ -40,7 +40,6 @@ default = ["std"]
 std = [
     "mayo-core/std",
     "onuros-protocol/std",
-    "onuros-circuit/std",
     "onuros-storage/std",
     "onuros-node/std",
     "onuros-wallet/std",
