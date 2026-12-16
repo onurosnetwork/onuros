@@ -89,7 +89,13 @@ fn test_tamper_balance_conservation_fails_stark_constraints() {
 
     let trace = RowMajorMatrix::new(values, WORMHOLE_AIR_WIDTH);
 
-    assert_invalid_trace_rejected!(&config, &air, trace, &[], "invalid witness must not yield a verified proof");
+    assert_invalid_trace_rejected!(
+        &config,
+        &air,
+        trace,
+        &[],
+        "invalid witness must not yield a verified proof"
+    );
 }
 
 #[test]
@@ -106,7 +112,13 @@ fn test_tamper_field_overflow_inflation_fails_stark() {
 
     let trace = RowMajorMatrix::new(values, WORMHOLE_AIR_WIDTH);
 
-    assert_invalid_trace_rejected!(&config, &air, trace, &[], "invalid witness must not yield a verified proof");
+    assert_invalid_trace_rejected!(
+        &config,
+        &air,
+        trace,
+        &[],
+        "invalid witness must not yield a verified proof"
+    );
 }
 
 #[test]
@@ -123,7 +135,13 @@ fn test_edge_case_value_boundary_2_pow_29_rejected() {
     values[4] = Val::new(1); // active
 
     let trace = RowMajorMatrix::new(values, WORMHOLE_AIR_WIDTH);
-    assert_invalid_trace_rejected!(&config, &air, trace, &[], "invalid witness must not yield a verified proof");
+    assert_invalid_trace_rejected!(
+        &config,
+        &air,
+        trace,
+        &[],
+        "invalid witness must not yield a verified proof"
+    );
 }
 
 #[test]
@@ -138,7 +156,13 @@ fn test_tamper_mayo_air_quadratic_evaluation_fails_stark() {
     let mut trace_mat = generate_mayo_air_trace(&terms, 8);
     trace_mat.values[4] = Val::new(99999);
 
-    assert_invalid_trace_rejected!(&config, &air, trace_mat, &[], "invalid witness must not yield a verified proof");
+    assert_invalid_trace_rejected!(
+        &config,
+        &air,
+        trace_mat,
+        &[],
+        "invalid witness must not yield a verified proof"
+    );
 }
 
 #[test]
@@ -150,7 +174,13 @@ fn test_edge_case_mayo_air_out_of_field_nibble_rejected() {
     let terms = vec![(Val::new(16), Val::new(5), Val::new(2), Val::new(1))];
     let trace_mat = generate_mayo_air_trace(&terms, 8);
 
-    assert_invalid_trace_rejected!(&config, &air, trace_mat, &[], "invalid witness must not yield a verified proof");
+    assert_invalid_trace_rejected!(
+        &config,
+        &air,
+        trace_mat,
+        &[],
+        "invalid witness must not yield a verified proof"
+    );
 }
 
 #[test]
@@ -186,7 +216,13 @@ fn test_tamper_multi_slot_dummy_with_value_fails_stark() {
     // Forged witness: Give dummy slot 1 a non-zero value of 50,000
     trace_mat.values[MULTI_SLOT_AIR_WIDTH + 0] = Val::new(50_000);
 
-    assert_invalid_trace_rejected!(&config, &air, trace_mat, &[], "invalid witness must not yield a verified proof");
+    assert_invalid_trace_rejected!(
+        &config,
+        &air,
+        trace_mat,
+        &[],
+        "invalid witness must not yield a verified proof"
+    );
 }
 
 #[test]
@@ -201,7 +237,13 @@ fn test_edge_case_recursive_air_continuity_tamper_rejected() {
     let config = create_stark_config(2, 16);
     let air = RecursiveAggregationAir;
 
-    assert_invalid_trace_rejected!(&config, &air, trace_mat, &[], "invalid witness must not yield a verified proof");
+    assert_invalid_trace_rejected!(
+        &config,
+        &air,
+        trace_mat,
+        &[],
+        "invalid witness must not yield a verified proof"
+    );
 }
 
 #[test]
@@ -217,7 +259,13 @@ fn test_edge_case_recursive_air_ood_quotient_non_zero_rejected() {
     let config = create_stark_config(2, 16);
     let air = RecursiveAggregationAir;
 
-    assert_invalid_trace_rejected!(&config, &air, trace_mat, &[], "invalid witness must not yield a verified proof");
+    assert_invalid_trace_rejected!(
+        &config,
+        &air,
+        trace_mat,
+        &[],
+        "invalid witness must not yield a verified proof"
+    );
 }
 
 #[test]
