@@ -4,7 +4,8 @@
 //! accepted proof magic/length checks as verification. Those operations are
 //! not cryptographic proving or verification and must not be used by consensus.
 
-use onuros_node::Block;
+use onuros_node::block::{Block, BlockHeader};
+use onuros_node::mining::INITIAL_TARGET_BITS;
 use onuros_protocol::WormholeTransaction;
 
 /// Reserved legacy identifier. It must never be treated as proof authenticity.
@@ -58,7 +59,17 @@ mod tests {
         assert!(CircuitProver::assemble_aggregate_stark_proof(1, &[]).is_err());
 
         let block = Block {
-            header: Default::default(),
+            header: BlockHeader {
+                previous_hash: [0; 32],
+                height: 0,
+                timestamp: 0,
+                state_root: [0; 32],
+                transactions_count: 0,
+                aggregate_proof_hash: [0; 32],
+                coinbase_commitment: [0; 32],
+                target_bits: INITIAL_TARGET_BITS,
+                nonce: 0,
+            },
             public_inputs: Vec::new(),
             aggregate_proof: vec![0xAB; 150_000],
         };
