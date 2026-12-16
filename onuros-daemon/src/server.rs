@@ -432,49 +432,20 @@ async fn scan_notes_for_address(
 
 /// POST /v1/wallet/notes/fuzzy-scan
 async fn fuzzy_scan_route(
-    State(state): State<AppState>,
-    Json(payload): Json<FuzzySyncQuery>,
+    State(_state): State<AppState>,
+    Json(_payload): Json<FuzzySyncQuery>,
 ) -> Result<Json<Vec<FuzzyNoteCandidate>>, (StatusCode, String)> {
-    let total_notes = state
-        .store
-        .get_note_count()
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    let max = payload.max_results.clamp(16, 1000);
-    let mut candidates = Vec::new();
-
-    for idx in payload.start_leaf_index..total_notes {
-        if candidates.len() >= max {
-            break;
-        }
-        if let Ok(proof) = state.store.get_merkle_proof(idx) {
-            let bucket = u16::from_be_bytes([proof.siblings[0][0], proof.siblings[0][1]]);
-            if bucket == payload.bucket_id {
-                candidates.push(FuzzyNoteCandidate {
-                    leaf_index: idx,
-                    commitment: proof.siblings[0],
-                });
-            }
-        }
-    }
-
-    // Decoy padding: Pad response to a multiple of 16 (minimum 16) to prevent side-channel traffic analysis
-    let padded_target = ((candidates.len() + 15) / 16).max(1) * 16;
-    let mut decoy_idx = 0u64;
-    while candidates.len() < padded_target {
-        let mut decoy_hasher = blake3::Hasher::new();
-        decoy_hasher.update(b"ONRS_DECOY_NOTE_V1");
-        decoy_hasher.update(&payload.bucket_id.to_be_bytes());
-        decoy_hasher.update(&decoy_idx.to_le_bytes());
-        let decoy_cm = *decoy_hasher.finalize().as_bytes();
-
-        candidates.push(FuzzyNoteCandidate {
-            leaf_index: u64::MAX - decoy_idx,
-            commitment: decoy_cm,
-        });
-        decoy_idx += 1;
-    }
-
-    Ok(Json(candidates))
+    // The current state tree stores note commitments only. It does not store
+    // an address-derived scan tag, and a Merkle sibling is not the leaf
+    // commitment or an address bucket. The previous implementation compared
+    // the first sibling hash to the requested bucket and returned that sibling
+    // as a candidate commitment, which could never implement correct note
+    // discovery. Disable this endpoint until authenticated, privacy-preserving
+    // scan tags are included in the note/state design.
+    Err((
+        StatusCode::SERVICE_UNAVAILABLE,
+        "Fuzzy note scanning is unavailable: consensus-authenticated address scan tags are not implemented".to_string(),
+    ))
 }
 
 /// GET /v1/ws
