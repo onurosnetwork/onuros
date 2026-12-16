@@ -1,6 +1,7 @@
 //! HTTP REST and WebSocket API Server
 
 use crate::assembler::BlockAssemblerService;
+use crate::circuit_prover::CircuitProver;
 use crate::types::*;
 use axum::{
     extract::{
@@ -881,6 +882,10 @@ async fn submit_mining_solution(
     let block_hash_hex = hex::encode(block.header.hash());
 
     // Commit block to storage
+    CircuitProver::verify_block_stark_proof(&block).map_err(|_| (
+        StatusCode::SERVICE_UNAVAILABLE,
+        "Block proof verification is unavailable; refusing to commit an unverified block".to_string(),
+    ))?;
     state.store.commit_block(&block)
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to commit block: {}", e)))?;
 
@@ -966,7 +971,11 @@ async fn submit_pool_share(
             let block_hash_hex = hex::encode(block.header.hash());
 
             // Commit block to storage
-            state.store.commit_block(&block)
+            CircuitProver::verify_block_stark_proof(&block).map_err(|_| (
+        StatusCode::SERVICE_UNAVAILABLE,
+        "Block proof verification is unavailable; refusing to commit an unverified block".to_string(),
+    ))?;
+    state.store.commit_block(&block)
                 .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to commit block: {e}")))?;
 
             // Record each proportional coinbase payout for contributing miners
