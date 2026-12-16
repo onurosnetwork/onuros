@@ -3,8 +3,8 @@
 
 use onuros_circuit::stark_engine::{prove_checkpoint_recursive, verify_checkpoint_recursive};
 use onuros_node::block::{Block, BlockHeader};
-use onuros_node::mining::INITIAL_TARGET_BITS;
 use onuros_node::mempool::MIN_FEE_ATOMIC_ONRS;
+use onuros_node::mining::INITIAL_TARGET_BITS;
 use onuros_node::Mempool;
 use onuros_protocol::{CheckpointProof, WormholePublicInputs};
 use onuros_storage::WormholeStore;
