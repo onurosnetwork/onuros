@@ -176,7 +176,7 @@ pub fn generate_multi_slot_trace(
         let (_, _, in_bits) = decompose_29bit(in_val_raw);
         let (_, _, out_bits) = decompose_29bit(out_val_raw);
         let (_, _, fee_bits) = decompose_29bit(tx.public_inputs.fee);
-        let (_, _, acc_bits) = decompose_29bit(acc.as_canonical_u64());
+        let (_, _, acc_bits) = decompose_29bit(acc.as_canonical_u32() as u64);
 
         values.extend_from_slice(&[
             Val::new(in_val_raw as u32),
@@ -471,7 +471,7 @@ mod tests {
 
         let config = create_stark_config(2, 16);
         let air = MultiSlotTransitionAir;
-        let trace = generate_multi_slot_trace(&tx, 8);
+        let trace = generate_multi_slot_trace(&tx, 8).expect("valid multi-slot trace");
 
         let proof = prove(&config, &air, trace, &[]).expect("multi slot prove");
         assert!(verify(&config, &air, &proof, &[]).is_ok());
