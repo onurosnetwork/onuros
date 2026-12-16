@@ -1,11 +1,11 @@
 //! Background Mempool & Block Assembler Engine
 
 use crate::circuit_prover::CircuitProver;
-use crate::types::{BlockResponse, WsNotification};
+use crate::types::WsNotification;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::sync::broadcast;
-use onuros_node::{Block, BlockHeader, Mempool};
+use onuros_node::{Block, Mempool};
 use onuros_storage::WormholeStore;
 
 /// Service that coordinates transaction pooling, circuit assembly, and block commitment.
