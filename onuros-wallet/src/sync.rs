@@ -52,15 +52,27 @@ impl TrackedNote {
     }
 }
 
+/// A change output awaiting canonical block inclusion.
+#[derive(Clone, Serialize, Deserialize)]
+pub struct PendingChange {
+    pub tx_hash_hex: String,
+    pub value: u64,
+    pub blinding_hex: String,
+    pub spending_secret_hex: String,
+    pub commitment_hex: String,
+}
+
 /// In-memory wallet balance and note state.
 #[derive(Default, Clone, Serialize, Deserialize)]
 pub struct WalletState {
     pub notes: Vec<TrackedNote>,
+    #[serde(default)]
+    pub pending_changes: Vec<PendingChange>,
 }
 
 impl WalletState {
     pub fn new() -> Self {
-        Self { notes: Vec::new() }
+        Self { notes: Vec::new(), pending_changes: Vec::new() }
     }
 
     pub fn add_note(&mut self, note: TrackedNote) {
@@ -105,6 +117,46 @@ impl WalletState {
             }
         }
 
+        // Promote change outputs only after their exact commitment is present in
+        // canonical storage. Never guess a leaf index from the current note count.
+        let mut remaining_changes = Vec::new();
+        let mut confirmed_changes = Vec::new();
+        for pending in &self.pending_changes {
+            let blinding_bytes = hex::decode(&pending.blinding_hex)
+                .map_err(|_| StorageError::InconsistentState("Invalid pending change blinding"))?;
+            let secret_bytes = hex::decode(&pending.spending_secret_hex)
+                .map_err(|_| StorageError::InconsistentState("Invalid pending change secret"))?;
+            if blinding_bytes.len() != 32 || secret_bytes.len() != 32 {
+                return Err(StorageError::InconsistentState("Invalid pending change key length"));
+            }
+            let mut blinding = [0u8; 32];
+            blinding.copy_from_slice(&blinding_bytes);
+            let mut secret = [0u8; 32];
+            secret.copy_from_slice(&secret_bytes);
+            let note = Note::new(owner, pending.value, blinding);
+            let commitment = note.commitment();
+            if hex::encode(commitment) != pending.commitment_hex {
+                return Err(StorageError::InconsistentState("Pending change commitment mismatch"));
+            }
+
+            if let Some(leaf_index) = store.get_leaf_index_by_commitment(&commitment)? {
+                let nullifier = note.derive_nullifier(&secret);
+                let is_spent = store.is_nullifier_spent(&nullifier)?;
+                if !is_spent {
+                    total_spendable = total_spendable
+                        .checked_add(pending.value)
+                        .ok_or(StorageError::InconsistentState("Wallet spendable balance overflow"))?;
+                }
+                let mut tracked = TrackedNote::new(pending.value, blinding, secret, leaf_index);
+                tracked.is_spent = is_spent;
+                confirmed_changes.push(tracked);
+            } else {
+                remaining_changes.push(pending.clone());
+            }
+        }
+
+        self.notes.extend(confirmed_changes);
+        self.pending_changes = remaining_changes;
         Ok(total_spendable)
     }
 
@@ -131,6 +183,7 @@ impl WalletState {
                 note.pending_tx_hash_hex.clear();
             }
         }
+        self.pending_changes.retain(|change| change.tx_hash_hex != expected);
     }
 }
 
