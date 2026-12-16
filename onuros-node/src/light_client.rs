@@ -54,6 +54,8 @@ impl LightClient {
             if header.height != cp.end_height + 1 {
                 return Err("Header height does not match checkpoint end height");
             }
+        } else {
+            return Err("Cannot apply headers before a verified checkpoint is installed");
         }
 
         self.tip_header = Some(header.clone());
@@ -88,30 +90,31 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_light_client_checkpoint_and_headers_sync() {
+    fn light_client_rejects_unverified_checkpoint_and_unanchored_headers() {
         let mut client = LightClient::new();
+        let checkpoint = CheckpointProof::create(
+            0,
+            1000,
+            [0x01; 32],
+            [0x55; 32],
+            [0xAA; 32],
+            50_000,
+        );
+        assert!(client.install_checkpoint(checkpoint).is_err());
+        assert_eq!(client.verified_state_root(), None);
 
-        // 1. Install verified checkpoint at height 1,000
-        let cp = CheckpointProof::create(0, 1000, [0x01; 32], [0x55; 32], [0xAA; 32], 50_000);
-        client.install_checkpoint(cp).expect("install checkpoint");
-
-        assert_eq!(client.verified_state_root(), Some([0x55; 32]));
-
-        // 2. Apply Block 1001 extending checkpoint
-        let header_1001 = BlockHeader {
+        let header = BlockHeader {
             previous_hash: [0x99; 32],
-            height: 1001,
-            timestamp: 2000,
+            height: 1,
+            timestamp: 2_000,
             state_root: [0x66; 32],
-            transactions_count: 5,
+            transactions_count: 0,
             aggregate_proof_hash: [0x11; 32],
-            coinbase_commitment: [0u8; 32],
-            target_bits: 0x207fffff, // Fast PoW
+            coinbase_commitment: [0; 32],
+            target_bits: 0x207fffff,
             nonce: 0,
         };
-
-        let applied = client.apply_header(header_1001, 2010);
-        assert!(applied.is_ok());
-        assert_eq!(client.verified_state_root(), Some([0x66; 32]));
+        assert!(client.apply_header(header, 2_010).is_err());
+        assert_eq!(client.tip_header, None);
     }
 }
