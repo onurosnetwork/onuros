@@ -25,13 +25,15 @@ This document provides a transparent, auditable breakdown of what is cryptograph
 
 ## 2. Categorization of System Soundness
 
-### A. Cryptographically Enforced Constraints (100% Sound)
-- **Signature Authenticity:** Every transaction statement requires an authentic MAYO-3 signature ($0.405\text{ ms}$ verify).
-- **Multi-Slot Balance Conservation:** $\sum_{i=1}^M V_{in}^{(i)} == \sum_{j=1}^N V_{out}^{(j)} + \text{Fee}$ enforced in STARK circuit and mempool.
-- **Inflation Prevention:** All note values are strictly decomposed into 29 bits ($< 2^{29} < p/2$), mathematically preventing wrap-around attacks modulo $p = 2,130,706,433$.
-- **Dummy Slot Integrity:** Dummy slots are strictly constrained to zero value in-circuit; non-zero witness injections are rejected 100% of the time.
-- **Nullifier Non-Membership:** Double-spends are prevented by $O(1)$ disk lookups in `redb` ($15.5\text{ µs}$) and intra-batch uniqueness constraints.
-- **State Tree Anchors:** 32-level Merkle path proofs verify that spent notes exist in historical state.
+### A. Verified Components and Explicit Limitations
+
+- **MAYO-3 signatures:** Host-side transaction integrity validation invokes the signature verification path. This is distinct from proving signature verification inside the STARK.
+- **Single-batch STARK:** The current prover checks host-side transaction integrity and then proves a balance/range witness trace with empty public inputs. It is not a complete transaction-validity proof and does not bind note commitments, nullifiers, signatures, or the full public statement.
+- **Multi-slot AIR:** The circuit constrains 29-bit input/output/fee/accumulator values, dummy-slot zero values, accumulator transitions, and a mandatory terminal row. Its latest width repair and tests require successful CI validation. This AIR is not yet bound to the complete signed transaction statement.
+- **Nullifiers and Merkle paths:** Host-side transaction validation and state-tree routines exist, but their correctness is not thereby proven inside the current batch STARK. Consensus enforcement must be assessed separately from proof claims.
+- **Recursive STARKs and checkpoints:** Not implemented. The recursive AIR's witness validity flag is not child-proof verification; prover and checkpoint verification entrypoints fail closed.
+- **Proof of Innocence:** Not implemented. Wallet generation and verification fail closed; default artifacts are explicitly unverified.
+- **Consensus and storage:** PoW, transaction admission, nullifier indexing, and ACID reorg handling require separate code-path review and adversarial integration evidence. They must not be described as properties proven by the current STARK.
 
 ### B. Network & Distributed Consensus Hardening
 - **Dandelion++ Relay:** Transactions travel anonymously along stem lines before diffuse fluffing, breaking IP-to-transaction correlation.
