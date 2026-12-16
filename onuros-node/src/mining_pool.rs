@@ -118,7 +118,7 @@ pub enum ShareResult {
     },
     /// The submitted share satisfies full network difficulty and solved the block!
     BlockSolved {
-        block: Block,
+        block: Box<Block>,
         payout_distribution: Vec<(mayo_core::MayoAddress, u64, onuros_protocol::Note)>,
     },
 }
@@ -247,7 +247,7 @@ impl MiniPoolCoordinator {
             };
 
             return Ok(ShareResult::BlockSolved {
-                block: solved_block,
+                block: Box::new(solved_block),
                 payout_distribution,
             });
         }
