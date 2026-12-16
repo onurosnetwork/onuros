@@ -105,7 +105,10 @@ pub async fn handle_p2p_connection(
                 start_height,
                 max_count: MAX_BLOCKS_PER_RESPONSE,
             };
-            outbound_tx.try_send(req).map_err(|_| std::io::Error::new(std::io::ErrorKind::WouldBlock, "Outbound P2P queue is full"))?;
+            if outbound_tx.try_send(req).is_err() {
+                network.unregister_peer(&peer_addr);
+                return Err(std::io::Error::new(std::io::ErrorKind::WouldBlock, "Outbound P2P queue is full"));
+            }
         }
     }
 
@@ -129,7 +132,10 @@ pub async fn handle_p2p_connection(
                 let resp = P2pMessage::BlocksResponse {
                     blocks_payload: blocks,
                 };
-                outbound_tx.try_send(resp).map_err(|_| std::io::Error::new(std::io::ErrorKind::WouldBlock, "Outbound P2P queue is full"))?;
+                if outbound_tx.try_send(resp).is_err() {
+                    // Leave the loop through the shared cleanup path below.
+                    break;
+                }
             }
             P2pMessage::BlocksResponse { blocks_payload } => {
                 for payload in blocks_payload {
