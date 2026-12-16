@@ -37,6 +37,9 @@ impl Mempool {
 
     /// Cheap O(1) preflight check executed BEFORE expensive MAYO-3 signature verification.
     pub fn fast_preflight_check(&self, nullifiers: &[[u8; 32]], fee: u64) -> Result<(), &'static str> {
+        if self.max_capacity == 0 {
+            return Err("Mempool capacity is zero");
+        }
         if fee < MIN_FEE_ATOMIC_ONRS {
             return Err("Transaction fee below minimum network threshold");
         }
@@ -81,6 +84,9 @@ impl Mempool {
         let nullifier = tx.public_inputs.nullifier;
         let fee = tx.public_inputs.fee;
         let is_faucet = (tx.public_inputs.flags & onuros_protocol::FLAG_FAUCET_MINT) != 0;
+        if self.max_capacity == 0 {
+            return Err("Mempool capacity is zero");
+        }
         // Faucet mints remain fee-exempt; all ordinary transactions pay the minimum fee.
         if !is_faucet {
             self.fast_preflight_check(&[nullifier], fee)?;
