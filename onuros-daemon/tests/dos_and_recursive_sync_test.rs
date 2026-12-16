@@ -56,7 +56,7 @@ async fn test_multi_node_dos_pressure_recursive_sync_and_receipt_verification() 
             flags: 0,
         };
 
-        let b = Block {
+        let mut b = Block {
             header: BlockHeader {
                 previous_hash: prev,
                 height: h,
@@ -71,6 +71,7 @@ async fn test_multi_node_dos_pressure_recursive_sync_and_receipt_verification() 
             public_inputs: vec![pi],
             aggregate_proof: vec![0],
         };
+    b.header.state_root = store1.preview_state_root(&b.public_inputs, &b.header.coinbase_commitment).expect("preview post-block state root");
         prev = b.header.hash();
         store1.commit_block(&b).expect("commit block");
 
