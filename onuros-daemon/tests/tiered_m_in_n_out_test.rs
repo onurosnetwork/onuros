@@ -184,12 +184,7 @@ fn test_tiered_multi_in_multi_out_end_to_end() {
 
     // Re-sync wallet against rolled-back chain state:
     // Spent notes (Note 2 and Note 3) are resurrected as UNSPENT on disk!
-    let mut resynced_state = WalletState::new();
-    resynced_state.add_note(TrackedNote::new(100_000, blind1, secret1, 0));
-    resynced_state.add_note(TrackedNote::new(100_000, blind2, secret2, 1));
-    resynced_state.add_note(TrackedNote::new(100_000, blind3, secret3, 2));
-
-    let balance = resynced_state.sync_with_store(&store, my_addr).expect("resync");
+    let balance = wallet_state.sync_with_store(&store, my_addr).expect("resync");
     assert_eq!(balance, 300_000, "All 3 notes must be resurrected upon rollback");
 }
 
