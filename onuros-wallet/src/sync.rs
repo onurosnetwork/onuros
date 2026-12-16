@@ -90,7 +90,7 @@ impl WalletState {
             let is_spent = store.is_nullifier_spent(&nullifier)?;
             spend_status.push(is_spent);
 
-            if !is_spent {
+            if !is_spent && tracked.pending_tx_hash_hex.is_empty() {
                 total_spendable = total_spendable
                     .checked_add(tracked.value)
                     .ok_or(StorageError::InconsistentState("Wallet spendable balance overflow"))?;
