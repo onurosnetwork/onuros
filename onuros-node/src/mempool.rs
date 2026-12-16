@@ -182,12 +182,18 @@ impl Mempool {
 
     /// Fetches a batch of up to `max_count` transactions ordered by fee priority.
     pub fn drain_batch(&self, max_count: usize) -> Vec<WormholeTransaction> {
-        let mut pending = self.pending.write();
+        if max_count == 0 {
+            return Vec::new();
+        }
+
+        // Keep the global lock order identical to submit/remove_committed:
+        // nullifiers -> pending -> fee index. A different order can deadlock
+        // when block assembly drains while RPC admission is submitting.
         let mut nullifiers = self.spent_nullifiers.write();
+        let mut pending = self.pending.write();
         let mut by_fee = self.by_fee.write();
 
         let mut batch = Vec::with_capacity(max_count);
-        let mut drained_hashes = Vec::new();
 
         // Drain highest fee first
         for (&_fee, hashes) in by_fee.iter_mut().rev() {
@@ -195,7 +201,6 @@ impl Mempool {
                 if let Some(tx) = pending.remove(&hash) {
                     nullifiers.remove(&tx.public_inputs.nullifier);
                     batch.push(tx);
-                    drained_hashes.push(hash);
                 }
                 if batch.len() >= max_count {
                     break;
@@ -238,6 +243,18 @@ mod tests {
         let proof = tree.prove(leaf).unwrap();
         let out = Note::new(kp.public_key.address(), val - fee, [2; 32]);
         WormholeTransaction::create(&kp, [3; 32], note, proof, tree.root(), out, fee, &mut rng).unwrap()
+    }
+
+    #[test]
+    fn draining_zero_transactions_does_not_change_mempool() {
+        let mempool = Mempool::new();
+        let tx = dummy_tx(1_000_000, MIN_FEE_ATOMIC_ONRS);
+        mempool.submit(tx).expect("submit transaction");
+
+        assert!(mempool.drain_batch(0).is_empty());
+        assert_eq!(mempool.size(), 1);
+        assert_eq!(mempool.drain_batch(1).len(), 1);
+        assert!(mempool.is_empty());
     }
 
     #[test]
