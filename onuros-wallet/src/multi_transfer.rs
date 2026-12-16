@@ -105,14 +105,11 @@ pub fn build_tiered_transfer<R: CryptoRng + Rng>(
         real_outputs.push((note, *memo));
     }
 
-    let mut change_tracked = None;
     if change > 0 {
         let mut change_blinding = [0u8; 32];
         rng.fill(&mut change_blinding);
         let change_note = Note::new(account.address(), change, change_blinding);
-        let change_secret = account.derive_spending_secret(wallet_state.notes.len() as u64);
-
-        change_tracked = Some((change, change_blinding, change_secret));
+        // Its canonical leaf index is unknown until block inclusion.
         real_outputs.push((change_note, [0u8; 64]));
     }
 
@@ -138,18 +135,17 @@ pub fn build_tiered_transfer<R: CryptoRng + Rng>(
         receipts.push(PaymentReceipt::create(tx_hash, addr, val, blinding, memo));
     }
 
-    // 8. Update local wallet state: mark selected notes as spent
+    // 8. Reserve inputs locally without treating them as canonically spent.
+    // The reservation prevents duplicate construction while this transaction is pending.
+    let pending_hash = hex::encode(tx_hash);
     for note in &mut wallet_state.notes {
         if spent_leaf_indices.contains(&note.leaf_index) {
-            note.is_spent = true;
+            note.pending_tx_hash_hex = pending_hash.clone();
         }
     }
 
-    // Add change note to tracked notes (leaf_index will be confirmed upon block inclusion)
-    if let Some((ch_val, ch_blind, ch_secret)) = change_tracked {
-        let next_idx = store.get_note_count().unwrap_or(0);
-        wallet_state.add_note(TrackedNote::new(ch_val, ch_blind, ch_secret, next_idx));
-    }
+    // Do not insert change into WalletState with a guessed leaf index. The wallet
+    // must discover its canonical commitment and index after block inclusion.
 
     Ok((tx, receipts))
 }
@@ -240,8 +236,11 @@ mod tests {
         assert_eq!(receipts.len(), 2);
         assert!(tx.verify_integrity().is_ok());
 
-        // Change should be 70,000 - 55,000 = 15,000
-        assert_eq!(wallet_state.spendable_balance(), 15_000);
+        // Inputs are reserved until canonical confirmation; change is not tracked
+        // with a guessed leaf index before block inclusion.
+        assert_eq!(wallet_state.notes.len(), 2);
+        assert_eq!(wallet_state.spendable_balance(), 0);
+        assert!(wallet_state.notes.iter().all(|n| n.pending_tx_hash_hex == hex::encode(tx.public_inputs.signing_digest())));
     }
 }
 
