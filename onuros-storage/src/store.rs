@@ -819,6 +819,61 @@ mod tests {
     use onuros_protocol::WormholePublicInputs;
 
     #[test]
+    fn preview_root_matches_committed_post_block_tree_and_rejects_mismatch() {
+        let store = WormholeStore::open_ephemeral().expect("open store");
+        let initial_root = store.get_state_root().expect("initial root");
+        let inputs = vec![WormholePublicInputs {
+            anchor: initial_root,
+            nullifier: [0x41; 32],
+            output_commitment: [0x42; 32],
+            fee: 1,
+            flags: 0,
+        }];
+        let coinbase = [0x43; 32];
+        let expected_root = store
+            .preview_state_root(&inputs, &coinbase)
+            .expect("preview post-block root");
+
+        // Preview must not mutate any canonical state.
+        assert_eq!(store.get_note_count().expect("note count"), 0);
+        assert_eq!(store.get_state_root().expect("state root"), initial_root);
+
+        let mut invalid = Block {
+            header: BlockHeader {
+                previous_hash: [0; 32],
+                height: 1,
+                timestamp: 1_700_000_000,
+                state_root: initial_root,
+                transactions_count: 1,
+                aggregate_proof_hash: [0; 32],
+                coinbase_commitment: coinbase,
+                target_bits: 0x1f07ffff,
+                nonce: 0,
+            },
+            public_inputs: inputs.clone(),
+            aggregate_proof: Vec::new(),
+        };
+        assert!(matches!(
+            store.commit_block(&invalid),
+            Err(StorageError::InconsistentState(
+                "Block header state root does not match the resulting note tree"
+            ))
+        ));
+        assert_eq!(store.get_note_count().expect("unchanged count"), 0);
+        assert_eq!(store.get_state_root().expect("unchanged root"), initial_root);
+
+        invalid.header.state_root = expected_root;
+        store.commit_block(&invalid).expect("commit matching post-state root");
+        assert_eq!(store.get_note_count().expect("committed notes"), 2);
+        assert_eq!(store.get_state_root().expect("committed root"), expected_root);
+
+        let output_proof = store.get_merkle_proof(0).expect("output proof");
+        assert!(output_proof.verify(&[0x42; 32], &expected_root));
+        let coinbase_proof = store.get_merkle_proof(1).expect("coinbase proof");
+        assert!(coinbase_proof.verify(&coinbase, &expected_root));
+    }
+
+    #[test]
     fn test_store_lifecycle() {
         let store = WormholeStore::open_ephemeral().expect("open store");
 
