@@ -66,15 +66,14 @@ impl LightClient {
         Ok(())
     }
 
-    /// Returns the active verified state root.
+    /// Returns a state root authenticated by a verified recursive checkpoint.
+    ///
+    /// Header proof-of-work alone does not prove that the committed state root is
+    /// the result of valid transaction execution. Until block-transition proof
+    /// verification is available, header-only sync must never promote a header's
+    /// state_root into trusted wallet state.
     pub fn verified_state_root(&self) -> Option<[u8; 32]> {
-        if let Some(tip) = &self.tip_header {
-            Some(tip.state_root)
-        } else if let Some(cp) = &self.verified_checkpoint {
-            Some(cp.final_state_root)
-        } else {
-            None
-        }
+        self.verified_checkpoint.as_ref().map(|checkpoint| checkpoint.final_state_root)
     }
 
     /// Verifies that a note exists in state without querying a full node.
@@ -148,6 +147,37 @@ mod tests {
 
         assert_eq!(client.apply_header(next, 1_001), Err("Non-sequential header height"));
         assert_eq!(client.tip_header.as_ref().unwrap().height, u64::MAX);
+    }
+
+    #[test]
+    fn header_pow_does_not_authenticate_state_root_for_wallet_proofs() {
+        let mut client = LightClient::new();
+        let mut header = BlockHeader {
+            previous_hash: [0; 32],
+            height: 1,
+            timestamp: 1_700_000_000,
+            state_root: [0xA5; 32],
+            transactions_count: 0,
+            aggregate_proof_hash: [0; 32],
+            coinbase_commitment: [0xB6; 32],
+            target_bits: crate::mining::INITIAL_TARGET_BITS,
+            nonce: 0,
+        };
+
+        // Find a valid header PoW. This deliberately proves only the header,
+        // not that its claimed state root follows from valid transaction execution.
+        while !check_pow(&header) {
+            header.nonce = header.nonce.checked_add(1).expect("nonce space");
+        }
+        client.apply_header(header, 1_700_000_000).expect("valid header PoW");
+
+        assert!(client.tip_header.is_some());
+        assert_eq!(client.verified_state_root(), None);
+        let fake_proof = MerkleProof {
+            leaf_index: 0,
+            siblings: [[0; 32]; onuros_protocol::MERKLE_DEPTH],
+        };
+        assert!(!client.verify_note_proof(&[0xA5; 32], &fake_proof));
     }
 
     #[test]
