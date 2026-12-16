@@ -29,12 +29,7 @@ async fn spawn_test_node(port: u16) -> TestNodeInstance {
     let mempool = Arc::new(Mempool::new());
     let (ws_sender, _) = broadcast::channel::<WsNotification>(100);
 
-    let state = AppState {
-        store: store.clone(),
-        mempool: mempool.clone(),
-        ws_sender,
-        address_notes: Arc::new(parking_lot::RwLock::new(std::collections::HashMap::new())),
-    };
+    let state = AppState::new_test(store.clone(), mempool.clone());
 
     let app = create_router(state);
     let addr = SocketAddr::from(([127, 0, 0, 1], port));
@@ -222,7 +217,8 @@ async fn test_four_node_live_tcp_testbed_and_deep_nested_reorg() {
     template_mgr.update_template(t2);
 
     // Miner submitting solution for obsolete version 1 must be rejected
-    let stale_res = template_mgr.submit_solution(v1, mined.header.nonce);
+    let stale_note = Note::new(mayo_core::MayoAddress([0; 32]), 50, [0; 32]);
+    let stale_res = template_mgr.submit_solution(v1, mined.header.nonce, stale_note);
     assert!(stale_res.is_err(), "Stale template solution must be rejected under rapid block turnover");
 
     // Clean shutdown of all 4 node tasks
