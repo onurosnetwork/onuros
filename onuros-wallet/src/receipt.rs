@@ -118,7 +118,7 @@ mod tests {
             fee: 10_000,
             flags: 0,
         };
-        let block = Block {
+        let mut block = Block {
             header: BlockHeader {
                 previous_hash: [0; 32],
                 height: 1,
@@ -133,6 +133,7 @@ mod tests {
             public_inputs: vec![pi],
             aggregate_proof: vec![0],
         };
+        block.header.state_root = store.preview_state_root(&block.public_inputs, &block.header.coinbase_commitment).expect("preview post-block state root");
         store.commit_block(&block).expect("commit");
 
         // Alice exports receipt
