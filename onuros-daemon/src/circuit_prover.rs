@@ -4,8 +4,7 @@
 //! accepted proof magic/length checks as verification. Those operations are
 //! not cryptographic proving or verification and must not be used by consensus.
 
-use onuros_node::block::{Block, BlockHeader};
-use onuros_node::mining::INITIAL_TARGET_BITS;
+use onuros_node::block::Block;
 use onuros_protocol::WormholeTransaction;
 
 /// Reserved legacy identifier. It must never be treated as proof authenticity.
@@ -53,6 +52,8 @@ impl CircuitProver {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use onuros_node::block::BlockHeader;
+    use onuros_node::mining::INITIAL_TARGET_BITS;
 
     #[test]
     fn proof_generation_and_verification_fail_closed() {
