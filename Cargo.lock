@@ -1264,7 +1264,6 @@ dependencies = [
  "onuros-protocol",
  "onuros-storage",
  "p3-field",
- "p3-koala-bear",
  "parking_lot",
  "rand 0.10.5",
  "serde",
