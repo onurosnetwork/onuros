@@ -213,9 +213,39 @@ impl WalletState {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use onuros_node::{Block, BlockHeader};
+    use onuros_protocol::WormholePublicInputs;
 
     fn owner() -> mayo_core::MayoAddress {
         mayo_core::MayoAddress([7; 32])
+    }
+
+    fn seed_notes(store: &WormholeStore, notes: &[(u64, [u8; 32])]) {
+        let public_inputs = notes.iter().enumerate().map(|(index, (value, blinding))| {
+            WormholePublicInputs {
+                anchor: [0; 32],
+                nullifier: [index as u8 + 1; 32],
+                output_commitment: Note::new(owner(), *value, *blinding).commitment(),
+                fee: 0,
+                flags: 0,
+            }
+        }).collect::<Vec<_>>();
+        let block = Block {
+            header: BlockHeader {
+                previous_hash: [0; 32],
+                height: 1,
+                timestamp: 1,
+                state_root: [0; 32],
+                transactions_count: public_inputs.len() as u32,
+                aggregate_proof_hash: [0; 32],
+                coinbase_commitment: [0; 32],
+                target_bits: 0x1f07ffff,
+                nonce: 0,
+            },
+            public_inputs,
+            aggregate_proof: vec![0],
+        };
+        store.commit_block(&block).expect("seed canonical notes");
     }
 
     #[test]
@@ -229,12 +259,14 @@ mod tests {
 
         assert!(wallet.sync_with_store(&store, owner()).is_err());
         assert!(!wallet.notes[0].is_spent);
+        assert!(wallet.notes[0].is_confirmed);
         assert!(!wallet.notes[1].is_spent);
     }
 
     #[test]
     fn balance_overflow_does_not_partially_update_spend_status() {
         let store = WormholeStore::open_ephemeral().expect("store");
+        seed_notes(&store, &[(u64::MAX, [1; 32]), (1, [3; 32])]);
         let mut wallet = WalletState::new();
         wallet.add_note(TrackedNote::new(u64::MAX, [1; 32], [2; 32], 0));
         wallet.add_note(TrackedNote::new(1, [3; 32], [4; 32], 1));
@@ -260,6 +292,7 @@ mod tests {
     #[test]
     fn sync_reactivates_note_when_canonical_store_says_unspent() {
         let store = WormholeStore::open_ephemeral().expect("store");
+        seed_notes(&store, &[(25, [1; 32])]);
         let mut wallet = WalletState::new();
         let mut note = TrackedNote::new(25, [1; 32], [2; 32], 0);
         note.is_spent = true;
