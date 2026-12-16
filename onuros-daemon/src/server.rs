@@ -35,7 +35,6 @@ pub struct AppState {
     pub mini_pool: Arc<onuros_node::MiniPoolCoordinator>,
     pub ws_sender: broadcast::Sender<WsNotification>,
     pub address_notes: Arc<parking_lot::RwLock<std::collections::HashMap<String, Vec<ScannedNoteDto>>>>,
-    pub faucet_rate_limiter: Arc<parking_lot::RwLock<std::collections::HashMap<String, u64>>>,
 }
 impl AppState {
     pub fn new_test(store: WormholeStore, mempool: Arc<Mempool>) -> Self {
@@ -49,7 +48,6 @@ impl AppState {
             mini_pool,
             ws_sender,
             address_notes: Arc::new(parking_lot::RwLock::new(std::collections::HashMap::new())),
-            faucet_rate_limiter: Arc::new(parking_lot::RwLock::new(std::collections::HashMap::new())),
         }
     }
 }
@@ -67,7 +65,6 @@ pub fn create_router(state: AppState) -> Router {
     Router::new()
         .route("/v1/tx/submit", post(submit_transaction))
         .route("/v1/tx/tiered/submit", post(submit_tiered_transaction))
-        .route("/v1/faucet/claim", post(claim_faucet))
         .route("/v1/chain/tip", get(get_chain_tip))
         .route("/v1/chain/genesis", get(get_genesis_info))
         .route("/v1/chain/block/{height}", get(get_block_by_height))
@@ -315,99 +312,6 @@ async fn submit_tiered_transaction(
         tx_hash,
         tier: pi.tier as u8,
         fee: pi.fee,
-    }))
-}
-
-/// POST /v1/faucet/claim
-async fn claim_faucet(
-    State(state): State<AppState>,
-    Json(payload): Json<FaucetClaimRequest>,
-) -> Result<Json<FaucetClaimResponse>, (StatusCode, String)> {
-    // Anti-Spam Rate Limiting: Max 1 claim per address every 60 seconds
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs();
-    {
-        let mut limiter = state.faucet_rate_limiter.write();
-        if let Some(&last_claim) = limiter.get(&payload.address) {
-            if now < last_claim + 60 {
-                let wait_secs = (last_claim + 60) - now;
-                return Err((
-                    StatusCode::TOO_MANY_REQUESTS,
-                    format!("Faucet rate limit exceeded: Please wait {wait_secs} seconds before claiming again"),
-                ));
-            }
-        }
-        limiter.insert(payload.address.clone(), now);
-    }
-
-    // Maximum 50 ONRS per claim to prevent artificial supply inflation
-    let amount_onrs = payload.amount.clamp(1, 50);
-    let amount_atomic = amount_onrs * onuros_node::COIN;
-
-    let recipient_addr = if payload.address.starts_with("ONRS_") && payload.address.len() == 69 {
-        let hex_part = &payload.address[5..];
-        let bytes = hex::decode(hex_part)
-            .map_err(|e| (StatusCode::BAD_REQUEST, format!("Invalid recipient address hex: {e}")))?;
-        let mut arr = [0u8; 32];
-        arr.copy_from_slice(&bytes);
-        mayo_core::MayoAddress(arr)
-    } else {
-        return Err((StatusCode::BAD_REQUEST, "Invalid MAYO-3 recipient address format".to_string()));
-    };
-
-    let anchor = state
-        .store
-        .get_state_root()
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    let mut rng = rand::rng();
-
-    // Create authentic on-chain signed Faucet Mint Transaction
-    let tx = WormholeTransaction::create_faucet_claim(recipient_addr, amount_atomic, anchor, &mut rng)
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to create faucet transaction: {e}")))?;
-
-    let cm_hex = hex::encode(tx.public_inputs.output_commitment);
-    let tx_hash = hex::encode(tx.public_inputs.signing_digest());
-
-    let blinding_hex = hex::encode(tx.output_note.blinding);
-    let spending_secret_hex = hex::encode(tx.spending_secret);
-    let leaf_index = state.store.get_note_count().unwrap_or(0);
-
-    // Submit into mempool so it is packaged and mined into the very next block!
-    state
-        .mempool
-        .submit(tx)
-        .map_err(|e| (StatusCode::BAD_REQUEST, format!("Mempool submission failed: {e}")))?;
-
-    let timestamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs();
-
-    {
-        let mut map = state.address_notes.write();
-        let list = map.entry(payload.address.clone()).or_default();
-        let id = (list.len() + 1) as u64;
-        list.push(ScannedNoteDto {
-            id,
-            value: amount_onrs,
-            commitment_hex: cm_hex.clone(),
-            tx_hash: tx_hash.clone(),
-            timestamp,
-            blinding_hex,
-            spending_secret_hex,
-            leaf_index,
-        });
-    }
-
-    let _ = state.ws_sender.send(WsNotification::TxAccepted {
-        tx_hash: tx_hash.clone(),
-        fee: 0,
-    });
-
-    Ok(Json(FaucetClaimResponse {
-        status: "success".to_string(),
-        commitment_hex: cm_hex,
-        amount: amount_onrs,
-        tx_hash,
     }))
 }
 
