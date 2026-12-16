@@ -306,9 +306,11 @@ impl TieredTransaction {
             });
         }
 
-        // 3. Balance conservation check across all slots
-        let total_in: u64 = input_slots.iter().map(|s| s.note.value).sum();
-        let total_out: u64 = output_slots.iter().map(|s| s.note.value).sum();
+        // 3. Balance conservation check across all slots, with checked arithmetic.
+        let total_in = input_slots.iter().try_fold(0u64, |sum, slot| sum.checked_add(slot.note.value))
+            .ok_or("Input value sum overflow")?;
+        let total_out = output_slots.iter().try_fold(0u64, |sum, slot| sum.checked_add(slot.note.value))
+            .ok_or("Output value sum overflow")?;
         let expected_in = total_out.checked_add(fee).ok_or("Balance overflow")?;
 
         if total_in != expected_in {
@@ -342,18 +344,30 @@ impl TieredTransaction {
 
     /// Verifies all semantic rules, balance conservation, and MAYO-3 signature.
     pub fn verify_integrity(&self) -> Result<(), &'static str> {
-        // Rule 1: Slot count matches tier
+        // Rule 1: Slot and public-statement vector lengths must match the tier.
         if self.input_slots.len() != self.public_inputs.tier.input_slots() {
             return Err("Input slot count mismatch");
         }
         if self.output_slots.len() != self.public_inputs.tier.output_slots() {
             return Err("Output slot count mismatch");
         }
+        if self.public_inputs.nullifiers.len() != self.public_inputs.tier.input_slots() {
+            return Err("Nullifier count does not match tier slot count");
+        }
+        if self.public_inputs.output_commitments.len() != self.public_inputs.tier.output_slots() {
+            return Err("Output commitment count does not match tier slot count");
+        }
+        if self.public_inputs.flags != 0 {
+            return Err("Unsupported tiered transaction flags");
+        }
 
-        // Rule 2: Balance conservation
-        let total_in: u64 = self.input_slots.iter().map(|s| s.note.value).sum();
-        let total_out: u64 = self.output_slots.iter().map(|s| s.note.value).sum();
+        // Rule 2: Balance conservation with checked arithmetic.
+        let total_in = self.input_slots.iter().try_fold(0u64, |sum, slot| sum.checked_add(slot.note.value))
+            .ok_or("Input value sum overflow")?;
+        let total_out = self.output_slots.iter().try_fold(0u64, |sum, slot| sum.checked_add(slot.note.value))
+            .ok_or("Output value sum overflow")?;
         let expected_in = total_out.checked_add(self.public_inputs.fee).ok_or("Fee overflow")?;
+
         if total_in != expected_in {
             return Err("Multi-slot balance conservation violation");
         }
