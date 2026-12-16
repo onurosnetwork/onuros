@@ -87,3 +87,30 @@ impl NetworkService {
         }
     }
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn channel_registration_requires_admitted_peer() {
+        let network = NetworkService::new(1);
+        let (sender, _receiver) = mpsc::channel(1);
+        assert!(network.register_peer("unadmitted", sender).is_err());
+    }
+
+    #[test]
+    fn slow_peer_is_removed_when_bounded_queue_fills() {
+        let network = NetworkService::new(1);
+        network.peer_manager.update_peer("peer-a", 1, [1; 32]).expect("admit peer");
+        let (sender, _receiver) = mpsc::channel(1);
+        network.register_peer("peer-a", sender).expect("register peer");
+
+        network.broadcast_tx(vec![1]);
+        assert!(network.peer_manager.contains_peer("peer-a"));
+        network.broadcast_tx(vec![2]);
+
+        assert!(!network.peer_manager.contains_peer("peer-a"));
+    }
+}
