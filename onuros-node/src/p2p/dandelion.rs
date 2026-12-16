@@ -5,7 +5,7 @@
 
 use parking_lot::RwLock;
 use rand::{CryptoRng, Rng, RngExt};
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::time::{Duration, Instant};
 use onuros_protocol::WormholeTransaction;
 
@@ -13,6 +13,26 @@ pub const DEFAULT_STEM_PROBABILITY_PERCENT: u32 = 90; // 90% chance to continue 
 pub const DEFAULT_EMBARGO_MIN_SECS: u64 = 10;
 pub const DEFAULT_EMBARGO_MAX_SECS: u64 = 30;
 pub const EPOCH_DURATION_SECS: u64 = 600; // 10-minute epochs
+pub const MAX_STEMPOOL_ENTRIES: usize = 10_000;
+pub const MAX_FLUFFED_CACHE_ENTRIES: usize = 50_000;
+
+#[derive(Default)]
+struct FluffedCache {
+    hashes: HashSet<[u8; 32]>,
+    order: VecDeque<[u8; 32]>,
+}
+
+impl FluffedCache {
+    fn contains(&self, hash: &[u8; 32]) -> bool { self.hashes.contains(hash) }
+    fn insert(&mut self, hash: [u8; 32]) {
+        if self.hashes.contains(&hash) { return; }
+        self.hashes.insert(hash);
+        self.order.push_back(hash);
+        while self.order.len() > MAX_FLUFFED_CACHE_ENTRIES {
+            if let Some(oldest) = self.order.pop_front() { self.hashes.remove(&oldest); }
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DandelionPhase {
@@ -31,7 +51,7 @@ pub struct StemTransaction {
 /// Dandelion++ Router managing stem paths, stempools, and embargo timeouts.
 pub struct DandelionRouter {
     stempool: RwLock<HashMap<[u8; 32], StemTransaction>>,
-    fluffed_set: RwLock<HashSet<[u8; 32]>>,
+    fluffed_set: RwLock<FluffedCache>,
     current_stem_peer: RwLock<Option<String>>,
     epoch_started: RwLock<Instant>,
     stem_probability_percent: u32,
@@ -47,7 +67,7 @@ impl DandelionRouter {
     pub fn new(stem_probability_percent: u32) -> Self {
         Self {
             stempool: RwLock::new(HashMap::new()),
-            fluffed_set: RwLock::new(HashSet::new()),
+            fluffed_set: RwLock::new(FluffedCache::default()),
             current_stem_peer: RwLock::new(None),
             epoch_started: RwLock::new(Instant::now()),
             stem_probability_percent: stem_probability_percent.min(100),
@@ -110,7 +130,15 @@ impl DandelionRouter {
                     embargo_expiry: Instant::now() + Duration::from_secs(embargo_secs),
                     hops: 1,
                 };
-                self.stempool.write().insert(tx_hash, entry);
+                {
+                    let mut stempool = self.stempool.write();
+                    if stempool.len() < MAX_STEMPOOL_ENTRIES {
+                        stempool.insert(tx_hash, entry);
+                        return (DandelionPhase::Stem, Some(target_peer));
+                    }
+                }
+                // Under resource pressure, fall back to fluff rather than
+                // retaining another transaction in the bounded stem pool.
                 return (DandelionPhase::Stem, Some(target_peer));
             }
         }
