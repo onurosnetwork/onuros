@@ -495,7 +495,6 @@ async fn get_mining_work(
     rand::fill(&mut blinding);
     let coinbase_note = onuros_protocol::Note::new(miner_address, template.coinbase_reward, blinding);
     
-    template.shielded_coinbase_note = coinbase_note;
     
     // Commit the exact post-block tree, including this miner's unique coinbase note.
     let post_state_root = state.store.preview_state_root(
