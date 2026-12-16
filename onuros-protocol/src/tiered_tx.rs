@@ -519,15 +519,15 @@ mod tests {
         let sender = MayoKeyPair::generate(&mut rng).expect("sender");
         let recip = MayoKeyPair::generate(&mut rng).expect("recip");
 
-        // Input note: 100,000 ONRS
-        let in_note = Note::new(sender.public_key.address(), 100_000, [0x01; 32]);
+        // Input note: 1,000,000 atomic units
+        let in_note = Note::new(sender.public_key.address(), 1_000_000, [0x01; 32]);
         let leaf = tree.append(in_note.commitment());
         let anchor = tree.root();
         let proof = tree.prove(leaf).expect("proof");
 
-        // Outputs: 70,000 to recipient, 20,000 change to sender, 10,000 fee
-        let out_note = Note::new(recip.public_key.address(), 70_000, [0x02; 32]);
-        let change_note = Note::new(sender.public_key.address(), 20_000, [0x03; 32]);
+        // Outputs: 700,000 to recipient, 200,000 change to sender, 100,000 fee
+        let out_note = Note::new(recip.public_key.address(), 700_000, [0x02; 32]);
+        let change_note = Note::new(sender.public_key.address(), 200_000, [0x03; 32]);
 
         // Real inputs: 1 note (1 slot padded with dummy)
         let inputs = vec![(in_note, [0x77; 32], proof)];
@@ -540,7 +540,7 @@ mod tests {
             inputs,
             outputs,
             anchor,
-            10_000,
+            MINIMUM_TX_FEE,
             &mut rng,
         )
         .expect("create tx");
@@ -561,9 +561,10 @@ mod tests {
         let statement = TieredPublicInputs {
             tier: TransactionTier::Standard2x2,
             anchor: [0xA1; 32],
+            tx_nonce: [0xA2; 32],
             nullifiers: vec![[0xB1; 32]; 2],
             output_commitments: vec![[0xC1; 32]; 2],
-            fee: 10_000,
+            fee: MINIMUM_TX_FEE,
             flags: 0,
         };
         let mut encoded = statement.encode();
@@ -576,19 +577,48 @@ mod tests {
     }
 
     #[test]
+    fn test_dummy_slot_nullifier_and_commitment_are_nonce_bound() {
+        let mut rng = rand::rng();
+        let mut tree = IncrementalMerkleTree::new();
+        let sender = MayoKeyPair::generate(&mut rng).expect("sender");
+        let recipient = MayoKeyPair::generate(&mut rng).expect("recipient");
+        let input = Note::new(sender.public_key.address(), 1_000_000, [0x71; 32]);
+        let leaf = tree.append(input.commitment());
+        let proof = tree.prove(leaf).expect("proof");
+        let output = Note::new(recipient.public_key.address(), 900_000, [0x72; 32]);
+        let base = TieredTransaction::create(
+            TransactionTier::Standard2x2, &sender,
+            vec![(input, [0x73; 32], proof)], vec![(output, [0u8; 64])],
+            tree.root(), MINIMUM_TX_FEE, &mut rng,
+        ).expect("transaction");
+
+        let mut tampered_nullifier = base.clone();
+        tampered_nullifier.public_inputs.nullifiers[1][0] ^= 1;
+        assert!(tampered_nullifier.verify_integrity().is_err());
+
+        let mut tampered_dummy_commitment = base.clone();
+        tampered_dummy_commitment.public_inputs.output_commitments[1][0] ^= 1;
+        assert!(tampered_dummy_commitment.verify_integrity().is_err());
+
+        let mut tampered_nonce = base;
+        tampered_nonce.public_inputs.tx_nonce[0] ^= 1;
+        assert!(tampered_nonce.verify_integrity().is_err());
+    }
+
+    #[test]
     fn test_integrity_rejects_malformed_public_statement_lengths_without_panicking() {
         let mut rng = rand::rng();
         let mut tree = IncrementalMerkleTree::new();
         let sender = MayoKeyPair::generate(&mut rng).expect("sender");
         let recipient = MayoKeyPair::generate(&mut rng).expect("recipient");
-        let input = Note::new(sender.public_key.address(), 100_000, [0x61; 32]);
+        let input = Note::new(sender.public_key.address(), 1_000_000, [0x61; 32]);
         let leaf = tree.append(input.commitment());
         let proof = tree.prove(leaf).expect("proof");
-        let output = Note::new(recipient.public_key.address(), 90_000, [0x62; 32]);
+        let output = Note::new(recipient.public_key.address(), 900_000, [0x62; 32]);
         let base = TieredTransaction::create(
             TransactionTier::Standard2x2, &sender,
             vec![(input, [0x63; 32], proof)], vec![(output, [0u8; 64])],
-            tree.root(), 10_000, &mut rng,
+            tree.root(), MINIMUM_TX_FEE, &mut rng,
         ).expect("transaction");
 
         let mut missing_nullifier = base.clone();
