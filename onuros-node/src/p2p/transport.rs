@@ -284,7 +284,17 @@ pub async fn start_p2p_listener(
     Ok(())
 }
 
-/// Spawns a background task establishing and maintaining an outbound TCP peer connection with retry backoff.
+const OUTBOUND_RETRY_INITIAL: Duration = Duration::from_secs(3);
+const OUTBOUND_RETRY_MAX: Duration = Duration::from_secs(60);
+const OUTBOUND_CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
+
+fn next_outbound_retry_delay(current: Duration) -> Duration {
+    current.saturating_mul(2).min(OUTBOUND_RETRY_MAX)
+}
+
+/// Spawns a background task establishing and maintaining an outbound TCP peer connection.
+/// Failed or short-lived sessions use capped exponential backoff to avoid a permanent
+/// three-second reconnect loop against an unavailable or rejecting endpoint.
 pub fn spawn_outbound_peer_worker(
     peer_addr: String,
     local_node_id: String,
@@ -295,8 +305,11 @@ pub fn spawn_outbound_peer_worker(
     on_tx_received: Arc<dyn Fn(Vec<u8>) -> bool + Send + Sync>,
 ) {
     tokio::spawn(async move {
+        let mut retry_delay = OUTBOUND_RETRY_INITIAL;
         loop {
-            if let Ok(stream) = TcpStream::connect(&peer_addr).await {
+            let connected_at = tokio::time::Instant::now();
+            let connect_result = timeout(OUTBOUND_CONNECT_TIMEOUT, TcpStream::connect(&peer_addr)).await;
+            if let Ok(Ok(stream)) = connect_result {
                 let tip = local_tip_getter();
                 let _ = handle_p2p_connection(
                     stream,
@@ -309,9 +322,33 @@ pub fn spawn_outbound_peer_worker(
                     on_tx_received.clone(),
                 )
                 .await;
+
+                // A session that remained healthy for at least 30 seconds earns
+                // a fresh initial retry interval; short failures keep backing off.
+                if connected_at.elapsed() >= Duration::from_secs(30) {
+                    retry_delay = OUTBOUND_RETRY_INITIAL;
+                } else {
+                    retry_delay = next_outbound_retry_delay(retry_delay);
+                }
+            } else {
+                retry_delay = next_outbound_retry_delay(retry_delay);
             }
-            // Transient connection backoff retry
-            sleep(Duration::from_secs(3)).await;
+            sleep(retry_delay).await;
         }
     });
+}
+
+#[cfg(test)]
+mod outbound_retry_tests {
+    use super::{next_outbound_retry_delay, OUTBOUND_RETRY_INITIAL, OUTBOUND_RETRY_MAX};
+    use std::time::Duration;
+
+    #[test]
+    fn outbound_retry_backoff_doubles_and_caps() {
+        let first = next_outbound_retry_delay(OUTBOUND_RETRY_INITIAL);
+        assert_eq!(first, Duration::from_secs(6));
+        let second = next_outbound_retry_delay(first);
+        assert_eq!(second, Duration::from_secs(12));
+        assert_eq!(next_outbound_retry_delay(OUTBOUND_RETRY_MAX), OUTBOUND_RETRY_MAX);
+    }
 }
