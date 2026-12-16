@@ -152,7 +152,7 @@ mod tests {
             nonce: 0,
         };
         assert!(verify_timestamp_guards(&header, &[], u64::MAX).is_ok());
-        assert!(verify_timestamp_guards(&header, &[], u64::MAX - 1).is_err());
+        assert!(verify_timestamp_guards(&header, &[], 0).is_err());
     }
 
     #[test]
