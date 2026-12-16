@@ -304,7 +304,7 @@ impl MiniPoolCoordinator {
         }
 
         self.shares.write().clear();
-        self.seen_nonces.write().clear();
+        self.seen_shares.write().clear();
         distribution
     }
 }
