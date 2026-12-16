@@ -1,7 +1,7 @@
 //! Peer Management & Misbehavior Scoring
 
 use parking_lot::RwLock;
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 pub const DEFAULT_STARTING_SCORE: i32 = 100;
 pub const BAN_THRESHOLD_SCORE: i32 = 0;
@@ -23,6 +23,8 @@ pub struct PeerState {
 pub struct PeerManager {
     peers: RwLock<HashMap<String, PeerState>>,
     banned_peers: RwLock<HashSet<String>>,
+    ban_order: RwLock<VecDeque<String>>,
+    max_bans: usize,
     max_peers: usize,
 }
 
@@ -31,6 +33,9 @@ impl PeerManager {
         Self {
             peers: RwLock::new(HashMap::new()),
             banned_peers: RwLock::new(HashSet::new()),
+            ban_order: RwLock::new(VecDeque::new()),
+            // Bound persistent ban memory even if an attacker rotates peer IDs.
+            max_bans: max_peers.saturating_mul(4).max(64),
             max_peers,
         }
     }
@@ -68,7 +73,7 @@ impl PeerManager {
     }
 
     /// Penalizes a peer for malicious or invalid protocol messages.
-    /// If score falls to or below BAN_THRESHOLD_SCORE, the peer ID remains banned after disconnect.
+    /// If score falls to or below BAN_THRESHOLD_SCORE, the peer ID is kept in a bounded ban cache.
     pub fn penalize_peer(&self, peer_id: &str, penalty: i32) {
         if penalty <= 0 { return; }
         let should_ban = if let Some(peer) = self.peers.write().get_mut(peer_id) {
@@ -83,7 +88,16 @@ impl PeerManager {
             false
         };
         if should_ban {
-            self.banned_peers.write().insert(peer_id.to_string());
+            let mut banned = self.banned_peers.write();
+            if banned.insert(peer_id.to_string()) {
+                let mut order = self.ban_order.write();
+                order.push_back(peer_id.to_string());
+                while order.len() > self.max_bans {
+                    if let Some(expired) = order.pop_front() {
+                        banned.remove(&expired);
+                    }
+                }
+            }
         }
     }
 
@@ -143,6 +157,20 @@ mod tests {
         peers.update_peer("peer-b", 1, [2; 32]).expect("freed slot");
         assert!(peers.update_peer("peer-a", 2, [3; 32]).is_err());
         assert!(peers.is_banned("peer-a"));
+    }
+
+    #[test]
+    fn ban_cache_is_bounded_when_peer_ids_rotate() {
+        let peers = PeerManager::new(1);
+        for index in 0..65 {
+            let peer_id = format!("peer-{}", index);
+            peers.update_peer(&peer_id, 1, [index as u8; 32]).expect("peer");
+            peers.penalize_peer(&peer_id, 100);
+            peers.remove_peer(&peer_id);
+        }
+        assert_eq!(peers.banned_peers.read().len(), 64);
+        assert!(!peers.is_banned("peer-0"));
+        assert!(peers.is_banned("peer-64"));
     }
 
     #[test]
