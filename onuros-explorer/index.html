@@ -527,20 +527,20 @@
 
       <div class="metric-card">
         <div class="metric-title">Circulating Supply</div>
-        <div class="metric-value" id="val-circulating-supply">1,900,000 ONRS</div>
+        <div class="metric-value" id="val-circulating-supply">Unavailable</div>
         <div class="metric-sub" id="val-fees-burned">Min Fee: 0.001 ONRS</div>
       </div>
 
       <div class="metric-card">
         <div class="metric-title">Global Hashrate</div>
-        <div class="metric-value" id="val-global-hashrate">24.50 MH/s</div>
+        <div class="metric-value" id="val-global-hashrate">Unavailable</div>
         <div class="metric-sub" id="val-active-miners">5.0s LWMA Target</div>
       </div>
 
       <div class="metric-card">
         <div class="metric-title">Proof Standard</div>
-        <div class="metric-value" style="font-size: 1.25rem; line-height: 1.75rem;">MAYO-3 + STARK</div>
-        <div class="metric-sub">NIST Level 3 • KoalaBear</div>
+        <div class="metric-value" style="font-size: 1.25rem; line-height: 1.75rem;">MAYO-3</div>
+        <div class="metric-sub">Signature parameter set • recursive STARK verification unavailable</div>
       </div>
     </div>
 
@@ -552,33 +552,33 @@
           Devnet Real-Time Network Health &amp; Telemetry
         </div>
         <div style="font-family: var(--mono); font-size: 0.72rem; color: #86efac; background: rgba(16, 185, 129, 0.1); border: 1px solid rgba(16, 185, 129, 0.3); padding: 0.2rem 0.5rem; border-radius: 4px;">
-          Consensus: Onuros v0.1.0-devnet • Finality: MAX_REORG_DEPTH 100
+          Consensus: Onuros devnet • Reorg limit: 100 blocks • Proof finality: unavailable
         </div>
       </div>
       <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 0.85rem; font-size: 0.8rem;">
         <div>
           <span style="color: var(--text-muted); font-size: 0.72rem;">Devnet Orphan Rate</span>
-          <div style="font-weight: 800; color: #86efac; font-size: 1.05rem; font-family: var(--mono);" id="telemetry-orphan-rate">0.12%</div>
+          <div style="font-weight: 800; color: #86efac; font-size: 1.05rem; font-family: var(--mono);" id="telemetry-orphan-rate">Unavailable</div>
           <span style="color: var(--text-muted); font-size: 0.68rem;">Benchmark &lt; 1.0%</span>
         </div>
         <div>
           <span style="color: var(--text-muted); font-size: 0.72rem;">Measured Block Cadence</span>
-          <div style="font-weight: 800; color: #fff; font-size: 1.05rem; font-family: var(--mono);" id="telemetry-avg-cadence">5.02s</div>
+          <div style="font-weight: 800; color: #fff; font-size: 1.05rem; font-family: var(--mono);" id="telemetry-avg-cadence">Unavailable</div>
           <span style="color: var(--text-muted); font-size: 0.68rem;">60-Window LWMA Target 5.0s</span>
         </div>
         <div>
           <span style="color: var(--text-muted); font-size: 0.72rem;">In-Circuit Prover Latency</span>
-          <div style="font-weight: 800; color: var(--accent-cyan); font-size: 1.05rem; font-family: var(--mono);" id="telemetry-prover-latency">24.5 ms</div>
+          <div style="font-weight: 800; color: var(--accent-cyan); font-size: 1.05rem; font-family: var(--mono);" id="telemetry-prover-latency">Unavailable</div>
           <span style="color: var(--text-muted); font-size: 0.68rem;">1,000 tx AIR Batch</span>
         </div>
         <div>
           <span style="color: var(--text-muted); font-size: 0.72rem;">Epoch Recursive Rollups</span>
-          <div style="font-weight: 800; color: #fde047; font-size: 1.05rem; font-family: var(--mono);" id="telemetry-last-epoch">Epoch #704</div>
-          <span style="color: var(--text-muted); font-size: 0.68rem;">99.0% Proof Compression</span>
+          <div style="font-weight: 800; color: #fde047; font-size: 1.05rem; font-family: var(--mono);" id="telemetry-last-epoch">Not implemented</div>
+          <span style="color: var(--text-muted); font-size: 0.68rem;">Recursive STARK rollups unavailable</span>
         </div>
         <div>
           <span style="color: var(--text-muted); font-size: 0.72rem;">Stateless Pruning Horizon</span>
-          <div style="font-weight: 800; color: #c084fc; font-size: 1.05rem; font-family: var(--mono);" id="telemetry-pruned-height">Pruned to #69,485</div>
+          <div style="font-weight: 800; color: #c084fc; font-size: 1.05rem; font-family: var(--mono);" id="telemetry-pruned-height">Unavailable</div>
           <span style="color: var(--text-muted); font-size: 0.68rem;">&lt; 2 GB Storage Footprint</span>
         </div>
         <div>
@@ -830,13 +830,13 @@
                 Official Onuros Wormhole Software Suite &amp; Binaries
               </h3>
               <p style="color: var(--text-muted); font-size: 0.88rem;">
-                Cryptographically compiled and verified binaries for Windows and Linux x86_64. Native post-quantum MAYO-3 signatures, sub-millisecond Zero-Sync STARK finality, and 100% private shielded transactions.
+                Release binaries are not currently published as independently verified artifacts. Transaction submission and recursive STARK verification remain disabled.
               </p>
             </div>
             <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
               <span class="stark-pill" style="border-color: rgba(16, 185, 129, 0.4); color: #86efac;">v0.1.0-release</span>
               <span class="stark-pill" style="border-color: rgba(0, 242, 254, 0.4); color: var(--accent-cyan);">x86_64 Native</span>
-              <span class="stark-pill" style="border-color: rgba(168, 85, 247, 0.4); color: #c084fc;">SHA-256 Verified</span>
+              <span class="stark-pill" style="border-color: rgba(168, 85, 247, 0.4); color: #c084fc;">Release verification pending</span>
             </div>
           </div>
         </div>
@@ -854,7 +854,7 @@
                 Onuros Shielded Desktop Wallet
               </h4>
               <p style="color: var(--text-muted); font-size: 0.82rem; line-height: 1.4;">
-                Full-featured portable GUI wallet with encrypted keystore storage, 1-click address generation, sub-second Zero-Scan filter syncing, and private shielded transfers.
+                Native wallet prototype. Chain note scanning and private transaction submission are not production-ready.
               </p>
               <div style="margin-top: 0.75rem; background: rgba(0,0,0,0.4); border-radius: 6px; padding: 0.5rem; font-family: var(--mono); font-size: 0.68rem; color: #94a3b8; word-break: break-all;">
                 <strong>SHA-256:</strong><br>59c8535b552a92786bd660f266410c20d528f2a07cf0de219f982e2dffc8e88d
@@ -877,7 +877,7 @@
                 Onuros High-Speed PoW Miner
               </h4>
               <p style="color: var(--text-muted); font-size: 0.82rem; line-height: 1.4;">
-                AVX2/BLAKE3-accelerated multi-core proof-of-work solver. Connects directly to our Mini-Pool coordinator with automatic PPLNS 50 ONRS block rewards.
+                CPU proof-of-work miner prototype. Pool-share submission and multi-miner payouts are disabled until payouts are committed by consensus.
               </p>
               <div style="margin-top: 0.75rem; background: rgba(0,0,0,0.4); border-radius: 6px; padding: 0.5rem; font-family: var(--mono); font-size: 0.68rem; color: #94a3b8; word-break: break-all;">
                 <strong>SHA-256:</strong><br>e7045b79315055eb8440929dd3c54c9b01c161de79be76218fafb96b234b0cc2
@@ -1356,7 +1356,7 @@
                 Zero-Sync WebAssembly (WASM) STARK Verification
               </h3>
               <p style="color: var(--text-muted); font-size: 0.88rem;">
-                Verify the rolling recursive Plonky3 STARK chain proof locally in your browser. Achieves full-node mathematical finality from Genesis to Tip in sub-milliseconds with zero block downloading and zero trust in RPC servers.
+                Recursive checkpoint verification is not implemented. This panel cannot establish chain finality or replace a full node.
               </p>
             </div>
             <div style="background: rgba(0, 242, 254, 0.1); border: 1px solid rgba(0, 242, 254, 0.25); border-radius: 8px; padding: 0.6rem 1rem; text-align: right;">
@@ -1555,7 +1555,7 @@
         remainingBlocks -= blocksInEra;
         eraReward /= 2;
       }
-      return total.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ONRS';
+      return 'Unavailable — theoretical issuance is not circulating supply';
     }
 
     async function fetchGenesisAudit() {
@@ -1648,7 +1648,7 @@
     }
 
     function calculateHashrateFromBits(bits) {
-      if (!bits) return '3.36 MH/s';
+      if (!bits) return 'Unavailable';
       const exponent = (bits >> 24) & 0xFF;
       const mantissa = bits & 0x007FFFFF;
       const diffBits = Math.max(0x1f - exponent, 0) * 8;
@@ -1667,11 +1667,11 @@
           document.getElementById('light-state-root').value = data.state_root;
 
           const circEl = document.getElementById('val-circulating-supply');
-          if (circEl) circEl.textContent = calculateCirculatingSupply(data.height);
+          if (circEl) circEl.textContent = 'Unavailable';
 
           if (blockHistory.length > 0 && blockHistory[0].target_bits) {
             const hashrateEl = document.getElementById('val-global-hashrate');
-            if (hashrateEl) hashrateEl.textContent = calculateHashrateFromBits(blockHistory[0].target_bits);
+            if (hashrateEl) hashrateEl.textContent = 'Unavailable';
           }
 
           // Fetch historical blocks if history is empty or behind tip
@@ -1703,7 +1703,7 @@
 
             if (block.target_bits) {
               const hashrateEl = document.getElementById('val-global-hashrate');
-              if (hashrateEl) hashrateEl.textContent = calculateHashrateFromBits(block.target_bits);
+              if (hashrateEl) hashrateEl.textContent = 'Unavailable';
             }
 
             const circEl = document.getElementById('val-circulating-supply');
@@ -1846,8 +1846,8 @@
           <span class="detail-value" style="font-family: var(--mono);">0x${(b.target_bits || 520617983).toString(16)}</span>
         </div>
         <div class="detail-row">
-          <span class="detail-label">Coinbase Reward (+50 ONRS)</span>
-          <span class="detail-value" style="color: #86efac;">${b.coinbase_commitment ? b.coinbase_commitment.substring(0, 24) + '... (Hash-Bound)' : '50 ONRS Shielded Mined'}</span>
+          <span class="detail-label">Coinbase Commitment</span>
+          <span class="detail-value" style="color: #86efac;">${b.coinbase_commitment ? b.coinbase_commitment.substring(0, 24) + '...' : 'Unavailable'}</span>
         </div>
         <div class="detail-row">
           <span class="detail-label">Previous Block Hash</span>
@@ -1860,13 +1860,13 @@
         <div class="detail-row">
           <span class="detail-label">Aggregate STARK Proof</span>
           <span class="detail-value">
-            <span class="stark-pill" style="font-size: 0.72rem;">STARK Validated (128-bit)</span>
+            <span class="stark-pill" style="font-size: 0.72rem;">Verification unavailable</span>
             <span style="font-family: var(--mono); font-size: 0.72rem; color: var(--text-muted); margin-left: 0.4rem;">${b.aggregate_proof_hash ? b.aggregate_proof_hash.substring(0, 16) + '...' : ''}</span>
           </span>
         </div>
         <div class="detail-row">
           <span class="detail-label">Total Wire Size</span>
-          <span class="detail-value">${((b.total_size_bytes || 150128) / 1024).toFixed(2)} KB</span>
+          <span class="detail-value">${Number.isFinite(b.total_size_bytes) ? (b.total_size_bytes / 1024).toFixed(2) + ' KB' : 'Unavailable'}</span>
         </div>
         <div class="detail-row">
           <span class="detail-label">Transactions Count</span>
@@ -2018,121 +2018,15 @@
     }
 
     async function toggleBrowserMiner() {
-      const addrInput = document.getElementById('browser-miner-address');
-      const address = addrInput.value.trim();
-      
-      if (!isMinerRunning) {
-        if (!address.startsWith('ONRS_') || address.length < 60) {
-          alert('Please enter a valid ONRS_ payout address to receive block rewards.');
-          return;
-        }
-
-        isMinerRunning = true;
-        updateMinerUI();
-        document.getElementById('worker-status').textContent = 'Initializing WASM Worker...';
-        document.getElementById('worker-status').style.color = '#86efac';
-
-        // Spawn Worker with cache-busting timestamp to guarantee fresh script
-        if (minerWorker) {
-          minerWorker.terminate();
-          minerWorker = null;
-        }
-
-        minerWorker = new Worker('/miner-worker.js?v=' + Date.now());
-
-        minerWorker.onerror = (err) => {
-          console.error("Worker error:", err);
-          document.getElementById('worker-status').textContent = 'Worker Error: ' + (err.message || 'Script failed');
-          document.getElementById('worker-status').style.color = '#ef4444';
-        };
-
-        minerWorker.onmessage = async (e) => {
-          const data = e.data;
-          if (data.type === 'PROGRESS') {
-            hashesInWindow += data.hashesDone;
-          } else if (data.type === 'STATUS') {
-            document.getElementById('worker-status').textContent = data.message;
-          } else if (data.type === 'ERROR') {
-            document.getElementById('worker-status').textContent = data.message;
-            document.getElementById('worker-status').style.color = '#ef4444';
-          } else if (data.type === 'SHARE_FOUND') {
-            if (currentJob) {
-              try {
-                const payload = {
-                  job_id: data.job_id,
-                  nonce: parseInt(data.nonce),
-                  miner_address: address,
-                  coinbase_blinding_hex: currentJob.coinbase_blinding_hex
-                };
-                const res = await fetch(`${API_BASE}/v1/mining/share`, {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify(payload)
-                });
-                if (res.ok) {
-                  const resp = await res.json();
-                  if (resp.status === 'share_accepted') {
-                    sharesAccepted++;
-                    document.getElementById('worker-shares').textContent = sharesAccepted;
-                    document.getElementById('worker-status').textContent = `Share #${sharesAccepted} Accepted (+PPLNS)`;
-                    document.getElementById('worker-status').style.color = '#86efac';
-                  } else if (resp.block_solved) {
-                    blocksFound++;
-                    document.getElementById('worker-blocks-found').textContent = blocksFound;
-                    document.getElementById('worker-onrs-earned').textContent = `(${blocksFound * 50} ONRS)`;
-                    document.getElementById('worker-status').textContent = 'BLOCK SOLVED! (+50 ONRS)';
-                    document.getElementById('worker-status').style.color = '#fde047';
-                    fetchChainTip();
-                  }
-                }
-              } catch (err) {
-                console.error("Share submit error:", err);
-              }
-            }
-          }
-        };
-
-        // Job assignment loop
-        const assignNextJob = async (addr) => {
-          if (!isMinerRunning) return;
-          const job = await fetchMiningJob(addr);
-          if (job && (!currentJob || job.job_id !== currentJob.job_id)) {
-            currentJob = job;
-            document.getElementById('worker-job').textContent = `Block #${job.height} (Pool Share Diff: 0x1f1fffff)`;
-            minerWorker.postMessage({ command: 'START', job: job, share_target_bits: 0x1f1fffff });
-          }
-        };
-
-        await assignNextJob(address);
-        if (minerTimer) clearInterval(minerTimer);
-        minerTimer = setInterval(() => assignNextJob(address), 4000);
-
-        // Accurate Real-Time Hashrate Telemetry (every 1s)
-        lastHashrateCheck = performance.now();
-        hashesInWindow = 0;
-        if (hashrateTimer) clearInterval(hashrateTimer);
-        hashrateTimer = setInterval(() => {
-          if (!isMinerRunning) return;
-          const now = performance.now();
-          const elapsedSecs = (now - lastHashrateCheck) / 1000;
-          if (elapsedSecs > 0.4) {
-            const mhs = ((hashesInWindow / elapsedSecs) / 1_000_000).toFixed(2);
-            document.getElementById('worker-hashrate').textContent = `${mhs} MH/s`;
-            hashesInWindow = 0;
-            lastHashrateCheck = now;
-          }
-        }, 1000);
-
-      } else {
-        isMinerRunning = false;
-        if (minerWorker) {
-          minerWorker.terminate();
-          minerWorker = null;
-        }
-        if (minerTimer) clearInterval(minerTimer);
-        if (hashrateTimer) clearInterval(hashrateTimer);
-        updateMinerUI();
+      isMinerRunning = false;
+      const telemetry = document.getElementById('browser-miner-telemetry');
+      const status = document.getElementById('worker-status');
+      if (telemetry) telemetry.style.display = 'block';
+      if (status) {
+        status.textContent = 'Unavailable: pool payouts are not committed by the current consensus block/state format.';
+        status.style.color = '#fca5a5';
       }
+      updateMinerUI();
     }
 
     // --- In-Browser Post-Quantum Shielded Web Wallet (Web Crypto + WASM) ---
@@ -2527,91 +2421,12 @@
     }
 
     async function handleSendTransfer() {
-      if (!sessionKeypair) return;
-      const recipient = document.getElementById('wallet-send-recipient').value.trim();
-      const amountVal = parseFloat(document.getElementById('wallet-send-amount').value);
       const statusEl = document.getElementById('wallet-send-status');
-
-      if (!recipient.startsWith('ONRS_') || recipient.length < 60) {
-        alert('Please enter a valid recipient ONRS_ address.');
-        return;
-      }
-      if (isNaN(amountVal) || amountVal <= 0) {
-        alert('Please enter a valid amount.');
-        return;
-      }
-
-      const feeAtomic = 100000; // 0.001 ONRS mandatory anti-DDoS fee
-      const amountAtomic = Math.floor(amountVal * 100000000);
-      const totalRequired = amountAtomic + feeAtomic;
-      const fundingNote = sessionNotes.find(n => n.value >= totalRequired);
-      if (!fundingNote) {
-        alert(`Insufficient balance. You need a note with at least ${(totalRequired / 100000000).toFixed(4)} ONRS (including the 0.001 ONRS network anti-DDoS fee).`);
-        return;
-      }
-
+      if (!statusEl) return;
       statusEl.style.display = 'block';
-      statusEl.style.background = 'rgba(0, 242, 254, 0.1)';
-      statusEl.style.color = 'var(--accent-cyan)';
-      statusEl.textContent = 'Signing shielded transfer with post-quantum MAYO-3 in WebAssembly...';
-
-      try {
-        const proofRes = await fetch(`${API_BASE}/v1/chain/proof/leaf/${fundingNote.leaf_index || 0}`);
-        let proofData = { siblings: new Array(32).fill("00".repeat(32)), anchor: "3603e65ad82d032e7327d13e278ada57cf03986b3698eabd356a575f04054682" };
-        if (proofRes.ok) {
-          proofData = await proofRes.json();
-        }
-
-        const wasm = await loadWasmVerifier();
-        const transferReq = {
-          entropy_hex: sessionKeypair.entropy_hex,
-          input_value: fundingNote.value,
-          input_blinding_hex: fundingNote.blinding_hex || "00".repeat(32),
-          spending_secret_hex: fundingNote.spending_secret_hex || "00".repeat(32),
-          merkle_leaf_index: fundingNote.leaf_index || 0,
-          anchor_hex: proofData.anchor || "3603e65ad82d032e7327d13e278ada57cf03986b3698eabd356a575f04054682",
-          merkle_siblings_hex: proofData.siblings || new Array(32).fill("00".repeat(32)),
-          recipient_address: recipient,
-          amount: amountAtomic,
-
-        };
-
-        const jsonStr = JSON.stringify(transferReq);
-        const encoded = new TextEncoder().encode(jsonStr);
-
-        const ptr = wasm.exports.alloc_memory(encoded.length);
-        new Uint8Array(wasm.exports.memory.buffer, ptr, encoded.length).set(encoded);
-        const resPtr = wasm.exports.wasm_wallet_create_transfer(ptr, encoded.length);
-        wasm.exports.free_memory(ptr, encoded.length);
-
-        const submitJsonStr = readWasmString(wasm, resPtr);
-        const submitPayload = JSON.parse(submitJsonStr);
-
-        if (submitPayload.error) {
-          throw new Error(submitPayload.error);
-        }
-
-        const submitRes = await fetch(`${API_BASE}/v1/tx/submit`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(submitPayload)
-        });
-
-        if (submitRes.ok) {
-          const txRes = await submitRes.json();
-          statusEl.style.background = 'rgba(16, 185, 129, 0.15)';
-          statusEl.style.color = '#86efac';
-          statusEl.innerHTML = `<strong>✓ Shielded Transfer Broadcasted!</strong><br>Tx Hash: ${txRes.tx_hash}<br>Network Fee Paid: 0.001 ONRS (Anti-Spam Security)`;
-          handleSyncWalletFilters();
-        } else {
-          const errText = await submitRes.text();
-          throw new Error(errText);
-        }
-      } catch (err) {
-        statusEl.style.background = 'rgba(239, 68, 68, 0.2)';
-        statusEl.style.color = '#fca5a5';
-        statusEl.textContent = 'Transfer Failed: ' + err.message;
-      }
+      statusEl.style.background = 'rgba(239, 68, 68, 0.2)';
+      statusEl.style.color = '#fca5a5';
+      statusEl.textContent = 'Transfers are disabled. The node does not yet verify the complete private transaction proof and mempool admission relation. No witness or spending secret was sent.';
     }
 
     async function fetchPoolStats() {
@@ -2632,32 +2447,33 @@
     }
 
     async function fetchNetworkStats() {
+      const unavailable = (value, suffix = '') => value === null || value === undefined
+        ? 'Unavailable'
+        : Number(value).toFixed(2) + suffix;
       try {
         const res = await fetch(`${API_BASE}/v1/network/stats`);
         if (res.ok) {
           const stats = await res.json();
           const orphanEl = document.getElementById('telemetry-orphan-rate');
-          if (orphanEl) orphanEl.textContent = stats.devnet_orphan_rate_pct.toFixed(2) + '%';
+          if (orphanEl) orphanEl.textContent = unavailable(stats.devnet_orphan_rate_pct, '%');
 
           const cadenceEl = document.getElementById('telemetry-avg-cadence');
-          if (cadenceEl) cadenceEl.textContent = stats.average_block_time_secs.toFixed(2) + 's';
+          if (cadenceEl) cadenceEl.textContent = unavailable(stats.average_block_time_secs, 's');
 
           const proverEl = document.getElementById('telemetry-prover-latency');
-          if (proverEl) proverEl.textContent = stats.in_circuit_proving_time_ms.toFixed(1) + ' ms';
+          if (proverEl) proverEl.textContent = unavailable(stats.in_circuit_proving_time_ms, ' ms');
 
           const epochEl = document.getElementById('telemetry-last-epoch');
-          if (epochEl) epochEl.textContent = 'Epoch #' + stats.last_epoch;
+          if (epochEl) epochEl.textContent = 'Index #' + (stats.last_epoch ?? 0) + ' • recursive proof unavailable';
 
           const pruneEl = document.getElementById('telemetry-pruned-height');
-          if (pruneEl) pruneEl.textContent = 'Pruned to #' + stats.stateless_pruned_height.toLocaleString();
+          if (pruneEl) pruneEl.textContent = 'Pruned to #' + Number(stats.stateless_pruned_height || 0).toLocaleString();
 
           const mempoolEl = document.getElementById('telemetry-mempool');
-          if (mempoolEl) mempoolEl.textContent = `${stats.mempool_pending_txs} / ${stats.mempool_max_capacity.toLocaleString()} txs`;
+          if (mempoolEl) mempoolEl.textContent = `${stats.mempool_pending_txs} / ${Number(stats.mempool_max_capacity).toLocaleString()} txs`;
 
           const hashrateEl = document.getElementById('val-global-hashrate');
-          if (hashrateEl && stats.estimated_network_hashrate_mhs) {
-            hashrateEl.textContent = stats.estimated_network_hashrate_mhs.toFixed(2) + ' MH/s';
-          }
+          if (hashrateEl) hashrateEl.textContent = unavailable(stats.estimated_network_hashrate_mhs, ' MH/s');
         }
       } catch (e) {
         console.warn('Telemetry poll error:', e);
