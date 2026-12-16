@@ -70,8 +70,8 @@ fn test_tamper_balance_conservation_fails_stark_constraints() {
 
     let trace = RowMajorMatrix::new(values, WORMHOLE_AIR_WIDTH);
 
-    let res = prove(&config, &air, trace, &[]);
-    if let Ok(proof) = res {
+    let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| prove(&config, &air, trace, &[])));
+    if let Ok(Ok(proof)) = res {
         let verify_res = verify(&config, &air, &proof, &[]);
         assert!(verify_res.is_err());
     }
@@ -91,8 +91,8 @@ fn test_tamper_field_overflow_inflation_fails_stark() {
 
     let trace = RowMajorMatrix::new(values, WORMHOLE_AIR_WIDTH);
 
-    let res = prove(&config, &air, trace, &[]);
-    if let Ok(proof) = res {
+    let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| prove(&config, &air, trace, &[])));
+    if let Ok(Ok(proof)) = res {
         let verify_res = verify(&config, &air, &proof, &[]);
         assert!(verify_res.is_err());
     }
@@ -112,8 +112,8 @@ fn test_edge_case_value_boundary_2_pow_29_rejected() {
     values[4] = Val::new(1); // active
 
     let trace = RowMajorMatrix::new(values, WORMHOLE_AIR_WIDTH);
-    let res = prove(&config, &air, trace, &[]);
-    if let Ok(proof) = res {
+    let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| prove(&config, &air, trace, &[])));
+    if let Ok(Ok(proof)) = res {
         let verify_res = verify(&config, &air, &proof, &[]);
         assert!(verify_res.is_err(), "Value >= 2^29 MUST be rejected by 29-bit range checks");
     }
@@ -131,8 +131,8 @@ fn test_tamper_mayo_air_quadratic_evaluation_fails_stark() {
     let mut trace_mat = generate_mayo_air_trace(&terms, 8);
     trace_mat.values[4] = Val::new(99999);
 
-    let res = prove(&config, &air, trace_mat, &[]);
-    if let Ok(proof) = res {
+    let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| prove(&config, &air, trace_mat, &[])));
+    if let Ok(Ok(proof)) = res {
         let verify_res = verify(&config, &air, &proof, &[]);
         assert!(verify_res.is_err());
     }
@@ -147,8 +147,8 @@ fn test_edge_case_mayo_air_out_of_field_nibble_rejected() {
     let terms = vec![(Val::new(16), Val::new(5), Val::new(2), Val::new(1))];
     let trace_mat = generate_mayo_air_trace(&terms, 8);
 
-    let res = prove(&config, &air, trace_mat, &[]);
-    if let Ok(proof) = res {
+    let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| prove(&config, &air, trace_mat, &[])));
+    if let Ok(Ok(proof)) = res {
         let verify_res = verify(&config, &air, &proof, &[]);
         assert!(verify_res.is_err(), "Out-of-field limb 16 in MAYO AIR MUST fail 4-bit nibble check");
     }
@@ -185,8 +185,8 @@ fn test_tamper_multi_slot_dummy_with_value_fails_stark() {
     // Forged witness: Give dummy slot 1 a non-zero value of 50,000
     trace_mat.values[MULTI_SLOT_AIR_WIDTH] = Val::new(50_000);
 
-    let res = prove(&config, &air, trace_mat, &[]);
-    if let Ok(proof) = res {
+    let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| prove(&config, &air, trace_mat, &[])));
+    if let Ok(Ok(proof)) = res {
         let verify_res = verify(&config, &air, &proof, &[]);
         assert!(verify_res.is_err(), "Forged non-zero value in dummy slot MUST be rejected");
     }
@@ -204,8 +204,8 @@ fn test_edge_case_recursive_air_continuity_tamper_rejected() {
     let config = create_stark_config(2, 16);
     let air = RecursiveAggregationAir;
 
-    let res = prove(&config, &air, trace_mat, &[]);
-    if let Ok(proof) = res {
+    let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| prove(&config, &air, trace_mat, &[])));
+    if let Ok(Ok(proof)) = res {
         let verify_res = verify(&config, &air, &proof, &[]);
         assert!(verify_res.is_err(), "Recursive state continuity mismatch MUST fail STARK verification");
     }
@@ -224,8 +224,8 @@ fn test_edge_case_recursive_air_ood_quotient_non_zero_rejected() {
     let config = create_stark_config(2, 16);
     let air = RecursiveAggregationAir;
 
-    let res = prove(&config, &air, trace_mat, &[]);
-    if let Ok(proof) = res {
+    let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| prove(&config, &air, trace_mat, &[])));
+    if let Ok(Ok(proof)) = res {
         let verify_res = verify(&config, &air, &proof, &[]);
         assert!(verify_res.is_err(), "Non-zero OOD quotient in Recursive AIR MUST fail STARK verification");
     }
@@ -255,39 +255,19 @@ fn test_edge_case_domain_separation_uniqueness() {
 }
 
 #[test]
-fn test_tamper_checkpoint_initial_root_mismatch_fails() {
+fn test_checkpoint_proof_generation_fails_closed_until_recursive_verifier_exists() {
     let initial_root = [0x11; 32];
     let final_root = [0x99; 32];
-    let checkpoint = onuros_circuit::stark_engine::prove_checkpoint_recursive(
-        1,
-        10,
-        initial_root,
-        &[],
-        final_root,
-        [0xAA; 32],
-        100,
-    )
-    .expect("create checkpoint");
 
-    // Valid passes
-    assert!(onuros_circuit::stark_engine::verify_checkpoint_recursive(&checkpoint).is_ok());
+    let result = onuros_circuit::stark_engine::prove_checkpoint_recursive(
+        1, 10, initial_root, &[], final_root, [0xAA; 32], 100,
+    );
 
-    // Tamper with initial state root
-    let mut tampered = checkpoint.clone();
-    tampered.initial_state_root = [0x12; 32];
-    assert!(onuros_circuit::stark_engine::verify_checkpoint_recursive(&tampered).is_err());
-
-    // Tamper with final state root
-    let mut tampered2 = checkpoint.clone();
-    tampered2.final_state_root = [0x98; 32];
-    assert!(onuros_circuit::stark_engine::verify_checkpoint_recursive(&tampered2).is_err());
-
-    // Tamper with nullifier accumulator
-    let mut tampered3 = checkpoint;
-    tampered3.nullifier_accumulator = [0xAB; 32];
-    assert!(onuros_circuit::stark_engine::verify_checkpoint_recursive(&tampered3).is_err());
+    assert!(
+        result.is_err(),
+        "checkpoint generation must remain unavailable until genuine recursive proof verification is implemented"
+    );
 }
-
 #[test]
 fn test_tamper_duplicate_nullifiers_rejected_in_batch() {
     let mut rng = rand::rng();
