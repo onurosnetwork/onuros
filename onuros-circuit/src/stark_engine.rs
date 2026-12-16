@@ -247,7 +247,7 @@ fn hash_to_limbs(hash: &[u8; 32]) -> [Val; ROOTS_LIMBS] {
     limbs
 }
 
-/// Generates an execution trace for in-circuit recursive proof aggregation (2-to-1).
+/// Generates a continuity-only demonstration trace; this is not a child-proof witness.
 pub fn generate_recursive_trace(
     child1_in: &[u8; 32],
     child1_out: &[u8; 32],
@@ -281,7 +281,7 @@ pub fn generate_recursive_trace(
     RowMajorMatrix::new(values, RECURSIVE_AIR_WIDTH)
 }
 
-/// Proves in-circuit recursive aggregation of two child proofs over KoalaBear.
+/// Disabled: a continuity trace cannot prove or verify child STARK proofs.
 pub fn prove_recursive_aggregation(
     _child1_in: &[u8; 32],
     _child1_out: &[u8; 32],
@@ -293,7 +293,7 @@ pub fn prove_recursive_aggregation(
     Err("Recursive STARK aggregation is unavailable: child proofs are not verified inside the outer circuit".to_string())
 }
 
-/// Builds a verifiable CheckpointProof folding multiple child batches/blocks into a single recursive proof.
+/// Disabled: checkpoint proving requires a complete in-circuit child-proof verifier.
 pub fn prove_checkpoint_recursive(
     _start_height: u64,
     _end_height: u64,
@@ -306,7 +306,7 @@ pub fn prove_checkpoint_recursive(
     Err("Checkpoint proof generation is unavailable: genuine recursive STARK verification is not implemented".to_string())
 }
 
-/// Verifies a recursive CheckpointProof against its embedded claims and public statements.
+/// Attempts checkpoint verification; currently fails closed because no recursive verifier exists.
 pub fn verify_checkpoint_recursive(
     checkpoint: &onuros_protocol::CheckpointProof,
 ) -> Result<(), String> {
