@@ -570,6 +570,16 @@ async fn submit_mining_solution(
     state.store.commit_block(&block)
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to commit block: {}", e)))?;
 
+    // Keep mempool reservations synchronized with the committed canonical block.
+    // Templates are now non-destructive snapshots, so only a successfully committed
+    // block may release its included transaction nullifiers.
+    let committed_nullifiers: Vec<[u8; 32]> = block
+        .public_inputs
+        .iter()
+        .map(|inputs| inputs.nullifier)
+        .collect();
+    state.mempool.remove_committed(&committed_nullifiers);
+
     // Record the coinbase note for the miner so it appears in their balance scan
     let now_ts = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs();
     let current_leaf = state.store.get_note_count().unwrap_or(0);
