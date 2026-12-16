@@ -80,6 +80,13 @@ impl BlockAggregator {
             public_inputs.push(tx.public_inputs);
         }
 
+        // Check all fallible header arithmetic before committing any state.
+        let next_height = self.current_height
+            .checked_add(1)
+            .ok_or("Block height overflow")?;
+        let transaction_count = u32::try_from(public_inputs.len())
+            .map_err(|_| "Too many transactions for block header count")?;
+
         // 2. Commit state transitions: apply output commitments to state tree
         for tx in transactions {
             self.spent_nullifiers.insert(tx.public_inputs.nullifier);
@@ -87,11 +94,7 @@ impl BlockAggregator {
         }
 
         let new_state_root = self.state_tree.root();
-        self.current_height = self.current_height
-            .checked_add(1)
-            .ok_or("Block height overflow")?;
-        let transaction_count = u32::try_from(public_inputs.len())
-            .map_err(|_| "Too many transactions for block header count")?;
+        self.current_height = next_height;
 
         // 3. Generate aggregate proof frame
         let mut proof_hasher = blake3::Hasher::new();
