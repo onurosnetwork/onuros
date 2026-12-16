@@ -243,7 +243,15 @@ mod tests {
 
         // A harder target must contribute strictly more exact work.
         let hard = target_to_work(INITIAL_TARGET_BITS);
+        assert_eq!(hard.0, [8_192, 0, 0, 0, 0]);
         assert!(hard > easy);
+
+        // The smallest canonical compact target is 1, whose exact work is 2^255.
+        // Summing two such blocks crosses 2^255 and exceeds the old u128 ceiling.
+        let maximum = target_to_work(0x0101_0000);
+        assert_eq!(maximum.0, [0, 0, 0, 0, 1u64 << 63]);
+        let doubled = maximum.checked_add(maximum).expect("wide work addition");
+        assert_eq!(doubled.0, [0, 0, 0, 0, 1]);
 
         // Accumulation must not saturate at u128 or lose low-order work.
         let total = (0..10_000).try_fold(ChainWork::default(), |sum, _| {
