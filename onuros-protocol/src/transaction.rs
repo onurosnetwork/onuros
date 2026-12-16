@@ -226,7 +226,13 @@ impl WormholeTransaction {
 
     /// Verifies all semantic rules and the MAYO-3 signature of this transaction.
     pub fn verify_integrity(&self) -> Result<(), &'static str> {
+        if self.public_inputs.flags & !(FLAG_FAUCET_MINT | FLAG_HASH_FOR_GAS) != 0 {
+            return Err("Transaction contains unsupported flag bits");
+        }
         if (self.public_inputs.flags & FLAG_FAUCET_MINT) != 0 {
+            if self.public_inputs.flags != FLAG_FAUCET_MINT {
+                return Err("Faucet mint cannot be combined with other transaction flags");
+            }
             // Rule F1: Must be signed by canonical Faucet Treasury Authority
             let expected_kp = MayoKeyPair::from_seed(&FAUCET_TREASURY_SEED)?;
             if self.sender_public_key.address() != expected_kp.public_key.address() {
@@ -274,6 +280,22 @@ impl WormholeTransaction {
         let derived_out_cm = self.output_note.commitment();
         if self.public_inputs.output_commitment != derived_out_cm {
             return Err("Public output commitment does not match output note");
+        }
+
+        // Hash-for-Gas stores its proof-of-work nonce in the fee ABI field.
+        // It is not a token fee and must conserve the full input note value.
+        if (self.public_inputs.flags & FLAG_HASH_FOR_GAS) != 0 {
+            if self.input_note.value != self.output_note.value {
+                return Err("Hash-for-Gas transaction must preserve the input note value");
+            }
+            if !verify_hash_for_gas(&self.public_inputs) {
+                return Err("Invalid Hash-for-Gas proof of work");
+            }
+            let digest = self.public_inputs.signing_digest();
+            if !self.sender_public_key.verify(&digest, &self.signature) {
+                return Err("Invalid MAYO-3 signature for Hash-for-Gas transaction");
+            }
+            return Ok(());
         }
 
         // Rule 5: Balance conservation and mandatory anti-spam network fee
@@ -366,6 +388,29 @@ mod tests {
         let mut hostile_tx2 = tx.clone();
         hostile_tx2.public_inputs.fee = 50_000; // Below MINIMUM_TX_FEE
         assert!(hostile_tx2.verify_integrity().is_err());
+    }
+
+    #[test]
+    fn test_hash_for_gas_transaction_integrity() {
+        let mut rng = rand::rng();
+        let sender = MayoKeyPair::generate(&mut rng).expect("sender keygen");
+        let mut tree = IncrementalMerkleTree::new();
+        let input = Note::new(sender.public_key.address(), 1_000_000, [0x41; 32]);
+        let index = tree.append(input.commitment());
+        let anchor = tree.root();
+        let proof = tree.prove(index).expect("membership proof");
+        let output = Note::new(sender.public_key.address(), input.value, [0x42; 32]);
+
+        let tx = WormholeTransaction::create_hash_for_gas(
+            &sender, [0x43; 32], input, proof, anchor, output, &mut rng,
+        ).expect("Hash-for-Gas transaction");
+
+        assert!(verify_hash_for_gas(&tx.public_inputs));
+        assert!(tx.verify_integrity().is_ok());
+
+        let mut tampered = tx.clone();
+        tampered.public_inputs.fee = tampered.public_inputs.fee.wrapping_add(1);
+        assert!(tampered.verify_integrity().is_err());
     }
 
     #[test]
