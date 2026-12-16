@@ -1,7 +1,7 @@
 //! Verifiable Light Client Sync Engine
 
 use crate::block::BlockHeader;
-use crate::daa::verify_timestamp_guards;
+use crate::daa::{calculate_next_target_bits, verify_timestamp_guards};
 use crate::mining::check_pow;
 use onuros_protocol::{CheckpointProof, MerkleProof};
 
@@ -38,7 +38,15 @@ impl LightClient {
         // 2. Timestamp and MTP guards
         verify_timestamp_guards(&header, &self.headers_chain, current_time)?;
 
-        // 3. Chain continuity check
+        // 3. Enforce the deterministic next difficulty target. Checking only
+        // that the supplied compact target is syntactically valid would allow
+        // a peer to choose an easier target and present a low-work header.
+        let expected_target_bits = calculate_next_target_bits(&self.headers_chain);
+        if expected_target_bits == 0 || header.target_bits != expected_target_bits {
+            return Err("Header target does not match the consensus difficulty adjustment");
+        }
+
+        // 4. Chain continuity check
         if let Some(tip) = &self.tip_header {
             if header.height != tip.height + 1 {
                 return Err("Non-sequential header height");
@@ -81,6 +89,31 @@ impl LightClient {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_light_client_rejects_header_with_unexpected_initial_difficulty() {
+        let mut client = LightClient::new();
+        let header = BlockHeader {
+            previous_hash: [0; 32],
+            height: 1,
+            timestamp: 1_000,
+            state_root: [0; 32],
+            transactions_count: 0,
+            aggregate_proof_hash: [0; 32],
+            coinbase_commitment: [0; 32],
+            target_bits: 0x1f07ffff,
+            nonce: 0,
+        };
+
+        // The initial chain target is fixed by consensus. Reject before PoW
+        // evaluation so this regression test does not need to mine a header.
+        assert_eq!(
+            client.apply_header(header, 1_000),
+            Err("Header target does not match the consensus difficulty adjustment")
+        );
+        assert!(client.tip_header.is_none());
+        assert!(client.headers_chain.is_empty());
+    }
 
     #[test]
     fn test_light_client_rejects_unverified_checkpoint_without_state_change() {
