@@ -7,11 +7,20 @@ use tokio::sync::broadcast;
 use onuros_daemon::{create_router, AppState, WsNotification};
 use onuros_node::block::{Block, BlockHeader};
 use onuros_node::fork_choice::ForkChoiceSelector;
-use onuros_node::mining::INITIAL_TARGET_BITS;
+use onuros_node::mining::check_pow;
 use onuros_node::mining_pool::TemplateManager;
 use onuros_node::Mempool;
 use onuros_protocol::{Note, WormholePublicInputs};
 use onuros_storage::WormholeStore;
+
+/// Mine test-only headers so fork choice exercises real proof-of-work validation.
+fn mine_block(mut block: Block) -> Block {
+    for _ in 0..1_000_000 {
+        if check_pow(&block.header) { return block; }
+        block.header.nonce = block.header.nonce.wrapping_add(1);
+    }
+    panic!("test block did not meet its proof-of-work target");
+}
 
 /// Node instance running with its own database, mempool, and real TCP listener.
 #[allow(dead_code)]
@@ -89,7 +98,7 @@ async fn test_four_node_live_tcp_testbed_and_deep_nested_reorg() {
         fee: 50,
         flags: 0,
     };
-    let block_1a = Block {
+    let block_1a = mine_block(Block {
         header: BlockHeader {
             previous_hash: prev_a,
             height: 1,
@@ -98,18 +107,18 @@ async fn test_four_node_live_tcp_testbed_and_deep_nested_reorg() {
             transactions_count: 1,
             aggregate_proof_hash: [1; 32],
             coinbase_commitment: [0; 32],
-            target_bits: INITIAL_TARGET_BITS,
+            target_bits: 0x207fffff,
             nonce: 10,
         },
         public_inputs: vec![pi_a1],
         aggregate_proof: vec![0x1A; 50],
-    };
+    });
     prev_a = block_1a.header.hash();
     node1.store.commit_block(&block_1a).expect("commit 1A");
     branch_a_blocks.push(block_1a);
 
     for h in 2..=3 {
-        let b = Block {
+        let b = mine_block(Block {
             header: BlockHeader {
                 previous_hash: prev_a,
                 height: h,
@@ -118,12 +127,12 @@ async fn test_four_node_live_tcp_testbed_and_deep_nested_reorg() {
                 transactions_count: 0,
                 aggregate_proof_hash: [(h as u8); 32],
                 coinbase_commitment: [0; 32],
-                target_bits: INITIAL_TARGET_BITS,
+                target_bits: 0x207fffff,
                 nonce: h * 10,
             },
             public_inputs: Vec::new(),
             aggregate_proof: vec![0x2A; 50],
-        };
+        });
         prev_a = b.header.hash();
         node1.store.commit_block(&b).expect("commit A");
         branch_a_blocks.push(b);
@@ -135,7 +144,7 @@ async fn test_four_node_live_tcp_testbed_and_deep_nested_reorg() {
     let mut prev_b = [0u8; 32];
     let mut branch_b_blocks = Vec::new();
     for h in 1..=5 {
-        let b = Block {
+        let b = mine_block(Block {
             header: BlockHeader {
                 previous_hash: prev_b,
                 height: h,
@@ -144,12 +153,12 @@ async fn test_four_node_live_tcp_testbed_and_deep_nested_reorg() {
                 transactions_count: 0,
                 aggregate_proof_hash: [(h as u8 + 50); 32],
                 coinbase_commitment: [0; 32],
-                target_bits: INITIAL_TARGET_BITS,
+                target_bits: 0x207fffff,
                 nonce: h * 100,
             },
             public_inputs: Vec::new(),
             aggregate_proof: vec![0x2B; 50],
-        };
+        });
         prev_b = b.header.hash();
         node2.store.commit_block(&b).expect("commit B");
         branch_b_blocks.push(b);
