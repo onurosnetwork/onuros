@@ -151,6 +151,15 @@ fn test_tiered_multi_in_multi_out_end_to_end() {
     };
     store.commit_block(&block_2).expect("commit block 2");
 
+    // Canonical confirmation clears input reservations and promotes the exact
+    // change commitment using its actual state-tree leaf index.
+    let confirmed_balance = wallet_state.sync_with_store(&store, my_addr).expect("sync confirmed transfer");
+    assert_eq!(confirmed_balance, 120_000);
+    assert_eq!(wallet_state.notes.len(), 4);
+    assert!(wallet_state.notes[..3].iter().all(|note| note.is_spent && note.pending_tx_hash_hex.is_empty()));
+    assert!(!wallet_state.notes[3].is_spent);
+    assert!(wallet_state.pending_changes.is_empty());
+
     // Canonical confirmation clears local reservations and marks inputs spent.
     let confirmed_balance = wallet_state.sync_with_store(&store, my_addr).expect("sync confirmed transfer");
     assert_eq!(confirmed_balance, 0);
