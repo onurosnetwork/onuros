@@ -24,7 +24,7 @@ pub fn create_transfer<R: CryptoRng + Rng>(
     let tracked = wallet_state
         .notes
         .iter()
-        .find(|n| !n.is_spent && n.value >= required)
+        .find(|n| n.is_confirmed && !n.is_spent && n.pending_tx_hash_hex.is_empty() && n.value >= required)
         .ok_or("No unspent note with sufficient balance found")?;
 
     let (input_note, spending_secret) = tracked.to_note(account.address())?;
