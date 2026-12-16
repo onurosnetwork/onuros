@@ -690,6 +690,20 @@ impl WormholeStore {
         Ok(proof)
     }
 
+    /// Reads the commitment currently stored at a canonical Merkle leaf index.
+    pub fn get_note_commitment(&self, leaf_index: u64) -> Result<Option<[u8; 32]>, StorageError> {
+        let read_tx = self.db.begin_read()?;
+        let leaves_tab = read_tx.open_table(NOTE_LEAVES_TABLE)?;
+        let commitment = if let Some(entry) = leaves_tab.get(leaf_index)? {
+            let mut bytes = [0u8; 32];
+            bytes.copy_from_slice(entry.value());
+            Some(bytes)
+        } else {
+            None
+        };
+        Ok(commitment)
+    }
+
     /// Looks up the Merkle leaf index of an existing note commitment.
     pub fn get_leaf_index_by_commitment(&self, commitment: &[u8; 32]) -> Result<Option<u64>, StorageError> {
         let read_tx = self.db.begin_read()?;
