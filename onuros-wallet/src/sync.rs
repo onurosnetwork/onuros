@@ -109,14 +109,6 @@ impl WalletState {
             }
         }
 
-        for (tracked, is_spent) in self.notes.iter_mut().zip(spend_status) {
-            tracked.is_spent = is_spent;
-            // Canonical confirmation supersedes the local pending reservation.
-            if is_spent {
-                tracked.pending_tx_hash_hex.clear();
-            }
-        }
-
         // Promote change outputs only after their exact commitment is present in
         // canonical storage. Never guess a leaf index from the current note count.
         let mut remaining_changes = Vec::new();
@@ -152,6 +144,14 @@ impl WalletState {
                 confirmed_changes.push(tracked);
             } else {
                 remaining_changes.push(pending.clone());
+            }
+        }
+
+        for (tracked, is_spent) in self.notes.iter_mut().zip(spend_status) {
+            tracked.is_spent = is_spent;
+            // Canonical confirmation supersedes the local pending reservation.
+            if is_spent {
+                tracked.pending_tx_hash_hex.clear();
             }
         }
 
