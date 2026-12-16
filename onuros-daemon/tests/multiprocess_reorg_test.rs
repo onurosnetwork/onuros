@@ -10,7 +10,7 @@ use onuros_node::fork_choice::ForkChoiceSelector;
 use onuros_node::mining::INITIAL_TARGET_BITS;
 use onuros_node::mining_pool::TemplateManager;
 use onuros_node::Mempool;
-use onuros_protocol::WormholePublicInputs;
+use onuros_protocol::{Note, WormholePublicInputs};
 use onuros_storage::WormholeStore;
 
 /// Node instance running with its own database, mempool, and real TCP listener.
@@ -27,7 +27,7 @@ async fn spawn_test_node(port: u16) -> TestNodeInstance {
     let db_path = dir.path().join("node.redb");
     let store = WormholeStore::open(&db_path).expect("open store");
     let mempool = Arc::new(Mempool::new());
-    let (ws_sender, _) = broadcast::channel::<WsNotification>(100);
+    let (_ws_sender, _) = broadcast::channel::<WsNotification>(100);
 
     let state = AppState::new_test(store.clone(), mempool.clone());
 
