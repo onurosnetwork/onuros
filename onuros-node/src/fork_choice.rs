@@ -110,7 +110,7 @@ impl ForkChoiceSelector {
         let first_b = &branch_b[0];
         let mut fork_height = if first_a.height == first_b.height
             && first_a.previous_hash == first_b.previous_hash
-            && first_a.height == 1
+            && first_a.height > 0
         {
             Some(first_a.height - 1)
         } else {
@@ -215,6 +215,26 @@ mod tests {
 
         assert_eq!(ForkChoiceSelector::find_fork_point(&[a], &[b]), Some(0));
         assert_eq!(ForkChoiceSelector::find_fork_point(&[], &[]), None);
+    }
+
+    #[test]
+    fn test_fork_point_recognizes_shared_parent_above_genesis() {
+        let mut a = BlockHeader {
+            previous_hash: [0x55; 32],
+            height: 50,
+            timestamp: 1000,
+            state_root: [0xA1; 32],
+            transactions_count: 0,
+            aggregate_proof_hash: [0; 32],
+            coinbase_commitment: [0; 32],
+            target_bits: 0x207fffff,
+            nonce: 1,
+        };
+        let mut b = a.clone();
+        a.state_root = [0xA2; 32];
+        b.state_root = [0xB2; 32];
+
+        assert_eq!(ForkChoiceSelector::find_fork_point(&[a], &[b]), Some(49));
     }
 
     #[test]
