@@ -616,6 +616,10 @@ async fn submit_mining_solution(
     let block_dto = BlockResponse::from(&block);
     let _ = state.ws_sender.send(WsNotification::NewBlock(block_dto));
 
+    // The committed block and mempool cleanup are complete; allow a fresh
+    // template to be published now that the submission is no longer in flight.
+    drop(_submission_guard);
+
     // After a block is mined, immediately refresh the mining template
     if let Ok(Some(new_template)) = BlockAssemblerService::new(state.store.clone(), state.mempool.clone(), state.ws_sender.clone()).produce_template(5000) {
         state.template_manager.update_template(new_template);
