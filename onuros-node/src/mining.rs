@@ -139,7 +139,10 @@ mod tests {
             assert_eq!(bits_to_target(invalid), [0; 32]);
         }
         assert!(is_valid_compact_target(INITIAL_TARGET_BITS));
-        assert_eq!(target_to_bits(&bits_to_target(INITIAL_TARGET_BITS)), INITIAL_TARGET_BITS);
+        assert_eq!(
+            target_to_bits(&bits_to_target(INITIAL_TARGET_BITS)),
+            INITIAL_TARGET_BITS
+        );
     }
 
     #[test]
@@ -157,7 +160,6 @@ mod tests {
         };
         assert!(!check_pow(&header));
     }
-
 
     use super::*;
     use mayo_core::MayoAddress;
