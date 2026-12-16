@@ -250,69 +250,20 @@ async fn submit_transaction(
 
 /// POST /v1/tx/tiered/submit
 async fn submit_tiered_transaction(
-    State(state): State<AppState>,
-    Json(payload): Json<TieredTxSubmitRequest>,
+    State(_state): State<AppState>,
+    Json(_payload): Json<TieredTxSubmitRequest>,
 ) -> Result<Json<TieredTxSubmitResponse>, (StatusCode, String)> {
-    let pi_bytes = hex::decode(&payload.tiered_public_inputs_hex)
-        .map_err(|e| (StatusCode::BAD_REQUEST, format!("Invalid tiered public inputs hex: {e}")))?;
-    let pi = onuros_protocol::TieredPublicInputs::decode(&pi_bytes)
-        .map_err(|e| (StatusCode::BAD_REQUEST, format!("Failed to parse tiered public inputs: {e}")))?;
-
-    // 1. Fast mempool preflight check before expensive signature verification
-    state
-        .mempool
-        .fast_preflight_check(&pi.nullifiers, pi.fee)
-        .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
-
-    // 2. Verify nullifiers are unspent on disk (O(1) checks)
-    for nf in &pi.nullifiers {
-        let is_spent = state
-            .store
-            .is_nullifier_spent(nf)
-            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Storage error: {e}")))?;
-        if is_spent {
-            return Err((StatusCode::BAD_REQUEST, "Double spend rejected: Nullifier already spent on-chain".to_string()));
-        }
-    }
-
-    // 2. Decode and verify MAYO-3 signature
-    let pk_bytes = hex::decode(&payload.sender_public_key_hex)
-        .map_err(|e| (StatusCode::BAD_REQUEST, format!("Invalid public key hex: {e}")))?;
-    if pk_bytes.len() != MAYO3_PUBLIC_KEY_BYTES {
-        return Err((StatusCode::BAD_REQUEST, "Invalid public key length".to_string()));
-    }
-    let mut pk_arr = [0u8; MAYO3_PUBLIC_KEY_BYTES];
-    pk_arr.copy_from_slice(&pk_bytes);
-    let sender_pk = MayoPublicKey::from_bytes(&pk_arr)
-        .map_err(|e| (StatusCode::BAD_REQUEST, format!("Failed to parse MAYO-3 public key: {e}")))?;
-
-    let sig_bytes = hex::decode(&payload.signature_hex)
-        .map_err(|e| (StatusCode::BAD_REQUEST, format!("Invalid signature hex: {e}")))?;
-    if sig_bytes.len() != MAYO3_SIGNATURE_BYTES {
-        return Err((StatusCode::BAD_REQUEST, "Invalid signature length".to_string()));
-    }
-    let mut sig_arr = [0u8; MAYO3_SIGNATURE_BYTES];
-    sig_arr.copy_from_slice(&sig_bytes);
-    let signature = MayoSignature::from_bytes(&sig_arr)
-        .map_err(|e| (StatusCode::BAD_REQUEST, format!("Failed to parse MAYO-3 signature: {e}")))?;
-
-    let digest = pi.signing_digest();
-    if !sender_pk.verify(&digest, &signature) {
-        return Err((StatusCode::UNAUTHORIZED, "Invalid MAYO-3 signature for tiered transaction".to_string()));
-    }
-
-    let tx_hash = hex::encode(digest);
-    let _ = state.ws_sender.send(WsNotification::TxAccepted {
-        tx_hash: tx_hash.clone(),
-        fee: pi.fee,
-    });
-
-    Ok(Json(TieredTxSubmitResponse {
-        status: "accepted".to_string(),
-        tx_hash,
-        tier: pi.tier as u8,
-        fee: pi.fee,
-    }))
+    // This endpoint previously returned "accepted" after checking only the
+    // public-statement signature. It did not receive or verify the private
+    // input/output witnesses, Merkle membership, slot semantics, or a
+    // transaction-validity proof, and it did not insert a transaction into
+    // the canonical mempool. Reporting acceptance was therefore misleading.
+    // Keep the route fail-closed until complete witness/proof verification
+    // and atomic mempool admission are implemented.
+    Err((
+        StatusCode::SERVICE_UNAVAILABLE,
+        "Tiered transaction submission is disabled: complete transaction witness verification and mempool admission are not implemented".to_string(),
+    ))
 }
 
 /// GET /v1/chain/tip
