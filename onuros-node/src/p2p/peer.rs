@@ -9,6 +9,7 @@ pub const BAN_THRESHOLD_SCORE: i32 = 0;
 pub const PENALTY_INVALID_POW: i32 = 50;
 pub const PENALTY_INVALID_STARK_PROOF: i32 = 100;
 pub const PENALTY_SPAM_TX: i32 = 25;
+pub const PENALTY_PROTOCOL_VIOLATION: i32 = 100;
 pub const REWARD_VALID_BLOCK: i32 = 5;
 
 #[derive(Clone, Debug)]
