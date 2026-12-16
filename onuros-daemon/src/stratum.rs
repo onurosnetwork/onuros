@@ -3,15 +3,11 @@
 //! Provides direct compatibility with GPU mining rigs, HiveOS, RaveOS, and ASIC hardware.
 
 use crate::circuit_prover::CircuitProver;
-use crate::types::WsNotification;
 use mayo_core::MayoAddress;
-use onuros_node::{MiniPoolCoordinator, ShareResult, TemplateManager};
-use onuros_storage::WormholeStore;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::broadcast;
 use tracing::{error, info, warn};
 
 #[derive(Serialize, Deserialize, Debug)]
@@ -39,25 +35,13 @@ struct StratumNotification {
 pub struct StratumServer {
     bind_addr: String,
     template_manager: Arc<TemplateManager>,
-    mini_pool: Arc<MiniPoolCoordinator>,
-    store: WormholeStore,
-    ws_sender: broadcast::Sender<WsNotification>,
 }
 
 impl StratumServer {
-    pub fn new(
-        bind_addr: &str,
-        template_manager: Arc<TemplateManager>,
-        mini_pool: Arc<MiniPoolCoordinator>,
-        store: WormholeStore,
-        ws_sender: broadcast::Sender<WsNotification>,
-    ) -> Self {
+    pub fn new(bind_addr: &str, template_manager: Arc<TemplateManager>) -> Self {
         Self {
             bind_addr: bind_addr.to_string(),
             template_manager,
-            mini_pool,
-            store,
-            ws_sender,
         }
     }
 
@@ -204,94 +188,16 @@ impl StratumServer {
                 }
 
                 "mining.submit" => {
-                    // params: [worker_name, job_id, extranonce2, ntime, nonce]
-                    let job_id_str = req.params.get(1).and_then(|v| v.as_str()).unwrap_or("");
-                    let version: u64 = if job_id_str.starts_with("job_") {
-                        job_id_str[4..].parse().unwrap_or(0)
-                    } else {
-                        job_id_str.parse().unwrap_or(0)
+                    // Pool shares are not backed by consensus-authenticated multi-miner
+                    // payout outputs. Reject rather than acknowledge unpayable work.
+                    let res = StratumResponse {
+                        id: req.id,
+                        result: Some(serde_json::json!(false)),
+                        error: Some(serde_json::json!([20, "Stratum pool shares are disabled until miner payouts are committed by consensus", null])),
                     };
-
-                    let nonce: u64 = if let Some(nonce_val) = req.params.get(4) {
-                        if let Some(s) = nonce_val.as_str() {
-                            u64::from_str_radix(s.trim_start_matches("0x"), 16).unwrap_or(0)
-                        } else if let Some(n) = nonce_val.as_u64() {
-                            n
-                        } else {
-                            0
-                        }
-                    } else {
-                        0
-                    };
-
-                    let miner_addr = authenticated_address.unwrap_or_else(|| {
-                        let hash = blake3::hash(worker_name.as_bytes());
-                        MayoAddress(*hash.as_bytes())
-                    });
-
-                    // Random deterministic blinding per submission
-                    let blinding = *blake3::hash(&nonce.to_le_bytes()).as_bytes();
-
-                    match self.mini_pool.submit_share(version, nonce, miner_addr, blinding) {
-                        Ok(ShareResult::ShareAccepted { .. }) => {
-                            let res = StratumResponse {
-                                id: req.id,
-                                result: Some(serde_json::json!(true)),
-                                error: None,
-                            };
-                            if let Ok(mut json) = serde_json::to_string(&res) {
-                                json.push('\n');
-                                let _ = writer.write_all(json.as_bytes()).await;
-                            }
-                        }
-                        Ok(ShareResult::BlockSolved {
-                            block: solved_block,
-                            payout_distribution: distribution,
-                        }) => {
-                            if CircuitProver::verify_block_stark_proof(&solved_block).is_err() {
-                                error!("Rejected Stratum block: production aggregate STARK verification is unavailable");
-                                let res = StratumResponse {
-                                    id: req.id,
-                                    result: Some(serde_json::json!(false)),
-                                    error: Some(serde_json::json!([20, "Block proof verification is unavailable; share is not accepted as a canonical block", null])),
-                                };
-                                if let Ok(mut json) = serde_json::to_string(&res) {
-                                    json.push('\n');
-                                    let _ = writer.write_all(json.as_bytes()).await;
-                                }
-                                continue;
-                            }
-                            info!(
-                                "Stratum worker {} SOLVED FULL CANONICAL BLOCK #{}! Rewarding {} pool contributors.",
-                                worker_name, solved_block.header.height, distribution.len()
-                            );
-
-                            let _ = self.store.commit_block(&solved_block);
-                            let _ = self.ws_sender.send(WsNotification::NewBlock(
-                                crate::types::BlockResponse::from(&solved_block),
-                            ));
-
-                            let res = StratumResponse {
-                                id: req.id,
-                                result: Some(serde_json::json!(true)),
-                                error: None,
-                            };
-                            if let Ok(mut json) = serde_json::to_string(&res) {
-                                json.push('\n');
-                                let _ = writer.write_all(json.as_bytes()).await;
-                            }
-                        }
-                        Err(err_msg) => {
-                            let res = StratumResponse {
-                                id: req.id,
-                                result: Some(serde_json::json!(false)),
-                                error: Some(serde_json::json!([20, err_msg, null])),
-                            };
-                            if let Ok(mut json) = serde_json::to_string(&res) {
-                                json.push('\n');
-                                let _ = writer.write_all(json.as_bytes()).await;
-                            }
-                        }
+                    if let Ok(mut json) = serde_json::to_string(&res) {
+                        json.push('\n');
+                        let _ = writer.write_all(json.as_bytes()).await;
                     }
                 }
 
