@@ -229,7 +229,7 @@ mod tests {
         let note1 = Note::new(my_addr, 30_000, [0x01; 32]);
         let note2 = Note::new(my_addr, 40_000, [0x02; 32]);
 
-        let block = Block {
+        let mut block = Block {
             header: BlockHeader {
                 previous_hash: [0; 32],
                 height: 1,
@@ -259,6 +259,7 @@ mod tests {
             ],
             aggregate_proof: vec![0],
         };
+        block.header.state_root = store.preview_state_root(&block.public_inputs, &block.header.coinbase_commitment).expect("preview post-block state root");
         store.commit_block(&block).expect("commit block");
 
         let mut wallet_state = WalletState::new();
