@@ -1261,7 +1261,6 @@ dependencies = [
  "blake3",
  "hex",
  "mayo-core",
- "onuros-circuit",
  "onuros-protocol",
  "onuros-storage",
  "p3-field",
