@@ -1,7 +1,7 @@
 use std::net::SocketAddr;
 
 // // This exercises storage/fork-choice fixtures only; it does not prove live consensus safety.
-use onuros_daemon::{create_router, AppState, WsNotification};
+use onuros_daemon::{create_router, AppState};
 use onuros_node::block::{Block, BlockHeader};
 use onuros_node::fork_choice::ForkChoiceSelector;
 use onuros_node::mining::INITIAL_TARGET_BITS;
@@ -13,7 +13,6 @@ use std::sync::Arc;
 use std::time::Duration;
 use tempfile::tempdir;
 use tokio::net::TcpListener;
-use tokio::sync::broadcast;
 
 /// Node instance running with its own database, mempool, and real TCP listener.
 #[allow(dead_code)]
@@ -29,14 +28,7 @@ async fn spawn_test_node(port: u16) -> TestNodeInstance {
     let db_path = dir.path().join("node.redb");
     let store = WormholeStore::open(&db_path).expect("open store");
     let mempool = Arc::new(Mempool::new());
-    let (ws_sender, _) = broadcast::channel::<WsNotification>(100);
-
-    let state = AppState {
-        store: store.clone(),
-        mempool: mempool.clone(),
-        ws_sender,
-        address_notes: Arc::new(parking_lot::RwLock::new(std::collections::HashMap::new())),
-    };
+    let state = AppState::new_test(store.clone(), mempool.clone());
 
     let app = create_router(state);
     let addr = SocketAddr::from(([127, 0, 0, 1], port));
@@ -111,6 +103,7 @@ async fn test_storage_reorg_fork_choice_and_template_staleness_with_test_fixture
             state_root: [1; 32],
             transactions_count: 1,
             aggregate_proof_hash: [1; 32],
+            coinbase_commitment: [0; 32],
             target_bits: INITIAL_TARGET_BITS,
             nonce: 10,
         },
@@ -133,6 +126,7 @@ async fn test_storage_reorg_fork_choice_and_template_staleness_with_test_fixture
                 state_root: [(h as u8); 32],
                 transactions_count: 0,
                 aggregate_proof_hash: [(h as u8); 32],
+                coinbase_commitment: [0; 32],
                 target_bits: INITIAL_TARGET_BITS,
                 nonce: h * 10,
             },
@@ -158,6 +152,7 @@ async fn test_storage_reorg_fork_choice_and_template_staleness_with_test_fixture
                 state_root: [(h as u8 + 50); 32],
                 transactions_count: 0,
                 aggregate_proof_hash: [(h as u8 + 50); 32],
+                coinbase_commitment: [0; 32],
                 target_bits: INITIAL_TARGET_BITS,
                 nonce: h * 100,
             },
@@ -250,7 +245,7 @@ async fn test_storage_reorg_fork_choice_and_template_staleness_with_test_fixture
     template_mgr.update_template(t2);
 
     // Miner submitting solution for obsolete version 1 must be rejected
-    let stale_res = template_mgr.submit_solution(v1, mined.header.nonce);
+    let stale_res = template_mgr.submit_solution(v1, mined.header.nonce, work1.shielded_coinbase_note.clone());
     assert!(
         stale_res.is_err(),
         "Stale template solution must be rejected under rapid block turnover"
