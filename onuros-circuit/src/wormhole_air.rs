@@ -132,11 +132,10 @@ impl<AB: AirBuilder> Air<AB> for MultiSlotTransitionAir {
             builder.assert_bool(bit);
         }
 
-        let recon_value = |bits: &[AB::Var]| reconstruct_bits::<AB>(bits);
-        let recon_in = recon_value(&bit_cols[0..29]);
-        let recon_out = recon_value(&bit_cols[29..58]);
-        let recon_fee = recon_value(&bit_cols[58..87]);
-        let recon_acc = recon_value(&bit_cols[87..116]);
+        let recon_in = reconstruct_bits::<AB>(&bit_cols[0..29]);
+        let recon_out = reconstruct_bits::<AB>(&bit_cols[29..58]);
+        let recon_fee = reconstruct_bits::<AB>(&bit_cols[58..87]);
+        let recon_acc = reconstruct_bits::<AB>(&bit_cols[87..116]);
         builder.assert_eq(in_val, recon_in);
         builder.assert_eq(out_val, recon_out);
         builder.assert_eq(fee, recon_fee);
