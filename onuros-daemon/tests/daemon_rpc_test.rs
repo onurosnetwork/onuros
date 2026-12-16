@@ -59,36 +59,13 @@ async fn test_daemon_rpc_endpoints_and_block_production() {
     assert_eq!(gen_json["initial_reward_onrs"], 0.5);
     assert_eq!(gen_json["halving_interval_blocks"], 25_228_800);
 
-    // 2. Seed a note commitment into the canonical storage tree. This
-    // fixture exercises RPC admission only; the seed block is not a consensus
-    // validation test and its proof bytes are deliberately not treated as valid.
-    let sender = MayoKeyPair::generate(&mut rng).expect("sender");
-    let recip = MayoKeyPair::generate(&mut rng).expect("recip");
+    // Build a local witness only to exercise the fail-closed RPC contract.
+    // The endpoint must not accept or retain this private material.
+    let mut tree = IncrementalMerkleTree::new();
     let input_note = Note::new(sender.public_key.address(), 500_000, [0x01; 32]);
-    let seed_block = Block {
-        header: BlockHeader {
-            previous_hash: [0; 32],
-            height: 1,
-            timestamp: 1_700_000_000,
-            state_root: [0; 32],
-            transactions_count: 1,
-            aggregate_proof_hash: [0; 32],
-            coinbase_commitment: [0; 32],
-            target_bits: INITIAL_TARGET_BITS,
-            nonce: 0,
-        },
-        public_inputs: vec![onuros_protocol::WormholePublicInputs {
-            anchor: store.get_state_root().expect("initial root"),
-            nullifier: [0xEE; 32],
-            output_commitment: input_note.commitment(),
-            fee: 100_000,
-            flags: 0,
-        }],
-        aggregate_proof: Vec::new(),
-    };
-    store.commit_block(&seed_block).expect("seed note commitment");
-    let root = store.get_state_root().expect("canonical root");
-    let proof = store.get_merkle_proof(0).expect("canonical Merkle proof");
+    let leaf_idx = tree.append(input_note.commitment());
+    let root = tree.root();
+    let proof = tree.prove(leaf_idx).expect("proof");
 
     let out_note = Note::new(recip.public_key.address(), 400_000, [0x02; 32]);
     let tx = WormholeTransaction::create(
@@ -131,8 +108,8 @@ async fn test_daemon_rpc_endpoints_and_block_production() {
         .await
         .unwrap();
 
-    assert_eq!(response.status(), StatusCode::OK);
-    assert_eq!(mempool.len(), 1);
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(mempool.len(), 0, "private witness must not enter the mempool");
 
     // 4. Test duplicate submission (Double spend) -> must be rejected by mempool
     let dup_response = app
@@ -148,13 +125,13 @@ async fn test_daemon_rpc_endpoints_and_block_production() {
         .await
         .unwrap();
 
-    assert_eq!(dup_response.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(dup_response.status(), StatusCode::SERVICE_UNAVAILABLE);
 
     // 5. Block production must fail closed until a genuine aggregate prover exists.
     let assembler = BlockAssemblerService::new(store.clone(), mempool.clone(), ws_sender.clone());
     let production_error = assembler.produce_block(10).expect_err("proof generation must be disabled");
     assert!(production_error.contains("aggregate STARK proving is disabled"));
-    assert_eq!(mempool.len(), 1, "failed proof generation must preserve pending transactions");
+    assert_eq!(mempool.len(), 0, "no private witness should have been admitted");
 
     // 6. No block may be committed without a genuine aggregate proof.
     let block_response = app
@@ -184,7 +161,7 @@ async fn test_daemon_rpc_endpoints_and_block_production() {
         .await
         .unwrap();
 
-    assert_eq!(spent_response.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(spent_response.status(), StatusCode::SERVICE_UNAVAILABLE);
 
     // 8. Test POST /v1/chain/checkpoint/verify
     let cp = onuros_protocol::CheckpointProof::create(0, 10, [0; 32], [1; 32], [2; 32], 50);
