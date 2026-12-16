@@ -248,8 +248,6 @@ async fn main() {
         let assembler = Arc::new(BlockAssemblerService::new(store.clone(), mempool.clone(), ws_sender.clone()));
         let tm_for_assembler = template_manager.clone();
         let store_for_mine = store.clone();
-        let network_for_mine = network.clone();
-        let ws_sender_for_mine = ws_sender.clone();
 
         tokio::spawn(async move {
             info!(
@@ -266,44 +264,14 @@ async fn main() {
                 // Wait for the assemble interval to give external, browser, and GPU miners opportunity to mine
                 tokio::time::sleep(Duration::from_secs(cfg.assemble_interval)).await;
 
-                let tip = store_for_mine.get_chain_tip().ok().flatten().map(|(h, _)| h).unwrap_or(0);
                 match assembler.produce_template(cfg.max_block_txs) {
                     Ok(Some(template)) => {
-                        // Publish fresh template for next round
-                        tm_for_assembler.update_template(template.clone());
-
-                        // If block has not yet been solved by external miner, solve it as heartbeat
-                        if template.height > tip {
-                            if let Some(solved_block) = template.mine_solution(0, 50_000_000) {
-                                let current_tip = store_for_mine.get_chain_tip().ok().flatten().map(|(h, _)| h).unwrap_or(0);
-                                if solved_block.header.height > current_tip {
-                                    if onuros_daemon::CircuitProver::verify_block_stark_proof(&solved_block).is_ok() && store_for_mine.commit_block(&solved_block).is_ok() {
-                                        info!(
-                                            "Consensus block #{} mined ({} txs, PoW nonce: {})",
-                                            solved_block.header.height,
-                                            solved_block.header.transactions_count,
-                                            solved_block.header.nonce
-                                        );
-
-                                        // Epoch-level proof aggregation and proof pruning remain disabled.
-                                        // The current codebase does not yet provide a genuine recursive
-                                        // verifier, so per-block proof material must be retained.
-                                        let h = solved_block.header.height;
-                                        if h > 0 && h % onuros_node::EPOCH_LENGTH == 0 {
-                                            tracing::warn!(
-                                                height = h,
-                                                "Epoch proof aggregation skipped: genuine recursive verifier unavailable; retaining per-block proofs"
-                                            );
-                                        }
-
-                                        let block_dto = BlockResponse::from(&solved_block);
-                                        let _ = ws_sender_for_mine.send(WsNotification::NewBlock(block_dto));
-                                        let bytes = encode_block(&solved_block);
-                                        network_for_mine.broadcast_block(bytes);
-                                    }
-                                }
-                            }
-                        }
+                        // Publish work for externally configured miners. The daemon
+                        // has no configured miner payout identity, so it must not
+                        // solve a template using the zero-address placeholder coinbase.
+                        // Block finalization remains on the authenticated mining-submit
+                        // path, which binds the miner-specific coinbase and post-state root.
+                        tm_for_assembler.update_template(template);
                     }
                     Ok(None) => {}
                     Err(e) => {
