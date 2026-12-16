@@ -12,13 +12,13 @@ use tokio::sync::broadcast;
 #[tokio::test]
 async fn test_p2p_transport_with_explicit_test_only_block_acceptor() {
     let dir1 = tempdir().expect("tempdir 1");
-    let store1 = WormholeStore::open(&dir1.path().join("n1.redb")).expect("store1");
+    let store1 = WormholeStore::open(dir1.path().join("n1.redb")).expect("store1");
     let _mempool1 = Arc::new(Mempool::new());
     let (_ws1, _) = broadcast::channel::<WsNotification>(100);
     let net1 = Arc::new(NetworkService::new(50));
 
     let dir2 = tempdir().expect("tempdir 2");
-    let store2 = WormholeStore::open(&dir2.path().join("n2.redb")).expect("store2");
+    let store2 = WormholeStore::open(dir2.path().join("n2.redb")).expect("store2");
     let _mempool2 = Arc::new(Mempool::new());
     let (_ws2, _) = broadcast::channel::<WsNotification>(100);
     let net2 = Arc::new(NetworkService::new(50));
