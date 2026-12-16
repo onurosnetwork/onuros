@@ -395,6 +395,31 @@ mod tests {
     }
 
     #[test]
+    fn committed_template_is_retired_only_when_version_matches() {
+        let manager = TemplateManager::new();
+        let note = Note::new(MayoAddress([1; 32]), 1, [2; 32]);
+        let template = BlockTemplate {
+            height: 1,
+            previous_hash: [0; 32],
+            timestamp: 1,
+            target_bits: 0x207fffff,
+            state_root: [0; 32],
+            public_inputs: Vec::new(),
+            aggregate_proof: Vec::new(),
+            aggregate_proof_hash: [0; 32],
+            coinbase_reward: 1,
+            shielded_coinbase_note: note,
+        };
+
+        manager.update_template(template);
+        let (version, _) = manager.get_active_work().expect("active work");
+        assert!(!manager.clear_active_work(version + 1));
+        assert!(manager.get_active_work().is_some());
+        assert!(manager.clear_active_work(version));
+        assert!(manager.get_active_work().is_none());
+    }
+
+    #[test]
     fn test_mini_pool_share_submission_and_multi_coinbase_distribution() {
         let tm = std::sync::Arc::new(TemplateManager::new());
         let pool = MiniPoolCoordinator::new(tm.clone());
