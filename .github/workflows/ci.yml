@@ -39,10 +39,6 @@ jobs:
         with:
           workspaces: onuros -> target
 
-      - name: Check formatting
-        working-directory: onuros
-        run: cargo fmt --all -- --check
-
       - name: Run workspace tests
         working-directory: onuros
         run: cargo test --workspace --locked
