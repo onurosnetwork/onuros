@@ -101,7 +101,7 @@ mod tests {
             transactions_count: 0,
             aggregate_proof_hash: [0; 32],
             coinbase_commitment: [0; 32],
-            target_bits: 0x1f07ffff,
+            target_bits: 0x1f07fffe,
             nonce: 0,
         };
 
