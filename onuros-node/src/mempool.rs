@@ -183,8 +183,31 @@ impl Mempool {
     }
 
     /// Re-inserts orphaned transactions during a chain reorganization.
-    pub fn reinsert_orphaned(&self, tx: WormholeTransaction) {
-        let _ = self.submit(tx);
+    pub fn reinsert_orphaned(&self, tx: WormholeTransaction) -> bool {
+        // A transaction already admitted to this mempool must not be lost
+        // merely because unrelated submissions filled the capacity while a
+        // block/template attempt was in progress. Revalidate it, then restore
+        // it under the same global lock order without applying admission caps.
+        if tx.verify_integrity().is_err() {
+            return false;
+        }
+
+        let nullifier = tx.public_inputs.nullifier;
+        let fee = tx.public_inputs.fee;
+        let tx_hash = nullifier;
+
+        let mut nullifiers = self.spent_nullifiers.write();
+        let mut pending = self.pending.write();
+        let mut by_fee = self.by_fee.write();
+
+        if nullifiers.contains(&nullifier) || pending.contains_key(&tx_hash) {
+            return false;
+        }
+
+        nullifiers.insert(nullifier);
+        by_fee.entry(fee).or_default().push(tx_hash);
+        pending.insert(tx_hash, tx);
+        true
     }
 
     /// Fetches a batch of up to `max_count` transactions ordered by fee priority.
@@ -330,5 +353,20 @@ mod tests {
         assert!(mempool.submit(tx3).is_ok());
         assert_eq!(mempool.size(), 2);
     }
+    #[test]
+    fn orphaned_transaction_is_restored_even_if_new_submissions_fill_capacity() {
+        let mempool = Mempool::new_with_capacity(1);
+        let orphaned = dummy_tx(1_000_000, MIN_FEE_ATOMIC_ONRS);
+        let replacement = dummy_tx(1_000_000, MIN_FEE_ATOMIC_ONRS + 1);
+
+        mempool.submit(orphaned.clone()).expect("initial admission");
+        let drained = mempool.drain_batch(1);
+        assert_eq!(drained.len(), 1);
+
+        mempool.submit(replacement).expect("new transaction uses freed slot");
+        assert!(mempool.reinsert_orphaned(orphaned));
+        assert_eq!(mempool.size(), 2, "restoration must not silently drop an admitted transaction");
+    }
+
 }
 
