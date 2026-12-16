@@ -101,6 +101,19 @@ mod tests {
         assert_eq!(tx.output_note.value, 900_000);
         assert_eq!(tx.output_note.owner, alice_address);
         assert!(tx.verify_integrity().is_ok());
+        let pending_hash = hex::encode(tx.public_inputs.signing_digest());
+        assert_eq!(wallet_state.notes[0].pending_tx_hash_hex, pending_hash);
+
+        // A second transfer cannot reuse the same input while the first is pending.
+        assert!(create_transfer(
+            &account,
+            &mut wallet_state,
+            &store,
+            alice_address,
+            900_000,
+            fee,
+            &mut rng,
+        ).is_err());
 
         // 7. Commit transaction in Block 2 and re-sync wallet
         let block_2 = Block {
@@ -122,6 +135,7 @@ mod tests {
 
         let updated_balance = wallet_state.sync_with_store(&store, my_address).expect("resync");
         assert_eq!(updated_balance, 0, "Initial note must now be marked spent!");
+        assert!(wallet_state.notes[0].pending_tx_hash_hex.is_empty(), "Canonical spend confirmation must clear the local reservation");
     }
 
 }
