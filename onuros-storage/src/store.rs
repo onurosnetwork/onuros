@@ -695,11 +695,7 @@ impl WormholeStore {
         let read_tx = self.db.begin_read()?;
         let leaves_tab = read_tx.open_table(NOTE_LEAVES_TABLE)?;
         let commitment = if let Some(entry) = leaves_tab.get(leaf_index)? {
-            let value = entry.value();
-            let bytes: [u8; 32] = value
-                .try_into()
-                .map_err(|_| StorageError::InconsistentState("Stored note commitment has invalid length"))?;
-            Some(bytes)
+            Some(*entry.value())
         } else {
             None
         };
