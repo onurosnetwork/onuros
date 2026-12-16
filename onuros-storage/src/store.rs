@@ -219,7 +219,8 @@ impl WormholeStore {
                     note_count,
                     pi.output_commitment,
                 )?;
-                note_count += 1;
+                note_count = note_count.checked_add(1)
+                    .ok_or(StorageError::InconsistentState("Note count overflow"))?;
             }
 
             // Append coinbase note commitment if non-zero
@@ -232,7 +233,8 @@ impl WormholeStore {
                     note_count,
                     block.header.coinbase_commitment,
                 )?;
-                note_count += 1;
+                note_count = note_count.checked_add(1)
+                    .ok_or(StorageError::InconsistentState("Note count overflow"))?;
             }
 
             // 5. Store serialized block payload
