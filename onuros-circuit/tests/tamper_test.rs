@@ -259,7 +259,7 @@ fn test_multi_slot_air_rejects_early_final_row_marker() {
     let tx = TieredTransaction::create(
         TransactionTier::Standard2x2, &sender,
         vec![(input, [0x53; 32], proof)], vec![(output, [0u8; 64])],
-        tree.root(), 10_000, &mut rng,
+        tree.root(), 100_000, &mut rng,
     ).expect("transaction");
     let mut trace = generate_multi_slot_trace(&tx, 8).expect("trace");
     trace.values[5] = Val::new(1);
