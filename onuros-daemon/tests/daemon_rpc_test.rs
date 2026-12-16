@@ -5,6 +5,8 @@ use std::sync::Arc;
 use tokio::sync::broadcast;
 use tower::ServiceExt;
 use onuros_daemon::{create_router, AppState, BlockAssemblerService, TxSubmitRequest, WsNotification};
+use onuros_node::block::{Block, BlockHeader};
+use onuros_node::mining::INITIAL_TARGET_BITS;
 use onuros_node::Mempool;
 use onuros_protocol::{IncrementalMerkleTree, Note, WormholeTransaction};
 use onuros_storage::WormholeStore;
@@ -57,15 +59,36 @@ async fn test_daemon_rpc_endpoints_and_block_production() {
     assert_eq!(gen_json["initial_reward_onrs"], 0.5);
     assert_eq!(gen_json["halving_interval_blocks"], 25_228_800);
 
-    // 2. Setup initial note in storage
-    let mut tree = IncrementalMerkleTree::new();
+    // 2. Seed a note commitment into the canonical storage tree. This
+    // fixture exercises RPC admission only; the seed block is not a consensus
+    // validation test and its proof bytes are deliberately not treated as valid.
     let sender = MayoKeyPair::generate(&mut rng).expect("sender");
     let recip = MayoKeyPair::generate(&mut rng).expect("recip");
-
     let input_note = Note::new(sender.public_key.address(), 500_000, [0x01; 32]);
-    let leaf_idx = tree.append(input_note.commitment());
-    let root = tree.root();
-    let proof = tree.prove(leaf_idx).expect("proof");
+    let seed_block = Block {
+        header: BlockHeader {
+            previous_hash: [0; 32],
+            height: 1,
+            timestamp: 1_700_000_000,
+            state_root: [0; 32],
+            transactions_count: 1,
+            aggregate_proof_hash: [0; 32],
+            coinbase_commitment: [0; 32],
+            target_bits: INITIAL_TARGET_BITS,
+            nonce: 0,
+        },
+        public_inputs: vec![onuros_protocol::WormholePublicInputs {
+            anchor: store.get_state_root().expect("initial root"),
+            nullifier: [0xEE; 32],
+            output_commitment: input_note.commitment(),
+            fee: 100_000,
+            flags: 0,
+        }],
+        aggregate_proof: Vec::new(),
+    };
+    store.commit_block(&seed_block).expect("seed note commitment");
+    let root = store.get_state_root().expect("canonical root");
+    let proof = store.get_merkle_proof(0).expect("canonical Merkle proof");
 
     let out_note = Note::new(recip.public_key.address(), 400_000, [0x02; 32]);
     let tx = WormholeTransaction::create(
