@@ -164,6 +164,11 @@ fn main() {
             let seed = vault.decrypt(&password).expect("incorrect password");
             let account = WalletAccount::from_seed(seed).expect("failed to derive account");
 
+            // This CLI has no authenticated note-discovery/import path. An empty
+            // WalletState cannot represent the user's on-chain funds.
+            println!("Wallet balance unavailable: authenticated note discovery is not implemented; refusing to report an empty-wallet balance.");
+            return;
+
             let store = WormholeStore::open(Path::new(db_path)).expect("failed to open database");
             let mut state = WalletState::new();
 
@@ -185,6 +190,11 @@ fn main() {
             let vault = EncryptedVault::from_json(&json).expect("failed to parse vault");
             let seed = vault.decrypt(&password).expect("incorrect password");
             let account = WalletAccount::from_seed(seed).expect("failed to derive account");
+
+            // This CLI has no authenticated note-discovery/import path. An empty
+            // WalletState cannot represent the user's on-chain history.
+            println!("Wallet history unavailable: authenticated note discovery is not implemented.");
+            return;
 
             let store = WormholeStore::open(Path::new(db_path)).expect("failed to open database");
             let mut state = WalletState::new();
