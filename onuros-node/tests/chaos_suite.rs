@@ -172,7 +172,7 @@ fn test_redb_crash_and_restart_recovery() {
                 fee: 50,
                 flags: 0,
             };
-            let block = Block {
+            let mut block = Block {
                 header: BlockHeader {
                     previous_hash: last_hash,
                     height: h,
