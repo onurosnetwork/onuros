@@ -33,33 +33,13 @@ impl CheckpointProof {
         *hasher.finalize().as_bytes()
     }
 
-    /// Verifies the recursive checkpoint proof.
+    /// Rejects checkpoint artifacts until a real recursive STARK verifier is wired in.
     pub fn verify_checkpoint(&self) -> Result<(), &'static str> {
-        if self.start_height >= self.end_height {
-            return Err("Checkpoint range invalid: start_height must be less than end_height");
-        }
-
-        let magic_len = CHECKPOINT_PROOF_MAGIC.len();
-        if self.recursive_proof_bytes.len() < magic_len + 32 {
-            return Err("Recursive checkpoint proof payload too short");
-        }
-
-        if &self.recursive_proof_bytes[0..magic_len] != CHECKPOINT_PROOF_MAGIC {
-            return Err("Invalid recursive checkpoint proof magic header");
-        }
-
-        let statement = self.statement_hash();
-        let mut expected_commitment = [0u8; 32];
-        expected_commitment.copy_from_slice(&self.recursive_proof_bytes[magic_len..magic_len + 32]);
-
-        if statement != expected_commitment {
-            return Err("Recursive proof commitment does not match checkpoint statement");
-        }
-
-        Ok(())
+        Err("Checkpoint proof verification is unavailable: no recursive STARK verifier is implemented")
     }
 
-    /// Creates a verified checkpoint proof for a block range.
+    /// Builds a checkpoint statement without fabricating proof bytes.
+    /// The returned object is not valid until a real prover is integrated.
     pub fn create(
         start_height: u64,
         end_height: u64,
@@ -68,7 +48,7 @@ impl CheckpointProof {
         nullifier_accumulator: [u8; 32],
         total_transactions: u64,
     ) -> Self {
-        let mut cp = Self {
+        Self {
             start_height,
             end_height,
             initial_state_root,
@@ -76,16 +56,7 @@ impl CheckpointProof {
             nullifier_accumulator,
             total_transactions,
             recursive_proof_bytes: Vec::new(),
-        };
-
-        let statement = cp.statement_hash();
-        let mut proof_bytes = vec![0xEE; 150_000];
-        let magic_len = CHECKPOINT_PROOF_MAGIC.len();
-        proof_bytes[0..magic_len].copy_from_slice(CHECKPOINT_PROOF_MAGIC);
-        proof_bytes[magic_len..magic_len + 32].copy_from_slice(&statement);
-
-        cp.recursive_proof_bytes = proof_bytes;
-        cp
+        }
     }
 }
 
@@ -94,13 +65,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_checkpoint_proof_verification() {
-        let cp = CheckpointProof::create(0, 10_000, [0x11; 32], [0x99; 32], [0xAA; 32], 500_000);
-        assert!(cp.verify_checkpoint().is_ok());
-
-        // Tamper with final state root
-        let mut tampered = cp.clone();
-        tampered.final_state_root[0] ^= 0xFF;
-        assert!(tampered.verify_checkpoint().is_err());
+    fn test_placeholder_checkpoint_is_rejected() {
+        let checkpoint = CheckpointProof::create(
+            0, 10_000, [0x11; 32], [0x99; 32], [0xAA; 32], 500_000,
+        );
+        assert!(checkpoint.recursive_proof_bytes.is_empty());
+        assert!(checkpoint.verify_checkpoint().is_err());
     }
 }
