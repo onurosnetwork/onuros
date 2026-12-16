@@ -180,6 +180,7 @@ impl MiniPoolCoordinator {
         nonce: u64,
         miner_address: mayo_core::MayoAddress,
         blinding: [u8; 32],
+        post_state_root: [u8; 32],
     ) -> Result<ShareResult, &'static str> {
         let (active_ver, template) = self
             .template_manager
@@ -211,7 +212,7 @@ impl MiniPoolCoordinator {
             previous_hash: template.previous_hash,
             height: template.height,
             timestamp: template.timestamp,
-            state_root: template.state_root,
+            state_root: post_state_root,
             transactions_count: u32::try_from(template.public_inputs.len())
                 .map_err(|_| "Too many transactions in pool share template")?,
             aggregate_proof_hash: template.aggregate_proof_hash,
@@ -468,7 +469,7 @@ mod tests {
             nonce_a += 1;
         }
 
-        let res_a = pool.submit_share(ver, nonce_a, miner_a, blinding).expect("share A");
+        let res_a = pool.submit_share(ver, nonce_a, miner_a, blinding, [0x11; 32]).expect("share A");
         match res_a {
             ShareResult::ShareAccepted { round_shares, miner_shares } => {
                 assert_eq!(round_shares, 1);
