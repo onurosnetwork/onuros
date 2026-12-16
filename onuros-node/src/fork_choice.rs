@@ -76,17 +76,17 @@ impl ForkChoiceSelector {
     /// Finds the fork height where two branches diverge given their headers.
     pub fn find_fork_point(branch_a: &[BlockHeader], branch_b: &[BlockHeader]) -> Option<u64> {
         let min_len = branch_a.len().min(branch_b.len());
-        let mut fork_height = 0;
+        let mut fork_height = None;
 
         for i in 0..min_len {
             if branch_a[i].hash() == branch_b[i].hash() {
-                fork_height = branch_a[i].height;
+                fork_height = Some(branch_a[i].height);
             } else {
                 break;
             }
         }
 
-        Some(fork_height)
+        fork_height
     }
 }
 
@@ -128,6 +128,27 @@ mod tests {
     }
 
     #[test]
+    fn test_fork_point_is_none_when_branches_share_no_prefix() {
+        let mut a = BlockHeader {
+            previous_hash: [0; 32],
+            height: 1,
+            timestamp: 1000,
+            state_root: [0xA1; 32],
+            transactions_count: 0,
+            aggregate_proof_hash: [0; 32],
+            coinbase_commitment: [0; 32],
+            target_bits: 0x207fffff,
+            nonce: 0,
+        };
+        let mut b = a.clone();
+        a.state_root = [0xA2; 32];
+        b.state_root = [0xB2; 32];
+
+        assert_eq!(ForkChoiceSelector::find_fork_point(&[a], &[b]), None);
+        assert_eq!(ForkChoiceSelector::find_fork_point(&[], &[]), None);
+    }
+
+    #[test]
     fn test_invalid_compact_target_never_receives_maximum_work() {
         assert_eq!(target_to_work(0x2100ffff), 0);
 
@@ -149,7 +170,7 @@ mod tests {
     }
 
     #[test]
-    fn test_deep_reorg_rejection_at_finality_horizon() {
+    fn test_deep_reorg_rejection_at_local_policy_horizon() {
         let h_a = BlockHeader {
             previous_hash: [0; 32],
             height: 150,
