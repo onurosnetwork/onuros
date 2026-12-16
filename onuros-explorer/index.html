@@ -2023,69 +2023,13 @@
       }
     }
 
-    async function verifyLightCheckpoint() {
+    function verifyLightCheckpoint() {
       const resEl = document.getElementById('light-result');
       resEl.style.display = 'block';
-      resEl.style.background = 'rgba(0, 242, 254, 0.1)';
-      resEl.style.color = 'var(--accent-cyan)';
-      resEl.style.border = '1px solid rgba(0, 242, 254, 0.2)';
-      resEl.textContent = 'Instantiating Plonky3 WebAssembly STARK engine...';
-
-      const t0 = performance.now();
-      try {
-        const wasm = await loadWasmVerifier();
-        
-        // Fetch current canonical tip state root from node
-        const tipRes = await fetch(`${API_BASE}/v1/chain/tip`);
-        const tipData = await tipRes.json();
-
-        const rootHex = tipData.state_root || "3603e65ad82d032e7327d13e278ada57cf03986b3698eabd356a575f04054682";
-        const rootBytes = hexToBytes(rootHex);
-
-        // Allocate 32 bytes for state root in WASM linear heap
-        const ptr = wasm.exports.alloc_memory(32);
-        const mem = new Uint8Array(wasm.exports.memory.buffer, ptr, 32);
-        mem.set(rootBytes);
-
-        const startHeight = BigInt(1);
-        const endHeight = BigInt(tipData.height || 28000);
-        const totalTxs = BigInt(tipData.note_count || 1699);
-
-        // Execute cryptographically verified Checkpoint proof in WASM
-        const isValid = wasm.exports.verify_current_tip_checkpoint(startHeight, endHeight, ptr, totalTxs);
-        const soundness = wasm.exports.stark_soundness_bits();
-
-        wasm.exports.free_memory(ptr, 32);
-
-        const elapsed = (performance.now() - t0).toFixed(2);
-
-        if (isValid === 1) {
-          resEl.style.background = 'rgba(16, 185, 129, 0.15)';
-          resEl.style.color = '#86efac';
-          resEl.style.border = '1px solid rgba(16, 185, 129, 0.3)';
-          resEl.innerHTML = `
-            <div style="font-weight: 800; font-size: 0.95rem; margin-bottom: 0.5rem; color: #fff; display: flex; align-items: center; gap: 0.5rem;">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#86efac" stroke-width="2.5"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
-              Zero-Sync Mathematical Finality Confirmed via WebAssembly
-            </div>
-            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 0.65rem; margin-top: 0.65rem; font-size: 0.8rem;">
-              <div>• Engine: <strong>Plonky3 KoalaBear (WASM-Native)</strong></div>
-              <div>• Verified Block Range: <strong>#1 &rarr; #${tipData.height}</strong></div>
-              <div>• Execution Latency: <strong>${elapsed} ms (Client-Side)</strong></div>
-              <div>• Post-Quantum Soundness: <strong>${soundness}-Bit FRI Security</strong></div>
-              <div>• State Transition Continuity: <strong>Confirmed (Zero Rollback)</strong></div>
-              <div>• Client Footprint: <strong>153 KB (0 Blocks Downloaded)</strong></div>
-            </div>
-          `;
-        } else {
-          throw new Error('STARK verifier rejected proof invariants');
-        }
-      } catch (err) {
-        resEl.style.background = 'rgba(239, 68, 68, 0.2)';
-        resEl.style.color = '#fca5a5';
-        resEl.style.border = '1px solid rgba(239, 68, 68, 0.3)';
-        resEl.textContent = 'WASM STARK Verification Error: ' + err.message;
-      }
+      resEl.style.background = 'rgba(239, 68, 68, 0.15)';
+      resEl.style.color = '#fca5a5';
+      resEl.style.border = '1px solid rgba(239, 68, 68, 0.3)';
+      resEl.textContent = 'Checkpoint proof verification is unavailable. The current checkpoint format contains only a statement commitment, not a verifiable recursive STARK proof. Do not treat this client as a light client or use it to establish finality.';
     }
 
     // --- WebWorker In-Browser Mini-Pool Miner Logic ---
