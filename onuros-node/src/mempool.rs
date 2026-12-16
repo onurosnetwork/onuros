@@ -81,11 +81,8 @@ impl Mempool {
         let nullifier = tx.public_inputs.nullifier;
         let fee = tx.public_inputs.fee;
         let is_faucet = (tx.public_inputs.flags & onuros_protocol::FLAG_FAUCET_MINT) != 0;
-        let is_hash_for_gas = (tx.public_inputs.flags & onuros_protocol::FLAG_HASH_FOR_GAS) != 0;
-
-        // Hash-for-Gas carries its nonce in the fee field, not an economic fee.
-        // Fee-exempt transactions still obey duplicate-nullifier and capacity checks.
-        if !is_faucet && !is_hash_for_gas {
+        // Faucet mints remain fee-exempt; all ordinary transactions pay the minimum fee.
+        if !is_faucet {
             self.fast_preflight_check(&[nullifier], fee)?;
         } else {
             let pending_nullifiers = self.spent_nullifiers.read();
@@ -117,8 +114,7 @@ impl Mempool {
 
         let tx_hash = tx.public_inputs.nullifier;
         nullifiers.insert(nullifier);
-        let priority_fee = if is_hash_for_gas { 0 } else { fee };
-        by_fee.entry(priority_fee).or_default().push(tx_hash);
+        by_fee.entry(fee).or_default().push(tx_hash);
         pending.insert(tx_hash, tx);
 
         Ok(())
@@ -139,12 +135,7 @@ impl Mempool {
         let mut to_remove_hashes = Vec::new();
         for (hash, tx) in pending.iter() {
             if spent_nfs.contains(&tx.public_inputs.nullifier) {
-                let priority_fee = if (tx.public_inputs.flags & onuros_protocol::FLAG_HASH_FOR_GAS) != 0 {
-                    0
-                } else {
-                    tx.public_inputs.fee
-                };
-                to_remove_hashes.push((*hash, priority_fee));
+                to_remove_hashes.push((*hash, tx.public_inputs.fee));
             }
         }
 
