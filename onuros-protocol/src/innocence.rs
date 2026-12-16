@@ -83,7 +83,7 @@ impl Default for InnocenceArtifact {
                 min_timestamp: 0,
             },
             plonky3_stark_proof_hex: String::new(),
-            status: "PROVABLY_DISASSOCIATED_FROM_TAINTED_SETS".to_string(),
+            status: "UNVERIFIED_NO_PROOF_GENERATED".to_string(),
         }
     }
 }
