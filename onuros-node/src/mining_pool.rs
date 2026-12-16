@@ -29,6 +29,9 @@ impl TemplateManager {
 
     /// Publishes a newly assembled template from provers and increments version.
     pub fn update_template(&self, template: BlockTemplate) {
+        // Template replacement must not race a solution being committed against
+        // the previous template.
+        let _submission_guard = self.submission_lock.lock();
         let mut ver = self.current_version.write();
         let Some(next_version) = ver.checked_add(1) else {
             // Exhaustion must invalidate work instead of panicking or
