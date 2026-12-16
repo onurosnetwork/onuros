@@ -17,6 +17,7 @@ fn synthetic_block() -> Block {
             state_root: [0; 32],
             transactions_count: 0,
             aggregate_proof_hash: [0; 32],
+            coinbase_commitment: [0; 32],
             target_bits: INITIAL_TARGET_BITS,
             nonce: 0,
         },
