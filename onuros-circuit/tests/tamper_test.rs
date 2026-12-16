@@ -288,10 +288,10 @@ fn test_edge_case_recursive_air_continuity_tamper_rejected() {
     let air = RecursiveAggregationAir;
 
     let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| prove(&config, &air, trace_mat, &[])));
-    if let Ok(Ok(proof)) = res {
-        let verify_res = verify(&config, &air, &proof, &[]);
-        assert!(verify_res.is_err(), "Recursive state continuity mismatch MUST fail STARK verification");
-    }
+    assert!(
+        res.is_err() || matches!(res, Ok(Err(_))),
+        "a recursive trace with mismatched child roots must not produce a proof"
+    );
 }
 
 #[test]
@@ -308,10 +308,10 @@ fn test_edge_case_recursive_air_ood_quotient_non_zero_rejected() {
     let air = RecursiveAggregationAir;
 
     let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| prove(&config, &air, trace_mat, &[])));
-    if let Ok(Ok(proof)) = res {
-        let verify_res = verify(&config, &air, &proof, &[]);
-        assert!(verify_res.is_err(), "Non-zero OOD quotient in Recursive AIR MUST fail STARK verification");
-    }
+    assert!(
+        res.is_err() || matches!(res, Ok(Err(_))),
+        "a recursive trace with a non-zero OOD quotient must not produce a proof"
+    );
 }
 
 #[test]
