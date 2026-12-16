@@ -85,9 +85,19 @@ pub fn build_tiered_transfer<R: CryptoRng + Rng>(
 
     for tracked in &selected_notes {
         let (note, secret) = tracked.to_note(account.address())?;
+        let nullifier = note.derive_nullifier(&secret);
+        if store.is_nullifier_spent(&nullifier)
+            .map_err(|_| "Failed to check input note spend status")?
+        {
+            return Err("Selected input note is already spent in canonical storage");
+        }
+
         let proof = store
             .get_merkle_proof(tracked.leaf_index)
             .map_err(|_| "Failed to fetch Merkle proof for input note")?;
+        if !proof.verify(&note.commitment(), &anchor) {
+            return Err("Input note Merkle proof does not match the selected note and anchor");
+        }
 
         spent_leaf_indices.push(tracked.leaf_index);
         real_inputs.push((note, secret, proof));
