@@ -150,6 +150,24 @@ impl WormholeStore {
                 None => 0u64,
             };
 
+            // Enforce append-only chain continuity at the storage boundary.
+            // This is structural validation only; it does not validate PoW,
+            // transaction semantics, or aggregate proofs.
+            let expected_height = prior_tip_height
+                .checked_add(1)
+                .ok_or(StorageError::InconsistentState("Block height overflow"))?;
+            if block.header.height != expected_height {
+                return Err(StorageError::InconsistentState("Block height is not the next canonical height"));
+            }
+            if block.header.previous_hash != prior_tip_hash {
+                return Err(StorageError::InconsistentState("Block previous hash does not match canonical tip"));
+            }
+            let expected_tx_count = u32::try_from(block.public_inputs.len())
+                .map_err(|_| StorageError::InconsistentState("Block transaction count exceeds u32"))?;
+            if block.header.transactions_count != expected_tx_count {
+                return Err(StorageError::InconsistentState("Block transaction count does not match public inputs"));
+            }
+
             // 2. Verify no nullifiers were already spent and no nullifier
             // appears twice within this block. Checking only the persistent
             // table misses duplicates in the same not-yet-committed batch.
@@ -790,6 +808,34 @@ mod tests {
 
         let err = store.commit_block(&hostile_block);
         assert!(matches!(err, Err(StorageError::DoubleSpend(1))));
+    }
+
+    #[test]
+    fn test_block_commit_rejects_nonsequential_height_and_wrong_parent() {
+        let store = WormholeStore::open_ephemeral().expect("open store");
+        let initial_root = store.get_state_root().expect("initial root");
+        let block = Block {
+            header: BlockHeader {
+                previous_hash: [0xFF; 32],
+                height: 2,
+                timestamp: 1_700_000_000,
+                state_root: [0; 32],
+                transactions_count: 0,
+                aggregate_proof_hash: [0; 32],
+                coinbase_commitment: [0; 32],
+                target_bits: 0x207fffff,
+                nonce: 0,
+            },
+            public_inputs: Vec::new(),
+            aggregate_proof: Vec::new(),
+        };
+
+        assert!(matches!(
+            store.commit_block(&block),
+            Err(StorageError::InconsistentState(_))
+        ));
+        assert_eq!(store.get_chain_tip().expect("tip read"), None);
+        assert_eq!(store.get_state_root().expect("root read"), initial_root);
     }
 
     #[test]
