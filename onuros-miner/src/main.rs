@@ -107,9 +107,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     while let Some(arg) = args.next() {
         match arg.as_str() {
-            "--node" => node_url = args.next().expect("Missing --node value"),
-            "--address" => miner_address = args.next().expect("Missing --address value"),
-            "--threads" => threads = args.next().expect("Missing --threads value").parse()?,
+            "--node" => node_url = args.next().ok_or("--node requires a URL")?,
+            "--address" => miner_address = args.next().ok_or("--address requires an address")?,
+            "--threads" => threads = args.next().ok_or("--threads requires a number")?.parse()?,
             "--gpu" => use_gpu = true,
             _ => {}
         }
@@ -126,7 +126,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if miner_address.is_empty() {
         println!("No command-line arguments provided. Interactive Launch Mode:\n");
 
-        let default_addr = "ONRS_d2216f22ea54e20fc0b88012475444d10a77c07dbe9af47383a9633f7e72060d";
         let default_node = "https://explorer.onuros.com";
 
         println!("Node RPC Target: [Default: {}]", default_node);
@@ -141,23 +140,21 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             default_node.to_string()
         };
 
-        println!("\nMiner Payout Address: [Default: {}...]", &default_addr[0..16]);
+        println!("\nMiner Payout Address: (required)");
         print!("Enter ONRS Address (press Enter for default): ");
         let _ = std::io::Write::flush(&mut std::io::stdout());
         let mut input_addr = String::new();
         let _ = std::io::stdin().read_line(&mut input_addr);
         let input_addr = input_addr.trim();
-        miner_address = if !input_addr.is_empty() {
-            input_addr.to_string()
-        } else {
-            default_addr.to_string()
-        };
+        miner_address = input_addr.to_string();
 
         println!();
     }
 
-    if miner_address.is_empty() || !miner_address.starts_with("ONRS_") {
-        eprintln!("Error: Valid MAYO-3 miner address required (ONRS_...).");
+    if !miner_address.starts_with("ONRS_") || miner_address.len() != 69
+        || hex::decode(&miner_address[5..]).map(|bytes| bytes.len() != 32).unwrap_or(true)
+    {
+        eprintln!("Error: Valid full 32-byte MAYO-3 miner address required (ONRS_ followed by 64 hex characters).");
         eprintln!("Press Enter to exit...");
         let mut buf = String::new();
         let _ = std::io::stdin().read_line(&mut buf);
