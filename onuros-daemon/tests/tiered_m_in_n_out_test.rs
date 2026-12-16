@@ -156,7 +156,9 @@ fn test_tiered_multi_in_multi_out_end_to_end() {
     let confirmed_balance = wallet_state.sync_with_store(&store, my_addr).expect("sync confirmed transfer");
     assert_eq!(confirmed_balance, 120_000);
     assert_eq!(wallet_state.notes.len(), 4);
-    assert!(wallet_state.notes[..3].iter().all(|note| note.is_spent && note.pending_tx_hash_hex.is_empty()));
+    assert_eq!(wallet_state.notes.iter().filter(|note| note.is_spent).count(), 2);
+    assert!(wallet_state.notes.iter().all(|note| note.pending_tx_hash_hex.is_empty()));
+    assert_eq!(wallet_state.notes[3].value, 20_000);
     assert!(!wallet_state.notes[3].is_spent);
     assert!(wallet_state.pending_changes.is_empty());
 
