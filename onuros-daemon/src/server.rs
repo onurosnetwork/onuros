@@ -226,6 +226,11 @@ async fn get_network_stats_route(
         .get_pruned_height()
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
+    let recent_headers = state
+        .store
+        .get_recent_headers(60)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
     // Only report measurements supported by persisted headers. A genesis-only
     // node has no measured cadence or target-derived hashrate.
     let average_block_time_secs = if recent_headers.len() >= 2 {
