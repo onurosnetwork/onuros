@@ -129,61 +129,74 @@ pub fn generate_transition_trace(transactions: &[WormholeTransaction], min_rows:
 pub fn generate_multi_slot_trace(
     tx: &onuros_protocol::TieredTransaction,
     min_rows: usize,
-) -> RowMajorMatrix<Val> {
-    let slots_count = tx.input_slots.len().max(tx.output_slots.len());
-    let rows = min_rows.max(slots_count.next_power_of_two().max(8));
+) -> Result<RowMajorMatrix<Val>, String> {
+    // Check arithmetic bounds before verify_integrity(), whose convenience sums
+    // are not intended to be the overflow boundary for adversarial witnesses.
+    let total_in = tx.input_slots.iter().try_fold(0u64, |sum, slot| sum.checked_add(slot.note.value))
+        .ok_or_else(|| "Multi-slot input total overflows u64".to_string())?;
+    let total_out = tx.output_slots.iter().try_fold(0u64, |sum, slot| sum.checked_add(slot.note.value))
+        .ok_or_else(|| "Multi-slot output total overflows u64".to_string())?;
+
+    if tx.input_slots.is_empty() || tx.output_slots.is_empty() {
+        return Err("Multi-slot transaction must contain input and output slots".to_string());
+    }
+    if total_in > MAX_SAFE_NOTE_VALUE
+        || total_out > MAX_SAFE_NOTE_VALUE
+        || tx.public_inputs.fee > MAX_SAFE_NOTE_VALUE
+    {
+        return Err("Multi-slot totals and fee must fit the 29-bit accumulator range".to_string());
+    }
+    tx.verify_integrity()
+        .map_err(|e| format!("Tiered transaction failed integrity validation: {e}"))?;
+
+    // Use a canonical trace schedule: all input slots first, then all output
+    // slots, followed by a mandatory terminal row. This keeps the running
+    // balance non-negative and makes its 29-bit range constraint meaningful.
+    let required_rows = tx.input_slots.len() + tx.output_slots.len() + 1;
+    let rows = min_rows.max(required_rows).max(8).next_power_of_two();
     let mut values = Vec::with_capacity(rows * MULTI_SLOT_AIR_WIDTH);
     let mut acc = Val::new(0);
-    let fee_val = Val::new((tx.public_inputs.fee & MAX_SAFE_NOTE_VALUE) as u32);
+    let fee_val = Val::new(tx.public_inputs.fee as u32);
 
-    for k in 0..slots_count {
-        let (in_val_raw, in_dummy) = if k < tx.input_slots.len() {
-            (tx.input_slots[k].note.value, tx.input_slots[k].is_dummy)
-        } else {
-            (0, true)
-        };
+    for row in 0..rows {
+        let (in_val_raw, in_dummy, out_val_raw, out_dummy, is_final) =
+            if row < tx.input_slots.len() {
+                let slot = &tx.input_slots[row];
+                (slot.note.value, slot.is_dummy, 0, true, false)
+            } else if row < tx.input_slots.len() + tx.output_slots.len() {
+                let slot = &tx.output_slots[row - tx.input_slots.len()];
+                (0, true, slot.note.value, slot.is_dummy, false)
+            } else {
+                (0, true, 0, true, row == rows - 1)
+            };
 
-        let (out_val_raw, out_dummy) = if k < tx.output_slots.len() {
-            (tx.output_slots[k].note.value, tx.output_slots[k].is_dummy)
-        } else {
-            (0, true)
-        };
+        if in_val_raw > MAX_SAFE_NOTE_VALUE || out_val_raw > MAX_SAFE_NOTE_VALUE {
+            return Err("Multi-slot note value exceeds the 29-bit AIR range".to_string());
+        }
+        let (_, _, in_bits) = decompose_29bit(in_val_raw);
+        let (_, _, out_bits) = decompose_29bit(out_val_raw);
+        let (_, _, fee_bits) = decompose_29bit(tx.public_inputs.fee);
+        let (_, _, acc_bits) = decompose_29bit(acc.as_canonical_u64());
 
-        let (_in_lo, _in_hi, in_bits) = decompose_29bit(in_val_raw);
-        let (_out_lo, _out_hi, out_bits) = decompose_29bit(out_val_raw);
-
-        let in_val = Val::new((in_val_raw & MAX_SAFE_NOTE_VALUE) as u32);
-        let out_val = Val::new((out_val_raw & MAX_SAFE_NOTE_VALUE) as u32);
-
-        let is_active = Val::new(1);
-        let is_final = if k + 1 == slots_count { Val::new(1) } else { Val::new(0) };
-        let in_is_dummy = if in_dummy { Val::new(1) } else { Val::new(0) };
-        let out_is_dummy = if out_dummy { Val::new(1) } else { Val::new(0) };
-
-        // 8 Base cols
         values.extend_from_slice(&[
-            in_val,
-            out_val,
+            Val::new(in_val_raw as u32),
+            Val::new(out_val_raw as u32),
             fee_val,
             acc,
-            is_active,
-            is_final,
-            in_is_dummy,
-            out_is_dummy,
+            Val::new(1),
+            Val::new(if is_final { 1 } else { 0 }),
+            Val::new(if in_dummy { 1 } else { 0 }),
+            Val::new(if out_dummy { 1 } else { 0 }),
         ]);
-
-        // 58 Range bits (29 in + 29 out)
         values.extend_from_slice(&in_bits);
         values.extend_from_slice(&out_bits);
+        values.extend_from_slice(&fee_bits);
+        values.extend_from_slice(&acc_bits);
 
-        acc = acc + in_val - out_val;
+        acc = acc + Val::new(in_val_raw as u32) - Val::new(out_val_raw as u32);
     }
 
-    while values.len() < rows * MULTI_SLOT_AIR_WIDTH {
-        values.extend_from_slice(&[Val::new(0); MULTI_SLOT_AIR_WIDTH]);
-    }
-
-    RowMajorMatrix::new(values, MULTI_SLOT_AIR_WIDTH)
+    Ok(RowMajorMatrix::new(values, MULTI_SLOT_AIR_WIDTH))
 }
 
 /// Generates a genuine Plonky3 STARK execution trace for MAYO-3 Quadratic Form Evaluations with 4-bit nibble proofs.
