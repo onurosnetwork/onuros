@@ -28,24 +28,41 @@ impl BlockAssemblerService {
         }
     }
 
+    /// Filters transactions against canonical nullifier state. If storage becomes
+    /// unavailable mid-scan, restore every transaction not proven spent.
+    fn collect_unspent_transactions(
+        &self,
+        candidate_txs: Vec<onuros_protocol::WormholeTransaction>,
+    ) -> Result<Vec<onuros_protocol::WormholeTransaction>, String> {
+        let mut remaining = candidate_txs.into_iter();
+        let mut valid_txs = Vec::new();
+
+        while let Some(tx) = remaining.next() {
+            match self.store.is_nullifier_spent(&tx.public_inputs.nullifier) {
+                Ok(true) => {
+                    // Already-spent transactions are intentionally discarded.
+                }
+                Ok(false) => valid_txs.push(tx),
+                Err(error) => {
+                    self.mempool.reinsert_orphaned(tx);
+                    for pending in valid_txs {
+                        self.mempool.reinsert_orphaned(pending);
+                    }
+                    for pending in remaining {
+                        self.mempool.reinsert_orphaned(pending);
+                    }
+                    return Err(format!("Storage query failed: {error}"));
+                }
+            }
+        }
+
+        Ok(valid_txs)
+    }
+
     /// Assembles a pending batch of transactions (or a heartbeat block) into a new canonical block and commits to disk.
     pub fn produce_block(&self, max_batch_size: usize) -> Result<Option<Block>, String> {
         let candidate_txs = self.mempool.drain_batch(max_batch_size);
-
-        // 1. Filter out any transactions whose nullifiers were already spent on disk
-        let mut valid_txs = Vec::with_capacity(candidate_txs.len());
-        for tx in candidate_txs {
-            match self.store.is_nullifier_spent(&tx.public_inputs.nullifier) {
-                Ok(true) => {
-                    // Nullifier already spent, discard
-                    continue;
-                }
-                Ok(false) => {
-                    valid_txs.push(tx);
-                }
-                Err(e) => return Err(format!("Storage query failed: {e}")),
-            }
-        }
+        let valid_txs = self.collect_unspent_transactions(candidate_txs)?;
 
         let tip = self.store.get_chain_tip().map_err(|e| e.to_string())?;
         let (current_height, previous_hash) = tip.unwrap_or((0, [0u8; 32]));
@@ -116,18 +133,7 @@ impl BlockAssemblerService {
     /// Pulls transactions from mempool and generates a PoW BlockTemplate for miners.
     pub fn produce_template(&self, max_txs: usize) -> Result<Option<onuros_node::BlockTemplate>, String> {
         let txs = self.mempool.drain_batch(max_txs);
-        let mut valid_txs = Vec::with_capacity(txs.len());
-
-        for tx in txs {
-            let nullifier = tx.public_inputs.nullifier;
-            match self.store.is_nullifier_spent(&nullifier) {
-                Ok(true) => continue,
-                Ok(false) => {
-                    valid_txs.push(tx);
-                }
-                Err(e) => return Err(format!("Storage query failed: {e}")),
-            }
-        }
+        let valid_txs = self.collect_unspent_transactions(txs)?;
 
         let tip = self.store.get_chain_tip().map_err(|e| e.to_string())?;
         let (current_height, previous_hash) = tip.unwrap_or((0, [0u8; 32]));
@@ -138,8 +144,16 @@ impl BlockAssemblerService {
             .unwrap_or_default()
             .as_secs();
 
-        let aggregate_proof = CircuitProver::assemble_aggregate_stark_proof(next_height, &valid_txs)
-            .map_err(|e| format!("Circuit proof generation error: {e}"))?;
+        let aggregate_proof = match CircuitProver::assemble_aggregate_stark_proof(next_height, &valid_txs) {
+            Ok(proof) => proof,
+            Err(error) => {
+                // Keep valid transactions available while the production prover is disabled.
+                for tx in valid_txs {
+                    self.mempool.reinsert_orphaned(tx);
+                }
+                return Err(format!("Circuit proof generation error: {error}"));
+            }
+        };
 
         let mut proof_hasher = blake3::Hasher::new();
         proof_hasher.update(&aggregate_proof);
