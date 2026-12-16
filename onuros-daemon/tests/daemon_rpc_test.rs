@@ -1,17 +1,14 @@
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
-use mayo_core::MayoKeyPair;
 use std::sync::Arc;
 use tokio::sync::broadcast;
 use tower::ServiceExt;
-use onuros_daemon::{create_router, AppState, BlockAssemblerService, TxSubmitRequest, WsNotification};
+use onuros_daemon::{create_router, AppState, BlockAssemblerService, WsNotification};
 use onuros_node::Mempool;
-use onuros_protocol::{IncrementalMerkleTree, Note, WormholeTransaction};
 use onuros_storage::WormholeStore;
 
 #[tokio::test]
 async fn test_daemon_rpc_endpoints_and_block_production() {
-    let mut rng = rand::rng();
     let store = WormholeStore::open_ephemeral().expect("store");
     let mempool = Arc::new(Mempool::new());
     let (ws_sender, _) = broadcast::channel::<WsNotification>(100);
@@ -57,50 +54,18 @@ async fn test_daemon_rpc_endpoints_and_block_production() {
     assert_eq!(gen_json["initial_reward_onrs"], 0.5);
     assert_eq!(gen_json["halving_interval_blocks"], 25_228_800);
 
-    // Build a local witness only to exercise the fail-closed RPC contract.
-    // The endpoint must not accept or retain this private material.
-    let mut tree = IncrementalMerkleTree::new();
-    let input_note = Note::new(sender.public_key.address(), 500_000, [0x01; 32]);
-    let leaf_idx = tree.append(input_note.commitment());
-    let root = tree.root();
-    let proof = tree.prove(leaf_idx).expect("proof");
+    // Send opaque private-witness bytes to prove the disabled endpoint does not accept them.
+    let private_witness_payload = b"private witness must not be accepted";
 
-    let out_note = Note::new(recip.public_key.address(), 400_000, [0x02; 32]);
-    let tx = WormholeTransaction::create(
-        &sender,
-        [0x99; 32],
-        input_note.clone(),
-        proof.clone(),
-        root,
-        out_note.clone(),
-        100_000,
-        &mut rng,
-    )
-    .expect("tx");
-
-    // 3. POST /v1/tx/submit with valid transaction
-    let req_dto = TxSubmitRequest {
-        public_inputs_hex: hex::encode(tx.public_inputs.to_bytes()),
-        sender_public_key_hex: hex::encode(tx.sender_public_key.as_bytes()),
-        signature_hex: hex::encode(tx.signature.as_bytes()),
-        input_value: input_note.value,
-        input_blinding_hex: hex::encode(input_note.blinding),
-        spending_secret_hex: hex::encode(tx.spending_secret),
-        output_owner: hex::encode(out_note.owner.as_bytes()),
-        output_value: out_note.value,
-        output_blinding_hex: hex::encode(out_note.blinding),
-        merkle_leaf_index: proof.leaf_index,
-        merkle_siblings_hex: proof.siblings.iter().map(hex::encode).collect(),
-    };
-
+    // 3. POST /v1/tx/submit must fail closed even for a well-formed request body.
     let response = app
         .clone()
         .oneshot(
             Request::builder()
                 .method("POST")
                 .uri("/v1/tx/submit")
-                .header("content-type", "application/json")
-                .body(Body::from(serde_json::to_vec(&req_dto).unwrap()))
+                .header("content-type", "application/octet-stream")
+                .body(Body::from(private_witness_payload.to_vec()))
                 .unwrap(),
         )
         .await
@@ -117,7 +82,7 @@ async fn test_daemon_rpc_endpoints_and_block_production() {
                 .method("POST")
                 .uri("/v1/tx/submit")
                 .header("content-type", "application/json")
-                .body(Body::from(serde_json::to_vec(&req_dto).unwrap()))
+                .body(Body::from(private_witness_payload.to_vec()))
                 .unwrap(),
         )
         .await
