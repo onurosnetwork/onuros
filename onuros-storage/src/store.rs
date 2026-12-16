@@ -157,7 +157,7 @@ impl WormholeStore {
                     note_count,
                     *coinbase_commitment,
                 )?;
-                note_count = note_count.checked_add(1)
+                note_count.checked_add(1)
                     .ok_or(StorageError::InconsistentState("Note count overflow"))?;
             }
             root
