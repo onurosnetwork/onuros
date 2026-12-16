@@ -10,6 +10,11 @@
 - **Multi-slot AIR:** `MultiSlotTransitionAir` is a 124-column circuit with 29-bit range constraints for input, output, fee, and accumulator; dummy-slot zero constraints; accumulator transition constraints; and a mandatory terminal-row constraint. Its latest width and fee-fixture corrections require successful CI validation.
 - **MAYO evaluation AIR:** `MayoEvaluationAir` constrains a limited quadratic-evaluation witness. It must not be represented as a complete in-circuit MAYO signature verifier without a complete relation and security review.
 - **Transaction host validation:** Host-side integrity checks, signature checks, range checks, checked arithmetic, and tier-shape validation are separate from proving those relations inside a STARK.
+- **Nullifier derivation:** Current code uses note-bound `ONRS_NOTE_NULLIFIER_V2` derived from the note's commitment-bound blinding. This fixes caller-selectable nullifiers, but changes all historical nullifiers; it is a consensus-breaking migration requiring a coordinated activation/version plan before any existing network upgrade.
+- **Tiered public statement:** Current code uses the versioned `WMI2` format. Its public transaction nonce is signed and encoded; dummy input nullifiers and dummy output commitments are checked against that nonce and slot index. This host-side validation is not a complete transaction STARK.
+- **Tiered RPC:** `POST /v1/tx/tiered/submit` now fails closed with service unavailable because the endpoint previously verified only a public statement signature and did not verify private slot witnesses or atomically admit the transaction to the mempool.
+- **Mempool concurrency:** Nullifier reservation and capacity checks are repeated under the write locks. Concurrent duplicate submissions and zero-capacity admission have regression tests; CI confirmation is pending.
+- **Fork choice:** Branch comparison now checks compact targets, sequential heights, parent-hash linkage, and a shared starting parent. This is not a substitute for full block validity/proof verification.
 
 ## 2. Not implemented — production blockers
 
