@@ -378,7 +378,7 @@ fn test_tamper_duplicate_nullifiers_rejected_in_batch() {
 
     let tx2 = WormholeTransaction::create(
         &sender,
-        [0x99; 32],
+        [0x98; 32],
         note,
         proof,
         root,
