@@ -66,6 +66,7 @@ impl PeerManager {
     /// If score falls to or below BAN_THRESHOLD_SCORE, peer is permanently banned.
     pub fn penalize_peer(&self, peer_id: &str, penalty: i32) {
         let mut peers = self.peers.write();
+        if penalty <= 0 { return; }
         if let Some(peer) = peers.get_mut(peer_id) {
             peer.score = peer.score.saturating_sub(penalty);
             if peer.score <= BAN_THRESHOLD_SCORE {
@@ -78,9 +79,14 @@ impl PeerManager {
         let mut peers = self.peers.write();
         if let Some(peer) = peers.get_mut(peer_id) {
             if !peer.is_banned {
-                peer.score = (peer.score + reward).min(200);
+                peer.score = peer.score.saturating_add(reward).min(200);
             }
         }
+    }
+
+    /// Removes a disconnected peer so stale entries do not exhaust the peer limit.
+    pub fn remove_peer(&self, peer_id: &str) {
+        self.peers.write().remove(peer_id);
     }
 
     pub fn is_banned(&self, peer_id: &str) -> bool {
