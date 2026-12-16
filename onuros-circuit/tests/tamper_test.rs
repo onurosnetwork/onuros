@@ -238,7 +238,12 @@ fn test_multi_slot_air_rejects_missing_final_row_marker() {
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         prove(&config, &MultiSlotTransitionAir, trace, &[])
     }));
-    assert!(matches!(result, Ok(Err(_))), "a trace without a terminal marker must be rejected");
+    // Plonky3 0.8's constraint checker panics on an unsatisfied AIR during proving.
+    // Treat that panic as rejection, but never accept a generated proof.
+    assert!(
+        result.is_err() || matches!(result, Ok(Err(_))),
+        "a trace without a terminal marker must be rejected"
+    );
 }
 
 #[test]
@@ -262,7 +267,12 @@ fn test_multi_slot_air_rejects_early_final_row_marker() {
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         prove(&config, &MultiSlotTransitionAir, trace, &[])
     }));
-    assert!(matches!(result, Ok(Err(_))), "an early terminal marker must be rejected");
+    // Plonky3 0.8's constraint checker panics on an unsatisfied AIR during proving.
+    // Treat that panic as rejection, but never accept a generated proof.
+    assert!(
+        result.is_err() || matches!(result, Ok(Err(_))),
+        "an early terminal marker must be rejected"
+    );
 }
 
 #[test]
