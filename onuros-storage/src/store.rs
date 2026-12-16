@@ -857,11 +857,12 @@ mod tests {
             nonce: 0,
         };
 
-        let block = Block {
+        let mut block = Block {
             header,
             public_inputs: vec![pi1, pi2],
             aggregate_proof: vec![0xCA, 0xFE],
         };
+        block.header.state_root = store.preview_state_root(&block.public_inputs, &block.header.coinbase_commitment).expect("preview post-block state root");
 
         store.commit_block(&block).expect("commit block");
 
@@ -908,11 +909,12 @@ mod tests {
             nonce: 0,
         };
 
-        let hostile_block = Block {
+        let mut hostile_block = Block {
             header: hostile_header,
             public_inputs: vec![hostile_pi],
             aggregate_proof: vec![0xBA, 0xBE],
         };
+        hostile_block.header.state_root = store.preview_state_root(&hostile_block.public_inputs, &hostile_block.header.coinbase_commitment).expect("preview post-block state root");
 
         let err = store.commit_block(&hostile_block);
         assert!(matches!(err, Err(StorageError::DoubleSpend(1))));
@@ -922,7 +924,7 @@ mod tests {
     fn test_block_commit_rejects_nonsequential_height_and_wrong_parent() {
         let store = WormholeStore::open_ephemeral().expect("open store");
         let initial_root = store.get_state_root().expect("initial root");
-        let block = Block {
+        let mut block = Block {
             header: BlockHeader {
                 previous_hash: [0xFF; 32],
                 height: 2,
@@ -937,6 +939,7 @@ mod tests {
             public_inputs: Vec::new(),
             aggregate_proof: Vec::new(),
         };
+        block.header.state_root = store.preview_state_root(&block.public_inputs, &block.header.coinbase_commitment).expect("preview post-block state root");
 
         assert!(matches!(
             store.commit_block(&block),
@@ -957,7 +960,7 @@ mod tests {
             fee: 100_000,
             flags: 0,
         };
-        let block = Block {
+        let mut block = Block {
             header: BlockHeader {
                 previous_hash: [0; 32],
                 height: 1,
@@ -972,6 +975,7 @@ mod tests {
             public_inputs: vec![duplicated.clone(), duplicated],
             aggregate_proof: Vec::new(),
         };
+        block.header.state_root = store.preview_state_root(&block.public_inputs, &block.header.coinbase_commitment).expect("preview post-block state root");
 
         assert!(matches!(
             store.commit_block(&block),
@@ -987,7 +991,7 @@ mod tests {
     fn test_block_supports_output_only_and_input_only_slots() {
         let store = WormholeStore::open_ephemeral().expect("open store");
         let initial_root = store.get_state_root().expect("initial root");
-        let block = Block {
+        let mut block = Block {
             header: BlockHeader {
                 previous_hash: [0; 32],
                 height: 1,
@@ -1031,6 +1035,7 @@ mod tests {
             ],
             aggregate_proof: Vec::new(),
         };
+        block.header.state_root = store.preview_state_root(&block.public_inputs, &block.header.coinbase_commitment).expect("preview post-block state root");
 
         store.commit_block(&block).expect("commit multi-output actions");
         assert_eq!(store.get_note_count().expect("note count"), 3);
@@ -1049,7 +1054,7 @@ mod tests {
     fn test_block_rejects_empty_action_slot_atomically() {
         let store = WormholeStore::open_ephemeral().expect("open store");
         let initial_root = store.get_state_root().expect("initial root");
-        let block = Block {
+        let mut block = Block {
             header: BlockHeader {
                 previous_hash: [0; 32],
                 height: 1,
@@ -1070,6 +1075,7 @@ mod tests {
             }],
             aggregate_proof: Vec::new(),
         };
+        block.header.state_root = store.preview_state_root(&block.public_inputs, &block.header.coinbase_commitment).expect("preview post-block state root");
 
         assert!(matches!(store.commit_block(&block), Err(StorageError::EmptyTransition)));
         assert_eq!(store.get_chain_tip().expect("tip"), None);
@@ -1104,11 +1110,12 @@ mod tests {
                 target_bits: 0x1f07ffff,
                 nonce: h,
             };
-            let block = Block {
+            let mut block = Block {
                 header: header.clone(),
                 public_inputs: vec![pi],
                 aggregate_proof: vec![0xEE; 1000],
             };
+        block.header.state_root = store.preview_state_root(&block.public_inputs, &block.header.coinbase_commitment).expect("preview post-block state root");
             store.commit_block(&block).expect("commit block");
             prev_hash = header.hash();
             current_root = store.get_state_root().unwrap();
@@ -1171,11 +1178,12 @@ mod tests {
                 target_bits: 0x1f07ffff,
                 nonce: h,
             };
-            let block = Block {
+            let mut block = Block {
                 header: header.clone(),
                 public_inputs: vec![pi],
                 aggregate_proof: vec![0xFE; 44_800], // 44.8 KB proof per block
             };
+        block.header.state_root = store.preview_state_root(&block.public_inputs, &block.header.coinbase_commitment).expect("preview post-block state root");
             store.commit_block(&block).expect("commit block");
             prev_hash = header.hash();
             current_root = store.get_state_root().unwrap();
@@ -1211,7 +1219,7 @@ mod tests {
     fn rollback_removes_coinbase_maturity_index_entries() {
         let store = WormholeStore::open_ephemeral().expect("open store");
         let commitment = [0xC7; 32];
-        let block = Block {
+        let mut block = Block {
             header: BlockHeader {
                 previous_hash: [0; 32],
                 height: 1,
@@ -1226,6 +1234,7 @@ mod tests {
             public_inputs: Vec::new(),
             aggregate_proof: Vec::new(),
         };
+        block.header.state_root = store.preview_state_root(&block.public_inputs, &block.header.coinbase_commitment).expect("preview post-block state root");
 
         store.commit_block(&block).expect("commit coinbase block");
         assert_eq!(store.is_coinbase_immature(&commitment, 1, 60).unwrap(), Some(61));
@@ -1254,7 +1263,7 @@ mod tests {
     fn block_commit_rejects_reused_coinbase_commitment_atomically() {
         let store = WormholeStore::open_ephemeral().expect("open store");
         let commitment = [0xC8; 32];
-        let first = Block {
+        let mut first = Block {
             header: BlockHeader {
                 previous_hash: [0; 32],
                 height: 1,
@@ -1269,9 +1278,10 @@ mod tests {
             public_inputs: Vec::new(),
             aggregate_proof: Vec::new(),
         };
+        first.header.state_root = store.preview_state_root(&first.public_inputs, &first.header.coinbase_commitment).expect("preview post-block state root");
         store.commit_block(&first).expect("first coinbase");
         let tip = store.get_chain_tip().unwrap().unwrap();
-        let second = Block {
+        let mut second = Block {
             header: BlockHeader {
                 previous_hash: tip.1,
                 height: 2,
@@ -1286,6 +1296,7 @@ mod tests {
             public_inputs: Vec::new(),
             aggregate_proof: Vec::new(),
         };
+        second.header.state_root = store.preview_state_root(&second.public_inputs, &second.header.coinbase_commitment).expect("preview post-block state root");
         assert!(matches!(
             store.commit_block(&second),
             Err(StorageError::DuplicateCoinbaseCommitment)
