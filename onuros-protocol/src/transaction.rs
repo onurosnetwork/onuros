@@ -297,4 +297,23 @@ mod tests {
     }
 
 
+    #[test]
+    fn test_legacy_hash_for_gas_flag_is_rejected() {
+        let mut rng = rand::rng();
+        let sender_kp = MayoKeyPair::generate(&mut rng).expect("sender keygen");
+        let recipient_kp = MayoKeyPair::generate(&mut rng).expect("recipient keygen");
+        let mut tree = IncrementalMerkleTree::new();
+        let input_note = Note::new(sender_kp.public_key.address(), 500_000, [0x33; 32]);
+        let leaf = tree.append(input_note.commitment());
+        let proof = tree.prove(leaf).expect("merkle proof");
+        let output_note = Note::new(recipient_kp.public_key.address(), 400_000, [0x44; 32]);
+        let mut tx = WormholeTransaction::create(
+            &sender_kp, [0x77; 32], input_note, proof, tree.root(), output_note,
+            MINIMUM_TX_FEE, &mut rng,
+        ).expect("ordinary fee-paying transaction");
+        tx.public_inputs.flags = 0x02;
+        assert_eq!(tx.verify_integrity(), Err("Unsupported transaction flags"));
+    }
+
+
 }
