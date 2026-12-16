@@ -11,6 +11,9 @@ use tokio::time::{sleep, timeout, Duration};
 const MAX_BLOCKS_PER_RESPONSE: u32 = 500;
 const MAX_INBOUND_CONNECTIONS: usize = 64;
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(15);
+// Close peers that complete the handshake but never send another protocol message.
+// This prevents idle sockets from occupying all bounded inbound connection slots.
+const P2P_IDLE_TIMEOUT: Duration = Duration::from_secs(300);
 
 /// Reads a length-prefixed P2P message from an async stream.
 pub async fn read_p2p_message<R: AsyncReadExt + Unpin>(
@@ -124,9 +127,9 @@ pub async fn handle_p2p_connection(
     // 6. Read Loop for Incoming Gossip & Sync
     loop {
         let msg = tokio::select! {
-            result = read_p2p_message(&mut reader) => match result {
-                Ok(message) => message,
-                Err(_) => break,
+            result = timeout(P2P_IDLE_TIMEOUT, read_p2p_message(&mut reader)) => match result {
+                Ok(Ok(message)) => message,
+                Ok(Err(_)) | Err(_) => break,
             },
             _ = &mut writer_handle => break,
         };
