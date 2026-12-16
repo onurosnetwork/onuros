@@ -52,7 +52,7 @@ fn test_tiered_multi_in_multi_out_end_to_end() {
         });
     }
 
-    let genesis_block = Block {
+    let mut genesis_block = Block {
         header: BlockHeader {
             previous_hash: [0; 32],
             height: 1,
@@ -67,6 +67,7 @@ fn test_tiered_multi_in_multi_out_end_to_end() {
         public_inputs: funding_pis,
         aggregate_proof: vec![0],
     };
+    genesis_block.header.state_root = store.preview_state_root(&genesis_block.public_inputs, &genesis_block.header.coinbase_commitment).expect("preview post-block state root");
     store.commit_block(&genesis_block).expect("commit genesis");
 
     let mut wallet_state = WalletState::new();
@@ -135,7 +136,7 @@ fn test_tiered_multi_in_multi_out_end_to_end() {
         });
     }
 
-    let block_2 = Block {
+    let mut block_2 = Block {
         header: BlockHeader {
             previous_hash: store.get_chain_tip().unwrap().unwrap().1,
             height: 2,
@@ -150,6 +151,7 @@ fn test_tiered_multi_in_multi_out_end_to_end() {
         public_inputs: block2_pis,
         aggregate_proof: vec![0],
     };
+    block_2.header.state_root = store.preview_state_root(&block_2.public_inputs, &block_2.header.coinbase_commitment).expect("preview post-block state root");
     store.commit_block(&block_2).expect("commit block 2");
 
     // Canonical confirmation clears input reservations and promotes the exact
