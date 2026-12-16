@@ -93,7 +93,7 @@ async fn test_daemon_rpc_endpoints_and_block_production() {
     // 5. Block production must fail closed until a genuine aggregate prover exists.
     let assembler = BlockAssemblerService::new(store.clone(), mempool.clone(), ws_sender.clone());
     let production_error = assembler.produce_block(10).expect_err("proof generation must be disabled");
-    assert!(production_error.contains("aggregate STARK proving is disabled"));
+    assert!(production_error.contains("Direct block production is disabled"));
     assert_eq!(mempool.len(), 0, "no private witness should have been admitted");
 
     // 6. No block may be committed without a genuine aggregate proof.
