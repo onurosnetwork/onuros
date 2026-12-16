@@ -326,28 +326,14 @@ async fn main() {
                                             }
                                         }
 
-                                        // Automatic Epoch-Level Recursive STARK Rollup (every 100 blocks)
+                                        // Epoch-level proof aggregation and proof pruning remain disabled.
+                                        // The current codebase does not yet provide a genuine recursive
+                                        // verifier, so per-block proof material must be retained.
                                         let h = solved_block.header.height;
                                         if h > 0 && h % onuros_node::EPOCH_LENGTH == 0 {
-                                            let epoch_idx = h / onuros_node::EPOCH_LENGTH;
-                                            let start_h = h.saturating_sub(onuros_node::EPOCH_LENGTH);
-                                            let init_root = store_for_mine.get_block_by_height(start_h)
-                                                .ok()
-                                                .flatten()
-                                                .map(|b| b.header.state_root)
-                                                .unwrap_or([0u8; 32]);
-                                            let final_root = solved_block.header.state_root;
-                                            let mut proof_bytes = Vec::with_capacity(128);
-                                            proof_bytes.extend_from_slice(b"ONRS_EPOCH_STARK_V1");
-                                            proof_bytes.extend_from_slice(&epoch_idx.to_le_bytes());
-                                            proof_bytes.extend_from_slice(&init_root);
-                                            proof_bytes.extend_from_slice(&final_root);
-
-                                            let _ = store_for_mine.commit_epoch_proof(epoch_idx, &proof_bytes);
-                                            let _ = store_for_mine.compress_epoch_intermediate_proofs(start_h + 1, h);
-                                            info!(
-                                                "Epoch #{} recursive STARK rollup finalized: compressed 99 intermediate block proofs (~99% proof savings)",
-                                                epoch_idx
+                                            tracing::warn!(
+                                                height = h,
+                                                "Epoch proof aggregation skipped: genuine recursive verifier unavailable; retaining per-block proofs"
                                             );
                                         }
 
