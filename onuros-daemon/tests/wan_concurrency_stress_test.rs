@@ -58,7 +58,6 @@ async fn test_wan_high_concurrency_stress_and_soundness() {
     let db_path = dir.path().join("wan_node.redb");
     let store = WormholeStore::open(&db_path).expect("open store");
     let mempool = Arc::new(Mempool::new());
-    
 
     let state = AppState::new_test(store.clone(), mempool);
 
