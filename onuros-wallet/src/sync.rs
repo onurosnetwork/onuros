@@ -12,6 +12,9 @@ pub struct TrackedNote {
     pub spending_secret_hex: String,
     pub leaf_index: u64,
     pub is_spent: bool,
+    /// Transaction digest reserving this note locally until confirmation or rejection.
+    #[serde(default)]
+    pub pending_tx_hash_hex: String,
 }
 
 impl TrackedNote {
@@ -27,6 +30,7 @@ impl TrackedNote {
             spending_secret_hex: hex::encode(spending_secret),
             leaf_index,
             is_spent: false,
+            pending_tx_hash_hex: String::new(),
         }
     }
 
@@ -95,6 +99,10 @@ impl WalletState {
 
         for (tracked, is_spent) in self.notes.iter_mut().zip(spend_status) {
             tracked.is_spent = is_spent;
+            // Canonical confirmation supersedes the local pending reservation.
+            if is_spent {
+                tracked.pending_tx_hash_hex.clear();
+            }
         }
 
         Ok(total_spendable)
@@ -104,14 +112,25 @@ impl WalletState {
     pub fn spendable_balance(&self) -> u64 {
         self.notes
             .iter()
-            .filter(|n| !n.is_spent)
+            .filter(|n| !n.is_spent && n.pending_tx_hash_hex.is_empty())
             .map(|n| n.value)
             .fold(0u64, u64::saturating_add)
     }
 
     /// Selects an unspent note capable of funding `amount + fee`.
     pub fn select_note(&self) -> Option<&TrackedNote> {
-        self.notes.iter().find(|n| !n.is_spent)
+        self.notes.iter().find(|n| !n.is_spent && n.pending_tx_hash_hex.is_empty())
+    }
+
+    /// Releases local note reservations only when the caller has established that
+    /// the corresponding transaction was rejected or permanently abandoned.
+    pub fn clear_pending_transaction(&mut self, tx_hash: &[u8; 32]) {
+        let expected = hex::encode(tx_hash);
+        for note in &mut self.notes {
+            if note.pending_tx_hash_hex == expected {
+                note.pending_tx_hash_hex.clear();
+            }
+        }
     }
 }
 
@@ -149,6 +168,19 @@ mod tests {
         assert!(wallet.sync_with_store(&store, owner()).is_err());
         assert!(!wallet.notes[0].is_spent);
         assert!(!wallet.notes[1].is_spent);
+    }
+
+    #[test]
+    fn pending_note_is_not_spendable_until_confirmed_or_released() {
+        let mut wallet = WalletState::new();
+        let mut note = TrackedNote::new(25, [1; 32], [2; 32], 0);
+        note.pending_tx_hash_hex = hex::encode([9; 32]);
+        wallet.add_note(note);
+        assert_eq!(wallet.spendable_balance(), 0);
+        assert!(wallet.select_note().is_none());
+        wallet.clear_pending_transaction(&[9; 32]);
+        assert_eq!(wallet.spendable_balance(), 25);
+        assert!(wallet.select_note().is_some());
     }
 
     #[test]
