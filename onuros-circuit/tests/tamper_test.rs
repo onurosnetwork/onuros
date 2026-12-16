@@ -183,7 +183,7 @@ fn test_tamper_multi_slot_dummy_with_value_fails_stark() {
     let air = MultiSlotTransitionAir;
 
     // Forged witness: Give dummy slot 1 a non-zero value of 50,000
-    trace_mat.values[MULTI_SLOT_AIR_WIDTH + 0] = Val::new(50_000);
+    trace_mat.values[MULTI_SLOT_AIR_WIDTH] = Val::new(50_000);
 
     let res = prove(&config, &air, trace_mat, &[]);
     if let Ok(proof) = res {
@@ -327,7 +327,7 @@ fn test_tamper_duplicate_nullifiers_rejected_in_batch() {
 
     assert_eq!(tx1.public_inputs.nullifier, tx2.public_inputs.nullifier);
 
-    let batch = vec![tx1, tx2];
+    let batch = [tx1, tx2];
     let mut seen_nullifiers = std::collections::HashSet::new();
     let has_duplicate = batch.iter().any(|tx| !seen_nullifiers.insert(tx.public_inputs.nullifier));
     assert!(has_duplicate);
