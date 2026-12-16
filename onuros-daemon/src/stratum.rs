@@ -2,7 +2,6 @@
 //!
 //! Provides direct compatibility with GPU mining rigs, HiveOS, RaveOS, and ASIC hardware.
 
-use mayo_core::MayoAddress;
 use onuros_node::TemplateManager;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -114,76 +113,21 @@ impl StratumServer {
                 }
 
                 "mining.authorize" => {
-                    // params: [username/address, password]
-                    let is_valid = true;
-                    if let Some(user_val) = req.params.first().and_then(|v| v.as_str()) {
-                        worker_name = user_val.to_string();
-                        // Parse ONRS_ address if provided
-                        let hex_str = if user_val.starts_with("ONRS_") {
-                            &user_val[5..]
-                        } else {
-                            user_val
-                        };
-
-                        if let Ok(bytes) = hex::decode(hex_str) {
-                            if bytes.len() >= 32 {
-                                let mut addr = [0u8; 32];
-                                addr.copy_from_slice(&bytes[..32]);
-                                authenticated_address = Some(MayoAddress(addr));
-                            }
-                        }
-                    }
-
-                    if authenticated_address.is_none() {
-                        // Fallback deterministic address derived from worker name
-                        let hash = blake3::hash(worker_name.as_bytes());
-                        authenticated_address = Some(MayoAddress(*hash.as_bytes()));
-                    }
-
+                    // Stratum pool shares are disabled until miner payouts are
+                    // represented and verified by consensus. Do not tell clients
+                    // that authorization succeeded or send them unusable work.
                     let res = StratumResponse {
                         id: req.id,
-                        result: Some(serde_json::json!(is_valid)),
-                        error: None,
+                        result: Some(serde_json::json!(false)),
+                        error: Some(serde_json::json!([
+                            20,
+                            "Stratum mining is disabled until consensus-backed miner payouts are implemented",
+                            null
+                        ])),
                     };
                     if let Ok(mut json) = serde_json::to_string(&res) {
                         json.push('\n');
                         let _ = writer.write_all(json.as_bytes()).await;
-                    }
-
-                    // Push initial mining difficulty and current block notify
-                    let diff_notify = StratumNotification {
-                        id: None,
-                        method: "mining.set_difficulty".to_string(),
-                        params: vec![serde_json::json!(1.0)],
-                    };
-                    if let Ok(mut json) = serde_json::to_string(&diff_notify) {
-                        json.push('\n');
-                        let _ = writer.write_all(json.as_bytes()).await;
-                    }
-
-                    // Push current active template
-                    if let Some((ver, tmpl)) = self.template_manager.get_active_work() {
-                        let job_id = format!("job_{}", ver);
-                        let prev_hash_hex = hex::encode(tmpl.previous_hash);
-                        let notify = StratumNotification {
-                            id: None,
-                            method: "mining.notify".to_string(),
-                            params: vec![
-                                serde_json::json!(job_id),
-                                serde_json::json!(prev_hash_hex),
-                                serde_json::json!("01000000010000000000000000000000000000000000000000000000000000000000000000ffffffff"),
-                                serde_json::json!("00000000"),
-                                serde_json::json!([]),
-                                serde_json::json!("00000002"),
-                                serde_json::json!(format!("{:08x}", tmpl.target_bits)),
-                                serde_json::json!(format!("{:08x}", tmpl.timestamp)),
-                                serde_json::json!(true),
-                            ],
-                        };
-                        if let Ok(mut json) = serde_json::to_string(&notify) {
-                            json.push('\n');
-                            let _ = writer.write_all(json.as_bytes()).await;
-                        }
                     }
                 }
 
