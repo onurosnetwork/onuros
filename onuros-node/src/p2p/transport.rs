@@ -41,6 +41,7 @@ pub async fn write_p2p_message<W: AsyncWriteExt + Unpin>(
 }
 
 /// Handles a bidirectional P2P connection lifecycle over an active TCP stream.
+#[allow(clippy::too_many_arguments)]
 pub async fn handle_p2p_connection(
     stream: TcpStream,
     peer_addr: String,
