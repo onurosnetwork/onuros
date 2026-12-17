@@ -116,6 +116,15 @@ pub async fn write_p2p_message<W: AsyncWriteExt + Unpin>(
     Ok(())
 }
 
+/// Callbacks supplied by the daemon for protocol messages received on a peer connection.
+/// Keeping these related handlers together makes the connection boundary explicit.
+#[derive(Clone)]
+pub struct P2pConnectionCallbacks {
+    pub on_block_received: Arc<dyn Fn(Vec<u8>) -> bool + Send + Sync>,
+    pub on_get_blocks: Arc<dyn Fn(u64, u32) -> Vec<Vec<u8>> + Send + Sync>,
+    pub on_tx_received: Arc<dyn Fn(Vec<u8>) -> bool + Send + Sync>,
+}
+
 /// Handles a bidirectional P2P connection lifecycle over an active TCP stream.
 ///
 /// Security boundary: this transport only frames and routes messages. The
@@ -129,9 +138,7 @@ pub async fn handle_p2p_connection(
     local_node_id: String,
     local_tip: (u64, [u8; 32]),
     network: Arc<NetworkService>,
-    on_block_received: Arc<dyn Fn(Vec<u8>) -> bool + Send + Sync>,
-    on_get_blocks: Arc<dyn Fn(u64, u32) -> Vec<Vec<u8>> + Send + Sync>,
-    on_tx_received: Arc<dyn Fn(Vec<u8>) -> bool + Send + Sync>,
+    callbacks: P2pConnectionCallbacks,
 ) -> Result<(), std::io::Error> {
     let source_ip = stream.peer_addr()?.ip();
     if network.peer_manager.is_source_ip_banned(source_ip) {
@@ -246,7 +253,7 @@ pub async fn handle_p2p_connection(
                 start_height,
                 max_count,
             } => {
-                let blocks = on_get_blocks(start_height, max_count.min(MAX_BLOCKS_PER_RESPONSE));
+                let blocks = callbacks.on_get_blocks(start_height, max_count.min(MAX_BLOCKS_PER_RESPONSE));
                 let resp = P2pMessage::BlocksResponse {
                     blocks_payload: blocks,
                 };
@@ -270,18 +277,18 @@ pub async fn handle_p2p_connection(
                     break;
                 }
                 for payload in blocks_payload {
-                    on_block_received(payload);
+                    callbacks.on_block_received(payload);
                 }
             }
             P2pMessage::BroadcastBlock { block_bytes } => {
-                let is_new = on_block_received(block_bytes.clone());
+                let is_new = callbacks.on_block_received(block_bytes.clone());
                 if is_new {
                     // Gossip to other connected peers
                     network.broadcast_block(block_bytes);
                 }
             }
             P2pMessage::BroadcastTx { tx_bytes } => {
-                let is_new = on_tx_received(tx_bytes.clone());
+                let is_new = callbacks.on_tx_received(tx_bytes.clone());
                 if is_new {
                     network.broadcast_tx(tx_bytes);
                 }
@@ -401,9 +408,11 @@ pub async fn start_p2p_listener(
                     node_id,
                     tip,
                     net,
-                    block_rx,
-                    get_bl,
-                    tx_rx,
+                    P2pConnectionCallbacks {
+                        on_block_received: block_rx,
+                        on_get_blocks: get_bl,
+                        on_tx_received: tx_rx,
+                    },
                 )
                 .await;
             });
@@ -445,9 +454,11 @@ pub fn spawn_outbound_peer_worker(
                     local_node_id.clone(),
                     tip,
                     network.clone(),
-                    on_block_received.clone(),
-                    on_get_blocks.clone(),
-                    on_tx_received.clone(),
+                    P2pConnectionCallbacks {
+                        on_block_received: on_block_received.clone(),
+                        on_get_blocks: on_get_blocks.clone(),
+                        on_tx_received: on_tx_received.clone(),
+                    },
                 )
                 .await;
 
