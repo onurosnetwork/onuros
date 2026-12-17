@@ -29,7 +29,7 @@ pub fn select_coins(
         .cloned()
         .collect();
     // Sort descending by note value to minimize number of inputs.
-    unspent.sort_by(|a, b| b.value.cmp(&a.value));
+    unspent.sort_by_key(|note| std::cmp::Reverse(note.value));
 
     let mut selected = Vec::new();
     let mut seen_leaf_indices = std::collections::HashSet::new();
@@ -56,7 +56,7 @@ pub fn select_coins(
         }
     }
 
-    return Err("Insufficient spendable balance in wallet");
+    Err("Insufficient spendable balance in wallet")
 
 }
 
