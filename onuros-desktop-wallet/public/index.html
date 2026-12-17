@@ -1050,46 +1050,13 @@
     }
 
     async function handleAuthSubmit() {
-      const pass = document.getElementById('auth-pass').value;
       const errEl = document.getElementById('auth-error');
-      errEl.style.display = 'none';
-
-      const isCreate = document.getElementById('confirm-box').style.display !== 'none';
-
-      if (isCreate) {
-        const confirm = document.getElementById('auth-pass-confirm').value;
-        if (!pass || pass.length < 4) {
-          errEl.textContent = 'Password must be at least 4 characters';
-          errEl.style.display = 'block';
-          return;
-        }
-        if (pass !== confirm) {
-          errEl.textContent = 'Passwords do not match';
-          errEl.style.display = 'block';
-          return;
-        }
-
-        try {
-          currentVault = await createLocalVault(pass);
-          isVaultUnlocked = true;
-          document.getElementById('auth-modal').style.display = 'none';
-          renderDashboard();
-        } catch (e) {
-          errEl.textContent = e.message || 'Vault creation failed';
-          errEl.style.display = 'block';
-        }
-      } else {
-        try {
-          const res = await unlockLocalVault(pass);
-          currentVault = res.vault;
-          isVaultUnlocked = true;
-          document.getElementById('auth-modal').style.display = 'none';
-          renderDashboard();
-        } catch (e) {
-          errEl.textContent = 'Invalid master password';
-          errEl.style.display = 'block';
-        }
-      }
+      const passEl = document.getElementById('auth-pass');
+      const confirmEl = document.getElementById('auth-pass-confirm');
+      if (passEl) passEl.value = '';
+      if (confirmEl) confirmEl.value = '';
+      errEl.textContent = 'This desktop wallet is a non-production prototype. Its local PBKDF2/SHA-256 demo keys are not valid MAYO-3 wallet keys, and it cannot create or unlock a production Onuros wallet. Use the audited native wormhole-cli. No wallet was created or unlocked.';
+      errEl.style.display = 'block';
     }
 
     function confirmResetVault() {
@@ -1240,145 +1207,20 @@
     }
 
     async function executeShieldedSend() {
-      const recipient = document.getElementById('send-recipient').value.trim();
-      const amount = Number(document.getElementById('send-amount').value);
-      const memo = document.getElementById('send-memo').value;
-      const fee = document.getElementById('send-tier').value === '2x2' ? 10 : 20;
-      const needed = amount + fee;
-
-      const statusBox = document.getElementById('send-status-msg');
-      const stepper = document.getElementById('send-stepper');
-
-      if (!recipient || !amount || amount <= 0) {
-        statusBox.style.display = 'block';
-        statusBox.style.background = 'rgba(239, 68, 68, 0.15)';
-        statusBox.style.color = '#FCA5A5';
-        statusBox.textContent = 'Please specify a valid recipient address and positive amount.';
-        return;
-      }
-
-      if (currentVault.balance < needed) {
-        statusBox.style.display = 'block';
-        statusBox.style.background = 'rgba(239, 68, 68, 0.15)';
-        statusBox.style.color = '#FCA5A5';
-        statusBox.textContent = `Insufficient balance. Need ${needed} ONRS (including ${fee} ONRS fee), have ${currentVault.balance} ONRS.`;
-        return;
-      }
-
-      // Start Live Pipeline Stepper
-      stepper.style.display = 'grid';
-      statusBox.style.display = 'none';
-
-      const setStep = (num, state) => {
-        const el = document.getElementById(`step-${num}`);
-        el.className = `step-item ${state}`;
-      };
-
-      setStep(1, 'active');
-      await sleep(250);
-      setStep(1, 'done'); setStep(2, 'active');
-      await sleep(200);
-      setStep(2, 'done'); setStep(3, 'active');
-      await sleep(300);
-      setStep(3, 'done'); setStep(4, 'active');
-
-      // Spend local notes
-      let accum = 0;
-      for (const note of currentVault.notes) {
-        if (!note.is_spent) {
-          note.is_spent = true;
-          accum += note.value;
-          if (accum >= needed) break;
-        }
-      }
-
-      const change = accum - needed;
-      currentVault.balance -= needed;
-
-      const txBytes = window.crypto.getRandomValues(new Uint8Array(32));
-      const txHash = Array.from(txBytes).map(b => b.toString(16).padStart(2, '0')).join('');
-
-      if (change > 0) {
-        const chBytes = window.crypto.getRandomValues(new Uint8Array(32));
-        currentVault.notes.push({
-          id: currentVault.notes.length + 1,
-          value: change,
-          commitment: Array.from(chBytes).map(b => b.toString(16).padStart(2, '0')).join(''),
-          is_spent: false,
-          timestamp: Date.now()
-        });
-        currentVault.balance += change;
-      }
-
-      const receipt = {
-        tx_hash_hex: txHash,
-        recipient,
-        amount,
-        blinding_hex: Array.from(window.crypto.getRandomValues(new Uint8Array(32))).map(b => b.toString(16).padStart(2, '0')).join(''),
-        output_commitment_hex: txHash.substring(0, 32),
-        memo_hex: Array.from(new TextEncoder().encode(memo || 'Shielded Transfer')).map(b => b.toString(16).padStart(2, '0')).join('')
-      };
-
-      currentVault.history.unshift({
-        type: 'SHIELDED_TRANSFER',
-        amount,
-        fee,
-        recipient,
-        tx_hash: txHash,
-        receipt,
-        timestamp: new Date().toISOString()
-      });
-
-      localStorage.setItem(VAULT_STORAGE_KEY, JSON.stringify(currentVault));
-
-      await sleep(200);
-      setStep(4, 'done');
-
+      const statusBox = document.getElementById('send-status-box');
       statusBox.style.display = 'block';
-      statusBox.style.background = 'rgba(16, 185, 129, 0.15)';
-      statusBox.style.color = '#86EFAC';
-      statusBox.innerHTML = `✓ Shielded Transfer Complete! Hash: <strong>${txHash.substring(0, 16)}...</strong> (Selective Disclosure Receipt generated)`;
-
-      renderDashboard();
+      statusBox.style.background = 'rgba(239, 68, 68, 0.12)';
+      statusBox.style.color = '#FCA5A5';
+      statusBox.textContent = 'Shielded sending is unavailable. This prototype cannot create or broadcast a consensus-valid MAYO-3 transaction. No funds were spent and no transaction was created.';
     }
 
     // CLAIM FAUCET
     async function claimFaucet() {
       const box = document.getElementById('faucet-status-box');
       box.style.display = 'block';
-      box.style.background = 'rgba(0, 242, 254, 0.1)';
-      box.style.color = 'var(--accent-cyan)';
-      box.textContent = 'Generating shielded note commitment and queuing in state tree...';
-
-      await sleep(400);
-
-      const amount = 100;
-      const cmBytes = window.crypto.getRandomValues(new Uint8Array(32));
-      const cmHex = Array.from(cmBytes).map(b => b.toString(16).padStart(2, '0')).join('');
-
-      currentVault.notes.push({
-        id: currentVault.notes.length + 1,
-        value: amount,
-        commitment: cmHex,
-        is_spent: false,
-        timestamp: Date.now()
-      });
-      currentVault.balance += amount;
-
-      currentVault.history.unshift({
-        type: 'FAUCET_DISPENSE',
-        amount,
-        tx_hash: cmHex,
-        timestamp: new Date().toISOString()
-      });
-
-      localStorage.setItem(VAULT_STORAGE_KEY, JSON.stringify(currentVault));
-
-      box.style.background = 'rgba(16, 185, 129, 0.15)';
-      box.style.color = '#86EFAC';
-      box.textContent = `✓ Successfully claimed 100 Testnet ONRS! Shielded note added to local vault.`;
-
-      renderDashboard();
+      box.style.background = 'rgba(239, 68, 68, 0.12)';
+      box.style.color = '#FCA5A5';
+      box.textContent = 'Faucet claims are unavailable. This prototype cannot request or verify a real on-chain faucet payment. No balance was changed.';
     }
 
     // SELECTIVE RECEIPT STUDIO
