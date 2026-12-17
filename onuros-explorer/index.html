@@ -532,15 +532,15 @@
       </div>
 
       <div class="metric-card">
-        <div class="metric-title">Global Hashrate</div>
+        <div class="metric-title">Network Hashrate</div>
         <div class="metric-value" id="val-global-hashrate">Unavailable</div>
-        <div class="metric-sub" id="val-active-miners">5.0s LWMA Target</div>
+        <div class="metric-sub" id="val-active-miners">Unavailable — mining disabled</div>
       </div>
 
       <div class="metric-card">
-        <div class="metric-title">Proof Standard</div>
-        <div class="metric-value" style="font-size: 1.25rem; line-height: 1.75rem;">MAYO-3</div>
-        <div class="metric-sub">Signature parameter set • recursive STARK verification unavailable</div>
+        <div class="metric-title">Signature Scheme</div>
+        <div class="metric-value" style="font-size: 1.25rem; line-height: 1.75rem;">MAYO-3 candidate</div>
+        <div class="metric-sub">Signature dependency • not an independent security certification</div>
       </div>
     </div>
 
@@ -1589,15 +1589,11 @@
       renderBlocksTable();
       persistBlockHistory();
 
-      // Dynamic Live QTPS measurement calculation
-      const measuredTps = (block.transactions_count / 5.0).toFixed(1);
-      const tpsEl = document.getElementById('val-qtps');
-      if (tpsEl) {
-        tpsEl.textContent = `${measuredTps} QTPS`;
-      }
+      // No TPS is published while the canonical block validator and
+      // production transaction path are disabled.
       const liveFeedEl = document.getElementById('live-feed-tps');
       if (liveFeedEl) {
-        liveFeedEl.textContent = `${measuredTps} QTPS (${block.transactions_count} txs in Block #${block.height})`;
+        liveFeedEl.textContent = 'Unavailable — block validation disabled';
       }
     }
 
@@ -1605,7 +1601,7 @@
       const tbody = document.getElementById('blocks-tbody');
       if (!tbody) return;
       if (!Array.isArray(blockHistory) || blockHistory.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="5" style="text-align: center; color: var(--text-muted); padding: 3rem;">Loading recent blocks from canonical chain...</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="5" style="text-align: center; color: var(--text-muted); padding: 3rem;">No consensus-verified block data available.</td></tr>`;
         return;
       }
 
@@ -1688,19 +1684,19 @@
       } else {
         txTable = `
           <div style="margin-top: 1rem; padding: 0.8rem; background: rgba(255,255,255,0.02); border-radius: 6px; color: var(--text-muted); font-size: 0.8rem; text-align: center;">
-            No user transactions in this block. Produced as a consensus heartbeat block.
+            No user transactions are recorded in this block payload.
           </div>
         `;
       }
 
-      document.getElementById('modal-block-title').textContent = `Block #${b.height} Cryptographic Inspector`;
+      document.getElementById('modal-block-title').textContent = `Stored Block #${b.height} — Not Consensus Verified`;
       document.getElementById('modal-details').innerHTML = `
         <div class="detail-row">
           <span class="detail-label">Block Height</span>
           <span class="detail-value">#${b.height}</span>
         </div>
         <div class="detail-row">
-          <span class="detail-label">PoW Winning Nonce</span>
+          <span class="detail-label">Recorded Nonce</span>
           <span class="detail-value" style="color: var(--accent-cyan); font-weight: 800;">${b.nonce || '0'}</span>
         </div>
         <div class="detail-row">
