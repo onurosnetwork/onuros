@@ -16,12 +16,7 @@ async fn test_daemon_rpc_endpoints_and_block_production() {
     let mempool = Arc::new(Mempool::new());
     let (ws_sender, _) = broadcast::channel::<WsNotification>(100);
 
-    let state = AppState {
-        store: store.clone(),
-        mempool: mempool.clone(),
-        ws_sender: ws_sender.clone(),
-        address_notes: Arc::new(parking_lot::RwLock::new(std::collections::HashMap::new())),
-    };
+    let state = AppState::new_test(store.clone(), mempool.clone());
     let app = create_router(state);
 
     // 1. GET /v1/chain/tip at genesis
