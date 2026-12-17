@@ -34,6 +34,8 @@ pub enum StorageError {
     DoubleSpend(u64),
     #[error("State inconsistency: {0}")]
     InconsistentState(&'static str),
+    #[error("Invalid chain extension: {0}")]
+    InvalidChainExtension(&'static str),
     #[error("Rollback error: {0}")]
     Rollback(&'static str),
 }
@@ -129,6 +131,22 @@ impl WormholeStore {
                 }
                 None => [0u8; 32],
             };
+
+            // Storage must never overwrite a height or append onto a different parent.
+            // This is a database continuity invariant, not a substitute for consensus validation.
+            let expected_height = prior_tip_height
+                .checked_add(1)
+                .ok_or(StorageError::InvalidChainExtension("chain height overflow"))?;
+            if block.header.height != expected_height {
+                return Err(StorageError::InvalidChainExtension(
+                    "block height must extend the current tip by exactly one",
+                ));
+            }
+            if block.header.previous_hash != prior_tip_hash {
+                return Err(StorageError::InvalidChainExtension(
+                    "previous hash does not match the current tip",
+                ));
+            }
 
             let prior_state_root = match meta_tab.get(META_STATE_ROOT)? {
                 Some(entry) => {
@@ -820,6 +838,59 @@ mod tests {
         ));
         assert_eq!(store.get_chain_tip().unwrap(), None);
         assert!(!store.is_nullifier_spent(&[0xD1; 32]).unwrap());
+    }
+
+    #[test]
+    fn rejects_nonsequential_height_and_wrong_parent_without_mutating_state() {
+        let store = WormholeStore::open_ephemeral().expect("open ephemeral");
+        let make_block = |height: u64, previous_hash: [u8; 32]| Block {
+            header: BlockHeader {
+                previous_hash,
+                height,
+                timestamp: 1_700_000_000 + height,
+                state_root: [0; 32],
+                transactions_count: 0,
+                aggregate_proof_hash: [0; 32],
+                coinbase_commitment: [0; 32],
+                target_bits: 0x1f07ffff,
+                nonce: height,
+            },
+            public_inputs: vec![],
+            aggregate_proof: vec![],
+        };
+
+        let first = make_block(1, [0; 32]);
+        store.commit_block(&first).expect("commit first block");
+        let original_tip = store.get_chain_tip().unwrap();
+        let original_root = store.get_state_root().unwrap();
+        let original_count = store.get_note_count().unwrap();
+
+        let duplicate_height = make_block(1, first.header.hash());
+        assert!(matches!(
+            store.commit_block(&duplicate_height),
+            Err(StorageError::InvalidChainExtension(_))
+        ));
+
+        let skipped_height = make_block(3, first.header.hash());
+        assert!(matches!(
+            store.commit_block(&skipped_height),
+            Err(StorageError::InvalidChainExtension(_))
+        ));
+
+        let wrong_parent = make_block(2, [0xA5; 32]);
+        assert!(matches!(
+            store.commit_block(&wrong_parent),
+            Err(StorageError::InvalidChainExtension(_))
+        ));
+
+        assert_eq!(store.get_chain_tip().unwrap(), original_tip);
+        assert_eq!(store.get_state_root().unwrap(), original_root);
+        assert_eq!(store.get_note_count().unwrap(), original_count);
+        assert!(store.get_block_by_height(2).unwrap().is_none());
+
+        let valid_second = make_block(2, first.header.hash());
+        store.commit_block(&valid_second).expect("valid extension");
+        assert_eq!(store.get_chain_tip().unwrap().unwrap().0, 2);
     }
 
     #[test]
