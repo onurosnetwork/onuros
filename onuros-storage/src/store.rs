@@ -264,6 +264,8 @@ impl WormholeStore {
             let mut hash_tab = write_tx.open_table(BLOCK_HASH_INDEX)?;
             let mut nullifiers_tab = write_tx.open_table(NULLIFIERS_TABLE)?;
             let mut leaves_tab = write_tx.open_table(NOTE_LEAVES_TABLE)?;
+            let mut coinbase_tab = write_tx.open_table(COINBASE_TABLE)?;
+            let mut filters_tab = write_tx.open_table(COMPACT_FILTERS_TABLE)?;
             let mut nodes_tab = write_tx.open_table(MERKLE_NODES_TABLE)?;
             let mut undo_tab = write_tx.open_table(UNDO_TABLE)?;
             let mut meta_tab = write_tx.open_table(METADATA_TABLE)?;
@@ -314,6 +316,23 @@ impl WormholeStore {
                     None => return Err(StorageError::Rollback("Missing undo journal record for block")),
                 };
                 let undo = BlockUndo::decode(&undo_bytes).map_err(StorageError::Codec)?;
+                if undo.height != h || undo.prior_tip_height.checked_add(1) != Some(h) {
+                    return Err(StorageError::Rollback("Undo journal height continuity mismatch"));
+                }
+
+                // Verify the stored block against the undo journal before mutating any index.
+                let block_bytes = blocks_tab
+                    .get(h)?
+                    .ok_or(StorageError::Rollback("Missing block payload for undo record"))?
+                    .value()
+                    .to_vec();
+                let reverted_block = decode_block(&block_bytes).map_err(StorageError::Codec)?;
+                if reverted_block.header.height != h
+                    || reverted_block.header.hash() != undo.block_hash
+                    || reverted_block.header.previous_hash != undo.prior_tip_hash
+                {
+                    return Err(StorageError::Rollback("Stored block does not match undo journal"));
+                }
 
                 // 1. Remove spent nullifiers from this block
                 for nf in &undo.spent_nullifiers {
@@ -337,9 +356,13 @@ impl WormholeStore {
                     }
                 }
 
-                // 4. Remove block from blocks table and hash index
+                // 4. Remove block and all height-/coinbase-derived indices.
                 blocks_tab.remove(h)?;
                 hash_tab.remove(&undo.block_hash)?;
+                if reverted_block.header.coinbase_commitment != [0u8; 32] {
+                    coinbase_tab.remove(&reverted_block.header.coinbase_commitment)?;
+                }
+                filters_tab.remove(h)?;
 
                 // 5. Remove undo record
                 undo_tab.remove(h)?;
