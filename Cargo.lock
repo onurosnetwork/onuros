@@ -1217,6 +1217,7 @@ dependencies = [
 name = "onuros-daemon"
 version = "0.1.0"
 dependencies = [
+ "zeroize",
  "axum",
  "blake3",
  "hex",
