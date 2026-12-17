@@ -157,9 +157,10 @@ pub struct ScannedNoteDto {
     pub commitment_hex: String,
     pub tx_hash: String,
     pub timestamp: u64,
-    #[serde(default)]
+    // Secret note material must never be serialized in a public RPC response.
+    #[serde(default, skip_serializing)]
     pub blinding_hex: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing)]
     pub spending_secret_hex: String,
     #[serde(default)]
     pub leaf_index: u64,
