@@ -80,7 +80,7 @@ impl PaymentReceipt {
         let expected_cm = note.commitment();
 
         let cm_b = hex::decode(&self.output_commitment_hex).map_err(|_| "Invalid commitment hex")?;
-        if cm_b.len() != 32 || &expected_cm != cm_b.as_slice() {
+        if cm_b.len() != 32 || expected_cm != cm_b.as_slice() {
             return Ok(false);
         }
 
