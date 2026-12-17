@@ -8357,12 +8357,17 @@
     statusBox.style.color = '#fca5a5';
     statusBox.textContent = 'Proof of Innocence generation is disabled. The wallet does not yet contain a sound STARK prover/verifier for chain membership, approved-association membership, and scope binding. No proof was generated; do not use this feature for compliance claims.';
     container.style.display = 'none';
+    document.getElementById('innocence-output-json').value = '';
   }
 
   function copyInnocenceJson() {
-    const json = document.getElementById('innocence-output-json').value;
+    const json = document.getElementById('innocence-output-json').value.trim();
+    if (!json) {
+      alert('No Proof of Innocence was generated; there is nothing to copy.');
+      return;
+    }
     navigator.clipboard.writeText(json);
-    alert('✓ Proof of Innocence Artifact JSON copied to clipboard!');
+    alert('Proof artifact JSON copied to clipboard.');
   }
 
   async function verifyLiveInnocenceWithNode() {
