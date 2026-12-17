@@ -253,7 +253,7 @@ pub async fn handle_p2p_connection(
                 start_height,
                 max_count,
             } => {
-                let blocks = callbacks.on_get_blocks(start_height, max_count.min(MAX_BLOCKS_PER_RESPONSE));
+                let blocks = (callbacks.on_get_blocks)(start_height, max_count.min(MAX_BLOCKS_PER_RESPONSE));
                 let resp = P2pMessage::BlocksResponse {
                     blocks_payload: blocks,
                 };
@@ -277,18 +277,18 @@ pub async fn handle_p2p_connection(
                     break;
                 }
                 for payload in blocks_payload {
-                    callbacks.on_block_received(payload);
+                    (callbacks.on_block_received)(payload);
                 }
             }
             P2pMessage::BroadcastBlock { block_bytes } => {
-                let is_new = callbacks.on_block_received(block_bytes.clone());
+                let is_new = (callbacks.on_block_received)(block_bytes.clone());
                 if is_new {
                     // Gossip to other connected peers
                     network.broadcast_block(block_bytes);
                 }
             }
             P2pMessage::BroadcastTx { tx_bytes } => {
-                let is_new = callbacks.on_tx_received(tx_bytes.clone());
+                let is_new = (callbacks.on_tx_received)(tx_bytes.clone());
                 if is_new {
                     network.broadcast_tx(tx_bytes);
                 }
