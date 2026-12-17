@@ -1,7 +1,5 @@
 //! HTTP REST and WebSocket API Server
 
-use crate::assembler::BlockAssemblerService;
-use crate::circuit_prover::CircuitProver;
 use crate::types::*;
 use axum::{
     extract::{
