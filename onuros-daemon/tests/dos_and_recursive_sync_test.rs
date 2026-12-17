@@ -55,6 +55,7 @@ async fn test_multi_node_dos_pressure_recursive_sync_and_receipt_verification() 
             fee: MINIMUM_TX_FEE,
             flags: 0,
         };
+        let tx_hash = pi.signing_digest();
 
         let mut b = Block {
             header: BlockHeader {
@@ -77,7 +78,7 @@ async fn test_multi_node_dos_pressure_recursive_sync_and_receipt_verification() 
 
         if h == 2 {
             // Generate selective payment receipt for Block 2 payment
-            receipts.push(PaymentReceipt::create(b.header.hash(), recip_addr, 100_000, blinding, [0; 64]));
+            receipts.push(PaymentReceipt::create(tx_hash, recip_addr, 100_000, blinding));
         }
     }
 
