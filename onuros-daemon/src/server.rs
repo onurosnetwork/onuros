@@ -26,6 +26,7 @@ use onuros_protocol::{
     WormholeTransaction, MERKLE_DEPTH, WORMHOLE_PUBLIC_INPUT_BYTES,
 };
 use onuros_storage::WormholeStore;
+use zeroize::Zeroize;
 
 #[derive(Clone)]
 pub struct AppState {
@@ -94,8 +95,10 @@ pub fn create_router(state: AppState) -> Router {
 /// POST /v1/tx/submit
 async fn submit_transaction(
     State(_state): State<AppState>,
-    Json(_payload): Json<TxSubmitRequest>,
+    body: axum::body::Bytes,
 ) -> Result<Json<TxSubmitResponse>, (StatusCode, String)> {
+    let mut raw_body = Vec::from(body);
+    raw_body.zeroize();
     Err((
         StatusCode::SERVICE_UNAVAILABLE,
         "Transaction submission is disabled until a complete transaction-validity proof and canonical consensus validator are implemented".to_string(),
@@ -106,8 +109,10 @@ async fn submit_transaction(
 /// POST /v1/tx/tiered/submit
 async fn submit_tiered_transaction(
     State(_state): State<AppState>,
-    Json(_payload): Json<TieredTxSubmitRequest>,
+    body: axum::body::Bytes,
 ) -> Result<Json<TieredTxSubmitResponse>, (StatusCode, String)> {
+    let mut raw_body = Vec::from(body);
+    raw_body.zeroize();
     Err((
         StatusCode::SERVICE_UNAVAILABLE,
         "Tiered transaction submission is disabled until complete multi-input/multi-output proof verification and canonical consensus admission are implemented".to_string(),
@@ -471,8 +476,10 @@ async fn get_mining_work(
 /// POST /v1/mining/submit
 async fn submit_mining_solution(
     State(_state): State<AppState>,
-    Json(_payload): Json<MiningSubmitRequest>,
+    body: axum::body::Bytes,
 ) -> Result<Json<MiningSubmitResponse>, (StatusCode, String)> {
+    let mut raw_body = Vec::from(body);
+    raw_body.zeroize();
     Err((
         StatusCode::SERVICE_UNAVAILABLE,
         "Mining submissions are disabled until canonical consensus validation and authenticated miner payouts are implemented".to_string(),
@@ -483,8 +490,10 @@ async fn submit_mining_solution(
 /// POST /v1/mining/share
 async fn submit_pool_share(
     State(_state): State<AppState>,
-    Json(_payload): Json<ShareSubmitRequest>,
+    body: axum::body::Bytes,
 ) -> Result<Json<ShareSubmitResponse>, (StatusCode, String)> {
+    let mut raw_body = Vec::from(body);
+    raw_body.zeroize();
     Err((
         StatusCode::SERVICE_UNAVAILABLE,
         "Pool share submission is disabled until consensus-backed block production and authenticated payout accounting are implemented".to_string(),
