@@ -79,12 +79,10 @@ impl EncryptedVault {
             .map_err(|_| VaultError::EncryptionError)?;
         let nonce = Nonce::from_slice(&nonce_bytes);
 
-        let ciphertext = cipher
-            .encrypt(nonce, seed.as_bytes().as_ref())
-            .map_err(|_| VaultError::EncryptionError)?;
-
-        // Securely erase derived key from RAM
+        // Erase the derived key even if authenticated encryption fails.
+        let ciphertext_result = cipher.encrypt(nonce, seed.as_bytes().as_ref());
         derived_key.zeroize();
+        let ciphertext = ciphertext_result.map_err(|_| VaultError::EncryptionError)?;
 
         Ok(Self {
             version: 1,
@@ -97,11 +95,20 @@ impl EncryptedVault {
 
     /// Decrypts the master seed using the user's password.
     pub fn decrypt(&self, password: &str) -> Result<MasterSeed, VaultError> {
+        // Never interpret an unknown vault format using the current cipher suite.
+        if self.version != 1 || self.kdf != "argon2id_chacha20poly1305" {
+            return Err(VaultError::DecryptionError);
+        }
+
         let salt = hex::decode(&self.salt_hex).map_err(|_| VaultError::DecryptionError)?;
         let nonce_bytes = hex::decode(&self.nonce_hex).map_err(|_| VaultError::DecryptionError)?;
         let ciphertext = hex::decode(&self.ciphertext_hex).map_err(|_| VaultError::DecryptionError)?;
 
-        if salt.len() != SALT_BYTES || nonce_bytes.len() != NONCE_BYTES {
+        // ChaCha20-Poly1305 appends a 16-byte tag to the 32-byte seed.
+        if salt.len() != SALT_BYTES
+            || nonce_bytes.len() != NONCE_BYTES
+            || ciphertext.len() != SEED_BYTES + 16
+        {
             return Err(VaultError::DecryptionError);
         }
 
@@ -117,18 +124,19 @@ impl EncryptedVault {
             .map_err(|_| VaultError::DecryptionError)?;
         let nonce = Nonce::from_slice(&nonce_bytes);
 
-        let plaintext = cipher
-            .decrypt(nonce, ciphertext.as_ref())
-            .map_err(|_| VaultError::DecryptionError)?;
-
+        // Erase the derived key on both successful and failed authentication.
+        let plaintext_result = cipher.decrypt(nonce, ciphertext.as_ref());
         derived_key.zeroize();
+        let mut plaintext = plaintext_result.map_err(|_| VaultError::DecryptionError)?;
 
         if plaintext.len() != SEED_BYTES {
+            plaintext.zeroize();
             return Err(VaultError::DecryptionError);
         }
 
         let mut seed = [0u8; SEED_BYTES];
         seed.copy_from_slice(&plaintext);
+        plaintext.zeroize();
 
         Ok(MasterSeed(seed))
     }
@@ -147,6 +155,28 @@ impl EncryptedVault {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn vault_rejects_unknown_version_and_kdf_metadata() {
+        let mut rng = rand::rng();
+        let seed = MasterSeed::generate(&mut rng);
+        let vault = EncryptedVault::encrypt(&seed, "correct horse battery staple", &mut rng)
+            .expect("encrypt");
+
+        let mut unknown_version = vault.clone();
+        unknown_version.version = 2;
+        assert!(matches!(
+            unknown_version.decrypt("correct horse battery staple"),
+            Err(VaultError::DecryptionError)
+        ));
+
+        let mut unknown_kdf = vault;
+        unknown_kdf.kdf = "unknown_kdf".to_string();
+        assert!(matches!(
+            unknown_kdf.decrypt("correct horse battery staple"),
+            Err(VaultError::DecryptionError)
+        ));
+    }
 
     #[test]
     fn test_vault_encryption_roundtrip() {
