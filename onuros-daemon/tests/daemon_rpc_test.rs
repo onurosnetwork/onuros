@@ -105,8 +105,8 @@ async fn test_daemon_rpc_endpoints_and_block_production_disabled() {
         .await
         .unwrap();
 
-    assert_eq!(response.status(), StatusCode::OK);
-    assert_eq!(mempool.len(), 1);
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(mempool.len(), 0, "disabled RPC must not admit transactions");
 
     // 4. Test duplicate submission (Double spend) -> must be rejected by mempool
     let dup_response = app
@@ -122,14 +122,12 @@ async fn test_daemon_rpc_endpoints_and_block_production_disabled() {
         .await
         .unwrap();
 
-    assert_eq!(dup_response.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(dup_response.status(), StatusCode::SERVICE_UNAVAILABLE);
 
     // 5. Produce Block using BlockAssemblerService
     let assembler = BlockAssemblerService::new(store.clone(), mempool.clone(), ws_sender.clone());
-    let produced = assembler.produce_block(10).expect("produce block").expect("block produced");
-    assert_eq!(produced.header.height, 1);
-    assert_eq!(produced.header.transactions_count, 1);
-    assert_eq!(mempool.len(), 0);
+    assert!(assembler.produce_block(10).is_err(), "block production must remain disabled");
+    assert_eq!(mempool.len(), 0, "failed block production must not drain the mempool");
 
     // 6. Query GET /v1/chain/block/1
     let block_response = app
@@ -159,7 +157,20 @@ async fn test_daemon_rpc_endpoints_and_block_production_disabled() {
         .await
         .unwrap();
 
-    assert_eq!(spent_response.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(spent_response.status(), StatusCode::SERVICE_UNAVAILABLE);
+
+    // Mining work must not be advertised while consensus-backed production is disabled.
+    let mining_work_response = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/v1/mining/work?address=ONRS_0000000000000000000000000000000000000000000000000000000000000000")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(mining_work_response.status(), StatusCode::SERVICE_UNAVAILABLE);
 
     // 8. Test POST /v1/chain/checkpoint/verify
     let cp = onuros_protocol::CheckpointProof::create(0, 10, [0; 32], [1; 32], [2; 32], 50);
