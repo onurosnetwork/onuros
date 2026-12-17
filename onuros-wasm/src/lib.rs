@@ -56,7 +56,10 @@ pub extern "C" fn alloc_memory(len: usize) -> *mut u8 {
     unsafe { alloc_zeroed(layout) }
 }
 
-/// Releases memory returned by alloc_memory. The pointer and exact allocation
+/// Releases memory returned by alloc_memory.
+///
+/// # Safety
+/// `ptr` must be null or the live pointer returned by `alloc_memory`, and `len` must be the exact length used for that allocation. The pointer and exact allocation
 /// length are supplied by the caller; mismatched lengths violate this FFI contract.
 #[no_mangle]
 pub unsafe extern "C" fn free_memory(ptr: *mut u8, len: usize) {
@@ -73,6 +76,9 @@ pub unsafe extern "C" fn free_memory(ptr: *mut u8, len: usize) {
 }
 
 /// Verifies a CheckpointProof JSON byte buffer in-place.
+///
+/// # Safety
+/// If `ptr` is non-null, it must point to `len` readable bytes in the current WASM memory.
 /// Returns 1 on cryptographic verification success, 0 on invalid proof or failure.
 #[no_mangle]
 pub unsafe extern "C" fn verify_checkpoint_bytes(ptr: *const u8, len: usize) -> u32 {
@@ -174,6 +180,9 @@ fn is_valid_compact_target(bits: u32) -> bool {
 }
 
 /// Accelerates PoW mining directly inside WebAssembly.
+///
+/// # Safety
+/// If `header_ptr` is non-null, it must point to at least 160 writable bytes in the current WASM memory.
 /// Takes a pointer to a 160-byte block header, the target bits, the starting nonce, and the number of iterations.
 /// Returns the winning nonce if found, or 0 if not found.
 #[no_mangle]
@@ -260,6 +269,9 @@ fn string_to_ptr(s: String) -> *mut u8 {
 }
 
 /// Safely frees a string allocated by the WASM module.
+///
+/// # Safety
+/// `ptr` must be null or a live pointer returned by this module's `string_to_ptr`, and must not have been freed before.
 #[no_mangle]
 pub unsafe extern "C" fn free_string(ptr: *mut u8) {
     if !ptr.is_null() {
@@ -297,6 +309,9 @@ pub extern "C" fn wasm_wallet_create_account() -> *mut u8 {
 }
 
 /// Restores an account from decrypted 32-byte master entropy.
+///
+/// # Safety
+/// If `entropy_ptr` is non-null, it must point to at least 32 readable bytes in the current WASM memory.
 #[no_mangle]
 pub unsafe extern "C" fn wasm_wallet_restore_account(entropy_ptr: *const u8) -> *mut u8 {
     if entropy_ptr.is_null() {
@@ -339,6 +354,9 @@ pub extern "C" fn wasm_wallet_create_transfer(
 }
 
 /// Tests whether the custom 32-byte Onuros compact filter matches a note commitment.
+///
+/// # Safety
+/// Each non-null pointer must point to at least 32 readable bytes in the current WASM memory.
 /// Returns 1 if matched, 0 if definitely not in the block.
 #[no_mangle]
 pub unsafe extern "C" fn wasm_wallet_filter_matches(filter_ptr: *const u8, cm_ptr: *const u8) -> u32 {
