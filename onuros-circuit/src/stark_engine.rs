@@ -301,52 +301,15 @@ pub fn prove_recursive_aggregation(
 
 /// Builds a verifiable CheckpointProof folding multiple child batches/blocks into a single recursive proof.
 pub fn prove_checkpoint_recursive(
-    start_height: u64,
-    end_height: u64,
-    initial_root: [u8; 32],
-    intermediate_roots: &[([u8; 32], [u8; 32])],
-    final_root: [u8; 32],
-    nullifier_accumulator: [u8; 32],
-    total_transactions: u64,
+    _start_height: u64,
+    _end_height: u64,
+    _initial_root: [u8; 32],
+    _intermediate_roots: &[([u8; 32], [u8; 32])],
+    _final_root: [u8; 32],
+    _nullifier_accumulator: [u8; 32],
+    _total_transactions: u64,
 ) -> Result<onuros_protocol::CheckpointProof, String> {
-    if start_height >= end_height {
-        return Err("start_height must be less than end_height".to_string());
-    }
-
-    let current_out = if let Some(first) = intermediate_roots.first() {
-        first.0
-    } else {
-        final_root
-    };
-
-    let (proof, _, _, _) = prove_recursive_aggregation(
-        &initial_root,
-        &current_out,
-        &current_out,
-        &final_root,
-        2,
-        16,
-    )?;
-
-    let mut partial = onuros_protocol::CheckpointProof {
-        start_height,
-        end_height,
-        initial_state_root: initial_root,
-        final_state_root: final_root,
-        nullifier_accumulator,
-        total_transactions,
-        recursive_proof_bytes: Vec::new(),
-    };
-    let statement = partial.statement_hash();
-
-    // Encode proof bytes with CHECKPOINT_PROOF_MAGIC header + statement hash
-    let mut proof_bytes = Vec::new();
-    proof_bytes.extend_from_slice(onuros_protocol::checkpoint::CHECKPOINT_PROOF_MAGIC);
-    proof_bytes.extend_from_slice(&statement);
-    proof_bytes.extend_from_slice(&(proof.degree_bits as u64).to_le_bytes());
-
-    partial.recursive_proof_bytes = proof_bytes;
-    Ok(partial)
+    Err("Checkpoint proof generation is disabled until a genuine recursive STARK prover and verifier are implemented".to_string())
 }
 
 /// Verifies a recursive CheckpointProof against its embedded claims and public statements.
