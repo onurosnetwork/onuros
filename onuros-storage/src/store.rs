@@ -344,8 +344,13 @@ impl WormholeStore {
                     .iter()
                     .map(|input| input.nullifier)
                     .collect();
+                let coinbase_note_count = if reverted_block.header.coinbase_commitment != [0u8; 32] {
+                    1u64
+                } else {
+                    0u64
+                };
                 let expected_notes_added = (reverted_block.public_inputs.len() as u64)
-                    .checked_add(u64::from(reverted_block.header.coinbase_commitment != [0u8; 32]))
+                    .checked_add(coinbase_note_count)
                     .ok_or(StorageError::Rollback("Undo note count overflow"))?;
                 let leaf_range_end = undo
                     .start_leaf_index
