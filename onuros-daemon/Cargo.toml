@@ -29,6 +29,7 @@ hex = { version = "0.4", default-features = false, features = ["alloc"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 rand = { version = "0.10", default-features = false }
+zeroize = "1.8"
 
 [dev-dependencies]
 onuros-circuit = { path = "../onuros-circuit" }
