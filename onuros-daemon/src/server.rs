@@ -22,7 +22,7 @@ use tokio::sync::broadcast;
 use onuros_node::Mempool;
 use onuros_protocol::{CheckpointProof, FuzzyNoteCandidate, FuzzySyncQuery};
 use onuros_storage::WormholeStore;
-use zeroize::Zeroizing;
+use zeroize::{Zeroize, Zeroizing};
 
 #[derive(Clone)]
 pub struct AppState {
@@ -469,8 +469,10 @@ async fn get_mining_work(
 /// POST /v1/mining/submit
 async fn submit_mining_solution(
     State(_state): State<AppState>,
-    Json(_payload): Json<MiningSubmitRequest>,
+    body: axum::body::Bytes,
 ) -> Result<Json<MiningSubmitResponse>, (StatusCode, String)> {
+    let mut raw_body = Vec::from(body);
+    raw_body.zeroize();
     Err((
         StatusCode::SERVICE_UNAVAILABLE,
         "Mining submissions are disabled until canonical consensus validation and authenticated miner payouts are implemented".to_string(),
@@ -481,8 +483,10 @@ async fn submit_mining_solution(
 /// POST /v1/mining/share
 async fn submit_pool_share(
     State(_state): State<AppState>,
-    Json(_payload): Json<ShareSubmitRequest>,
+    body: axum::body::Bytes,
 ) -> Result<Json<ShareSubmitResponse>, (StatusCode, String)> {
+    let mut raw_body = Vec::from(body);
+    raw_body.zeroize();
     // Pool shares currently produce an in-memory payout distribution, but the
     // canonical block/state format commits only one coinbase commitment. The
     // additional payout notes therefore are not consensus-authenticated or
