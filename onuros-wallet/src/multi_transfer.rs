@@ -126,7 +126,7 @@ pub fn build_tiered_transfer<R: CryptoRng + Rng>(
         let mut blinding = [0u8; 32];
         rng.fill(&mut blinding);
         let note = Note::new(*addr, *val, blinding);
-        receipts_data.push((*addr, *val, blinding, *memo));
+        receipts_data.push((*addr, *val, blinding));
         real_outputs.push((note, *memo));
     }
 
@@ -160,8 +160,8 @@ pub fn build_tiered_transfer<R: CryptoRng + Rng>(
 
     // 7. Generate payment receipts for each recipient
     let mut receipts = Vec::with_capacity(receipts_data.len());
-    for (addr, val, blinding, memo) in receipts_data {
-        receipts.push(PaymentReceipt::create(tx_hash, addr, val, blinding, memo));
+    for (addr, val, blinding) in receipts_data {
+        receipts.push(PaymentReceipt::create(tx_hash, addr, val, blinding));
     }
 
     // 8. Reserve inputs locally without treating them as canonically spent.
