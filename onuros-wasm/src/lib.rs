@@ -106,31 +106,15 @@ pub extern "C" fn stark_soundness_bits() -> u32 {
 /// Returns 0 until a real recursive STARK checkpoint verifier is integrated.
 #[no_mangle]
 pub extern "C" fn verify_current_tip_checkpoint(
-    start_height: u64,
-    end_height: u64,
-    final_root_ptr: *const u8,
-    total_txs: u64,
+    _start_height: u64,
+    _end_height: u64,
+    _final_root_ptr: *const u8,
+    _total_txs: u64,
 ) -> u32 {
-    if final_root_ptr.is_null() || start_height >= end_height {
-        return 0;
-    }
-    let mut final_state_root = [0u8; 32];
-    unsafe {
-        std::ptr::copy_nonoverlapping(final_root_ptr, final_state_root.as_mut_ptr(), 32);
-    }
-    let checkpoint = CheckpointProof::create(
-        start_height,
-        end_height,
-        [0u8; 32],
-        final_state_root,
-        [0x55; 32],
-        total_txs,
-    );
-    if checkpoint.verify_checkpoint().is_ok() {
-        1
-    } else {
-        0
-    }
+    // Fail closed without touching caller memory. A real implementation must
+    // parse and cryptographically verify a supplied recursive proof; this ABI
+    // stub must not dereference an arbitrary pointer before returning failure.
+    0
 }
 
 /// Converts compact target bits into a 256-bit target threshold: `[u8; 32]`.
@@ -392,6 +376,14 @@ mod allocation_tests {
             u64::from_le_bytes(header[152..160].try_into().expect("nonce bytes")),
             u64::MAX,
             "the chunk must stop at the nonce boundary instead of wrapping to 1",
+        );
+    }
+
+    #[test]
+    fn unavailable_checkpoint_stub_never_dereferences_caller_pointer() {
+        assert_eq!(
+            super::verify_current_tip_checkpoint(0, 1, 1usize as *const u8, 1),
+            0,
         );
     }
 
