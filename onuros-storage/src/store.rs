@@ -5,7 +5,7 @@ use crate::schema::*;
 use crate::state_tree::PersistentMerkleTree;
 use crate::undo::BlockUndo;
 use redb::{Database, ReadableDatabase, ReadableTable};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
 use thiserror::Error;
@@ -150,7 +150,11 @@ impl WormholeStore {
 
             // 2. Verify no nullifiers were already spent (double-spend protection)
             let mut spent_nullifiers = Vec::with_capacity(block.public_inputs.len());
+            let mut block_nullifiers = HashSet::with_capacity(block.public_inputs.len());
             for pi in &block.public_inputs {
+                if !block_nullifiers.insert(pi.nullifier) {
+                    return Err(StorageError::DoubleSpend(block.header.height));
+                }
                 if let Some(entry) = nullifiers_tab.get(&pi.nullifier)? {
                     return Err(StorageError::DoubleSpend(entry.value()));
                 }
@@ -782,6 +786,40 @@ mod tests {
 
         let err = store.commit_block(&hostile_block);
         assert!(matches!(err, Err(StorageError::DoubleSpend(1))));
+    }
+
+    #[test]
+    fn rejects_duplicate_nullifiers_within_same_block() {
+        let store = WormholeStore::open_ephemeral().expect("open ephemeral");
+        let pi = WormholePublicInputs {
+            anchor: store.get_state_root().unwrap(),
+            nullifier: [0xD1; 32],
+            output_commitment: [0xD2; 32],
+            fee: 1,
+            flags: 0,
+        };
+        let block = Block {
+            header: BlockHeader {
+                previous_hash: [0; 32],
+                height: 1,
+                timestamp: 1_700_000_005,
+                state_root: [0; 32],
+                transactions_count: 2,
+                aggregate_proof_hash: [0; 32],
+                coinbase_commitment: [0; 32],
+                target_bits: 0x1f07ffff,
+                nonce: 0,
+            },
+            public_inputs: vec![pi.clone(), pi],
+            aggregate_proof: vec![],
+        };
+
+        assert!(matches!(
+            store.commit_block(&block),
+            Err(StorageError::DoubleSpend(1))
+        ));
+        assert_eq!(store.get_chain_tip().unwrap(), None);
+        assert!(!store.is_nullifier_spent(&[0xD1; 32]).unwrap());
     }
 
     #[test]
