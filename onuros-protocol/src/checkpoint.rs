@@ -35,28 +35,10 @@ impl CheckpointProof {
 
     /// Verifies the recursive checkpoint proof.
     pub fn verify_checkpoint(&self) -> Result<(), &'static str> {
-        if self.start_height >= self.end_height {
-            return Err("Checkpoint range invalid: start_height must be less than end_height");
-        }
-
-        let magic_len = CHECKPOINT_PROOF_MAGIC.len();
-        if self.recursive_proof_bytes.len() < magic_len + 32 {
-            return Err("Recursive checkpoint proof payload too short");
-        }
-
-        if &self.recursive_proof_bytes[0..magic_len] != CHECKPOINT_PROOF_MAGIC {
-            return Err("Invalid recursive checkpoint proof magic header");
-        }
-
-        let statement = self.statement_hash();
-        let mut expected_commitment = [0u8; 32];
-        expected_commitment.copy_from_slice(&self.recursive_proof_bytes[magic_len..magic_len + 32]);
-
-        if statement != expected_commitment {
-            return Err("Recursive proof commitment does not match checkpoint statement");
-        }
-
-        Ok(())
+        // A magic header and a hash of attacker-controlled statement fields are
+        // not a proof of valid state transitions. Keep checkpoint trust disabled
+        // until the canonical recursive STARK verifier is implemented.
+        Err("Recursive checkpoint verification is unavailable: no sound proof verifier is implemented")
     }
 
     /// Creates a verified checkpoint proof for a block range.
