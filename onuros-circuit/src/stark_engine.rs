@@ -355,7 +355,7 @@ mod tests {
     use onuros_protocol::{IncrementalMerkleTree, Note};
 
     #[test]
-    fn test_genuine_stark_prove_and_verify() {
+    fn test_transaction_bound_stark_prover_disabled() {
         let mut rng = rand::rng();
         let mut tree = IncrementalMerkleTree::new();
 
