@@ -3,6 +3,7 @@
 use std::env;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Read, Write};
+#[cfg(unix)]
 use std::process::{Command, Stdio};
 use std::net::TcpStream;
 use std::path::Path;
@@ -172,10 +173,10 @@ fn main() {
                 return;
             }
             let path = &args[2];
-            let mut password = resolve_password();
 
             let json = fs::read_to_string(path).expect("failed to read vault file");
             let vault = EncryptedVault::from_json(&json).expect("failed to parse vault");
+            let mut password = resolve_password();
             let seed_result = vault.decrypt(&password);
             password.zeroize();
             let seed = seed_result.expect("incorrect password");
