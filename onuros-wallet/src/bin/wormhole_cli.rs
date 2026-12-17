@@ -8,6 +8,7 @@ use std::net::TcpStream;
 use std::path::Path;
 use onuros_storage::WormholeStore;
 use onuros_wallet::{EncryptedVault, MasterSeed, PaymentReceipt, WalletAccount};
+use zeroize::Zeroize;
 
 fn print_usage() {
     println!("\n================================================================================");
@@ -26,26 +27,55 @@ fn print_usage() {
     println!("================================================================================\n");
 }
 
-/// Reads password securely from environment variable `WORMHOLE_WALLET_PASSWORD`,
-/// command-line argument, or interactive standard input.
-fn resolve_password(arg_pass: Option<&str>) -> String {
-    if let Ok(env_pass) = env::var("WORMHOLE_WALLET_PASSWORD") {
-        if !env_pass.is_empty() {
-            return env_pass;
-        }
-    }
-
-    if let Some(p) = arg_pass {
-        if p != "-" {
-            return p.to_string();
-        }
-    }
-
+/// Reads the password from stdin without terminal echo on Unix. Passwords
+/// are never accepted in argv or environment variables, where other processes
+/// or shell history could expose them.
+fn resolve_password() -> String {
     print!("Enter wallet password: ");
     let _ = io::stdout().flush();
+
+    #[cfg(unix)]
+    let echo_disabled = Command::new("stty")
+        .arg("-echo")
+        .stdin(Stdio::inherit())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map(|status| status.success())
+        .unwrap_or(false);
+
     let mut input = String::new();
-    io::stdin().read_line(&mut input).expect("failed to read password from stdin");
-    input.trim().to_string()
+    let read_result = io::stdin().read_line(&mut input);
+
+    #[cfg(unix)]
+    if echo_disabled {
+        let _ = Command::new("stty")
+            .arg("echo")
+            .stdin(Stdio::inherit())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+        println!();
+    }
+
+    read_result.expect("failed to read password from stdin");
+    let password = input.trim_end_matches(&['\r', '\n'][..]).to_string();
+    input.zeroize();
+    password
+}
+
+/// Creates a new vault file exclusively with owner-only permissions on Unix.
+fn write_vault_file(path: &Path, json: &str) -> io::Result<()> {
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(path)?;
+    file.write_all(json.as_bytes())?;
+    file.sync_all()
 }
 
 /// Lightweight HTTP GET client for daemon RPC.
@@ -124,7 +154,9 @@ fn main() {
             let password = resolve_password();
 
             let seed = MasterSeed::generate(&mut rng);
-            let vault = EncryptedVault::encrypt(&seed, &password, &mut rng).expect("failed to encrypt vault");
+            let vault_result = EncryptedVault::encrypt(&seed, &password, &mut rng);
+            password.zeroize();
+            let vault = vault_result.expect("failed to encrypt vault");
             let json = vault.to_json().expect("failed to serialize vault");
 
             write_vault_file(Path::new(path), &json).expect("failed to create private vault file; it may already exist");
@@ -140,11 +172,13 @@ fn main() {
                 return;
             }
             let path = &args[2];
-            let password = resolve_password(args.get(3).map(|s| s.as_str()));
+            let mut password = resolve_password();
 
             let json = fs::read_to_string(path).expect("failed to read vault file");
             let vault = EncryptedVault::from_json(&json).expect("failed to parse vault");
-            let seed = vault.decrypt(&password).expect("incorrect password");
+            let seed_result = vault.decrypt(&password);
+            password.zeroize();
+            let seed = seed_result.expect("incorrect password");
             let account = WalletAccount::from_seed(seed).expect("failed to derive account");
 
             println!("MAYO-3 Address:      {}", account.address());
