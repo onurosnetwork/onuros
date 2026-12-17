@@ -1225,7 +1225,7 @@
           <div>
             <h4 style="font-size: 1.1rem; color: #fff; margin-bottom: 0.25rem; display: flex; align-items: center; gap: 0.5rem;">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#86efac" stroke-width="2"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
-              One-Click In-Browser WASM Miner
+              In-Browser Miner — disabled
             </h4>
             <p style="color: var(--text-muted); font-size: 0.85rem; max-width: 80%;">
               Browser mining is unavailable until block proof verification and spendable coinbase processing are implemented.
@@ -1237,19 +1237,19 @@
               <label style="color: #cbd5e1; font-weight: 600;">Your Payout Address (ONRS_...)</label>
               <input type="text" id="browser-miner-address" placeholder="ONRS_d2216f22ea54e20fc..." style="width: 100%;">
             </div>
-            <button id="btn-toggle-miner" class="btn" onclick="toggleBrowserMiner()" style="background: rgba(16, 185, 129, 0.2); border: 1px solid #10b981; color: #86efac; min-width: 140px; padding: 0.75rem;">
-              Start Mining
+            <button id="btn-toggle-miner" class="btn" disabled style="background: rgba(16, 185, 129, 0.2); border: 1px solid #10b981; color: #86efac; min-width: 140px; padding: 0.75rem;">
+              Mining disabled
             </button>
           </div>
 
           <!-- WebWorker Telemetry -->
           <div id="browser-miner-telemetry" style="display: none; background: rgba(0,0,0,0.4); border: 1px solid rgba(255,255,255,0.06); border-radius: 8px; padding: 1rem; font-family: var(--mono); font-size: 0.85rem;">
             <div style="display: flex; justify-content: space-between; margin-bottom: 0.5rem; color: #cbd5e1; flex-wrap: wrap; gap: 0.5rem;">
-              <span>Status: <span id="worker-status" style="color: #86efac; font-weight: bold;">Initializing WASM...</span></span>
+              <span>Status: <span id="worker-status" style="color: #86efac; font-weight: bold;">Disabled</span></span>
               <span>Hashrate: <span id="worker-hashrate" style="color: var(--accent-cyan); font-weight: bold;">0.00 MH/s</span></span>
             </div>
             <div style="display: flex; justify-content: space-between; color: #94a3b8; flex-wrap: wrap; gap: 0.5rem;">
-              <span>Current Job: <span id="worker-job" style="color: #fff;">Waiting...</span></span>
+              <span>Current Job: <span id="worker-job" style="color: #fff;">Unavailable</span></span>
               <span>Mini-Pool Shares: <span id="worker-shares" style="color: #86efac; font-weight: bold;">0</span></span>
               <span>Blocks Solved: <span id="worker-blocks-found" style="color: #fde047; font-weight: bold;">0</span> <span id="worker-onrs-earned" style="color: #fbbf24;">(0 ONRS)</span></span>
             </div>
