@@ -140,19 +140,20 @@ impl WalletState {
         let mut remaining_changes = Vec::new();
         let mut confirmed_changes = Vec::new();
         for pending in &self.pending_changes {
-            let blinding_bytes = hex::decode(&pending.blinding_hex)
-                .map_err(|_| StorageError::InconsistentState("Invalid pending change blinding"))?;
-            let secret_bytes = hex::decode(&pending.spending_secret_hex)
-                .map_err(|_| StorageError::InconsistentState("Invalid pending change secret"))?;
-            if blinding_bytes.len() != 32 || secret_bytes.len() != 32 {
-                return Err(StorageError::InconsistentState("Invalid pending change key length"));
-            }
             let mut blinding = [0u8; 32];
-            blinding.copy_from_slice(&blinding_bytes);
+            if hex::decode_to_slice(&pending.blinding_hex, &mut blinding).is_err() {
+                blinding.zeroize();
+                return Err(StorageError::InconsistentState("Invalid pending change blinding"));
+            }
             let mut secret = [0u8; 32];
-            secret.copy_from_slice(&secret_bytes);
+            if hex::decode_to_slice(&pending.spending_secret_hex, &mut secret).is_err() {
+                blinding.zeroize();
+                secret.zeroize();
+                return Err(StorageError::InconsistentState("Invalid pending change secret"));
+            }
+            let blinding = Zeroizing::new(blinding);
             let secret = Zeroizing::new(secret);
-            let note = Note::new(owner, pending.value, blinding);
+            let note = Note::new(owner, pending.value, *blinding);
             let commitment = note.commitment();
             if hex::encode(commitment) != pending.commitment_hex {
                 return Err(StorageError::InconsistentState("Pending change commitment mismatch"));
@@ -166,7 +167,7 @@ impl WalletState {
                         .checked_add(pending.value)
                         .ok_or(StorageError::InconsistentState("Wallet spendable balance overflow"))?;
                 }
-                let mut tracked = TrackedNote::new(pending.value, blinding, *secret, leaf_index);
+                let mut tracked = TrackedNote::new(pending.value, *blinding, *secret, leaf_index);
                 tracked.is_spent = is_spent;
                 confirmed_changes.push(tracked);
             } else {
