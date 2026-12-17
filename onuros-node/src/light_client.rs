@@ -93,8 +93,12 @@ impl LightClient {
             if cp.end_height.checked_add(1) != Some(header.height) {
                 return Err("Header height does not match checkpoint end height");
             }
-        } else if header.height != 1 || header.previous_hash != [0; 32] {
-            return Err("First header must extend the configured genesis anchor");
+        } else {
+            // No canonical Onuros genesis header hash is configured in this
+            // repository. A zero previous-hash sentinel is not an authenticated
+            // network identity anchor, so a fresh light client must not accept
+            // an arbitrary proof-of-work chain.
+            return Err("Header sync is disabled until an authenticated network genesis header is configured");
         }
 
         // 4. Proof of Work check
@@ -136,37 +140,26 @@ mod tests {
     use super::*;
 
     #[test]
-    fn light_client_header_history_remains_bounded_while_daa_continues() {
+    fn fresh_light_client_rejects_headers_without_authenticated_genesis() {
         let mut client = LightClient::new();
-        let base_time = 1_700_000_000u64;
+        let header = BlockHeader {
+            previous_hash: [0; 32],
+            height: 1,
+            timestamp: 1_700_000_000,
+            state_root: [0x33; 32],
+            transactions_count: 0,
+            aggregate_proof_hash: [0; 32],
+            coinbase_commitment: [0x44; 32],
+            target_bits: calculate_next_target_bits(client.headers()),
+            nonce: 0,
+        };
 
-        for height in 1..=(MAX_LIGHT_CLIENT_HEADERS as u64 + 3) {
-            let target_bits = calculate_next_target_bits(client.headers());
-            assert_ne!(target_bits, 0, "DAA must retain enough valid history");
-
-            let previous_hash = client.tip_header().map(BlockHeader::hash).unwrap_or([0; 32]);
-            let timestamp = base_time + height * crate::daa::TARGET_BLOCK_INTERVAL_SECS;
-            let mut header = BlockHeader {
-                previous_hash,
-                height,
-                timestamp,
-                state_root: [height as u8; 32],
-                transactions_count: 0,
-                aggregate_proof_hash: [0; 32],
-                coinbase_commitment: [0; 32],
-                target_bits,
-                nonce: 0,
-            };
-            while !check_pow(&header) {
-                header.nonce = header.nonce.checked_add(1).expect("nonce space");
-            }
-
-            client.apply_header(header, timestamp).expect("valid chained header");
-            assert!(client.headers().len() <= MAX_LIGHT_CLIENT_HEADERS);
-        }
-
-        assert_eq!(client.headers().len(), MAX_LIGHT_CLIENT_HEADERS);
-        assert_eq!(client.tip_header().expect("tip").height, MAX_LIGHT_CLIENT_HEADERS as u64 + 3);
+        assert_eq!(
+            client.apply_header(header, 1_700_000_000),
+            Err("Header sync is disabled until an authenticated network genesis header is configured")
+        );
+        assert!(client.tip_header().is_none());
+        assert!(client.headers().is_empty());
     }
 
     #[test]
@@ -244,7 +237,7 @@ mod tests {
         };
         assert_eq!(
             client.apply_header(header, 1_700_000_000),
-            Err("First header must extend the configured genesis anchor")
+            Err("Header sync is disabled until an authenticated network genesis header is configured")
         );
         assert!(client.tip_header.is_none());
         assert!(client.headers_chain.is_empty());
@@ -280,9 +273,9 @@ mod tests {
     }
 
     #[test]
-    fn header_pow_does_not_authenticate_state_root_for_wallet_proofs() {
+    fn header_only_state_root_is_never_trusted_without_genesis_anchor() {
         let mut client = LightClient::new();
-        let mut header = BlockHeader {
+        let header = BlockHeader {
             previous_hash: [0; 32],
             height: 1,
             timestamp: 1_700_000_000,
@@ -294,20 +287,9 @@ mod tests {
             nonce: 0,
         };
 
-        // Find a valid header PoW. This deliberately proves only the header,
-        // not that its claimed state root follows from valid transaction execution.
-        while !check_pow(&header) {
-            header.nonce = header.nonce.checked_add(1).expect("nonce space");
-        }
-        client.apply_header(header, 1_700_000_000).expect("valid header PoW");
-
-        assert!(client.tip_header.is_some());
+        assert!(client.apply_header(header, 1_700_000_000).is_err());
+        assert!(client.tip_header().is_none());
         assert_eq!(client.verified_state_root(), None);
-        let fake_proof = MerkleProof {
-            leaf_index: 0,
-            siblings: [[0; 32]; onuros_protocol::MERKLE_DEPTH],
-        };
-        assert!(!client.verify_note_proof(&[0xA5; 32], &fake_proof));
     }
 
     #[test]
