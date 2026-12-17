@@ -38,6 +38,8 @@ pub enum StorageError {
     InvalidChainExtension(&'static str),
     #[error("Rollback error: {0}")]
     Rollback(&'static str),
+    #[error("Proof lifecycle disabled: {0}")]
+    ProofLifecycleDisabled(&'static str),
 }
 
 /// Thread-safe handle to the persistent Wormhole blockchain database.
@@ -525,105 +527,22 @@ impl WormholeStore {
     /// - Unspent note commitments & Merkle tree nodes
     /// - Historical state roots
     /// - Nullifier spent set
-    pub fn prune_historical_data(&self, keep_blocks: u64) -> Result<PruneReport, StorageError> {
-        if keep_blocks == 0 {
-            return Ok(PruneReport {
-                cutoff_height: 0,
-                pruned_blocks_count: 0,
-                reclaimed_payloads: 0,
-                current_tip: 0,
-            });
-        }
-
-        let current_tip = match self.get_chain_tip()? {
-            Some((h, _)) => h,
-            None => return Ok(PruneReport {
-                cutoff_height: 0,
-                pruned_blocks_count: 0,
-                reclaimed_payloads: 0,
-                current_tip: 0,
-            }),
-        };
-
-        if current_tip <= keep_blocks {
-            return Ok(PruneReport {
-                cutoff_height: 0,
-                pruned_blocks_count: 0,
-                reclaimed_payloads: 0,
-                current_tip,
-            });
-        }
-
-        let cutoff_height = current_tip - keep_blocks;
-        let last_pruned = self.get_pruned_height()?;
-
-        if cutoff_height <= last_pruned {
-            return Ok(PruneReport {
-                cutoff_height,
-                pruned_blocks_count: 0,
-                reclaimed_payloads: 0,
-                current_tip,
-            });
-        }
-
-        let mut pruned_count = 0u64;
-        let mut reclaimed_payloads = 0u64;
-
-        let write_tx = self.db.begin_write()?;
-        {
-            let mut blocks_tab = write_tx.open_table(BLOCKS_TABLE)?;
-            let mut undo_tab = write_tx.open_table(UNDO_TABLE)?;
-            let mut meta_tab = write_tx.open_table(METADATA_TABLE)?;
-
-            for h in (last_pruned + 1)..=cutoff_height {
-                // 1. Read block into memory and drop read guard before mutating
-                let block_to_prune = if let Some(entry) = blocks_tab.get(h)? {
-                    decode_block(entry.value()).ok()
-                } else {
-                    None
-                };
-
-                if let Some(full_block) = block_to_prune {
-                    if !full_block.public_inputs.is_empty() || !full_block.aggregate_proof.is_empty() {
-                        reclaimed_payloads += full_block.public_inputs.len() as u64;
-                        let pruned_block = Block {
-                            header: full_block.header,
-                            public_inputs: Vec::new(),
-                            aggregate_proof: Vec::new(),
-                        };
-                        let encoded_pruned = encode_block(&pruned_block);
-                        blocks_tab.insert(h, encoded_pruned.as_slice())?;
-                    }
-                    pruned_count += 1;
-                }
-
-                // 2. Remove undo record since reorg beyond cutoff is forbidden by finality
-                let _ = undo_tab.remove(h)?;
-            }
-
-            meta_tab.insert(META_PRUNED_HEIGHT, &cutoff_height.to_le_bytes() as &[u8])?;
-        }
-        write_tx.commit()?;
-
-        Ok(PruneReport {
-            cutoff_height,
-            pruned_blocks_count: pruned_count,
-            reclaimed_payloads,
-            current_tip,
-        })
+    pub fn prune_historical_data(&self, _keep_blocks: u64) -> Result<PruneReport, StorageError> {
+        // Historical block payloads contain transaction and aggregate-proof evidence.
+        // Until a sound, authenticated epoch/checkpoint verifier exists, deleting those
+        // bytes would make the database unable to independently validate its history.
+        Err(StorageError::ProofLifecycleDisabled(
+            "historical payload pruning requires an authenticated verified checkpoint",
+        ))
     }
 
     /// Commits a recursive Epoch STARK Proof covering a 100-block boundary.
-    pub fn commit_epoch_proof(&self, epoch_index: u64, proof_bytes: &[u8]) -> Result<(), StorageError> {
-        let write_tx = self.db.begin_write()?;
-        {
-            let mut epoch_tab = write_tx.open_table(EPOCH_PROOFS_TABLE)?;
-            let mut meta_tab = write_tx.open_table(METADATA_TABLE)?;
-            epoch_tab.insert(epoch_index, proof_bytes)?;
-            meta_tab.insert(META_LAST_EPOCH, &epoch_index.to_le_bytes() as &[u8])?;
-        }
-        write_tx.commit()?;
-        Ok(())
+    pub fn commit_epoch_proof(&self, _epoch_index: u64, _proof_bytes: &[u8]) -> Result<(), StorageError> {
+        // The recursive epoch verifier is not sound/available. Never persist arbitrary
+        // bytes as a verified epoch proof or advance the finalized-epoch metadata.
+        Err(StorageError::ProofLifecycleDisabled(
+            "epoch proof verification is unavailable; no proof may be committed",
+        ))
     }
 
     /// Retrieves a recursive Epoch STARK Proof by its epoch index.
@@ -649,36 +568,16 @@ impl WormholeStore {
         Ok(val)
     }
 
-    /// Compresses intermediate per-block proofs for an epoch (purges 99 individual 44.8 KB proofs,
-    /// achieving ~99% proof storage compression once covered by the epoch-level recursive proof).
+    /// Proof deletion is disabled until a sound verifier authenticates the covering
+    /// epoch proof and its exact block range. No intermediate block proof is removed.
     pub fn compress_epoch_intermediate_proofs(
         &self,
-        start_height: u64,
-        end_height: u64,
+        _start_height: u64,
+        _end_height: u64,
     ) -> Result<usize, StorageError> {
-        let write_tx = self.db.begin_write()?;
-        let mut pruned_count = 0;
-        {
-            let mut blocks_tab = write_tx.open_table(BLOCKS_TABLE)?;
-            for h in start_height..end_height {
-                let block_to_compress = if let Some(entry) = blocks_tab.get(h)? {
-                    decode_block(entry.value()).ok()
-                } else {
-                    None
-                };
-
-                if let Some(mut block) = block_to_compress {
-                    if !block.aggregate_proof.is_empty() {
-                        block.aggregate_proof.clear(); // 44.8 KB proof purged!
-                        let compressed_bytes = encode_block(&block);
-                        blocks_tab.insert(h, compressed_bytes.as_slice())?;
-                        pruned_count += 1;
-                    }
-                }
-            }
-        }
-        write_tx.commit()?;
-        Ok(pruned_count)
+        Err(StorageError::ProofLifecycleDisabled(
+            "proof compression requires an authenticated epoch proof covering the exact range",
+        ))
     }
 
     /// Generates a 32-level membership proof directly from disk for the given leaf index.
@@ -917,134 +816,64 @@ mod tests {
     }
 
     #[test]
-    fn test_stateless_storage_pruning_lifecycle() {
-        let store = WormholeStore::open_ephemeral().expect("open ephemeral");
-        let initial_root = store.get_state_root().unwrap();
-
-        // 1. Commit 10 blocks with transaction payloads and proofs
-        let mut prev_hash = [0u8; 32];
-        let mut current_root = initial_root;
-        for h in 1..=10 {
-            let pi = WormholePublicInputs {
-                anchor: current_root,
-                nullifier: [h as u8; 32],
-                output_commitment: [(h + 100) as u8; 32],
-                fee: 1_000,
-                flags: 0,
-            };
-            let header = BlockHeader {
-                previous_hash: prev_hash,
-                height: h,
-                timestamp: 1700000000 + h * 5,
-                state_root: [0u8; 32],
+    fn refuses_to_prune_historical_payloads_without_verified_checkpoint() {
+        let store = WormholeStore::open_ephemeral().expect("open store");
+        let root = store.get_state_root().unwrap();
+        let pi = WormholePublicInputs {
+            anchor: root,
+            nullifier: [0x41; 32],
+            output_commitment: [0x42; 32],
+            fee: 1,
+            flags: 0,
+        };
+        let block = Block {
+            header: BlockHeader {
+                previous_hash: [0; 32],
+                height: 1,
+                timestamp: 1_700_000_005,
+                state_root: [0; 32],
                 transactions_count: 1,
-                aggregate_proof_hash: [h as u8; 32],
-                coinbase_commitment: [0u8; 32],
+                aggregate_proof_hash: [0x43; 32],
+                coinbase_commitment: [0; 32],
                 target_bits: 0x1f07ffff,
-                nonce: h,
-            };
-            let block = Block {
-                header: header.clone(),
-                public_inputs: vec![pi],
-                aggregate_proof: vec![0xEE; 1000],
-            };
-            store.commit_block(&block).expect("commit block");
-            prev_hash = header.hash();
-            current_root = store.get_state_root().unwrap();
-        }
+                nonce: 1,
+            },
+            public_inputs: vec![pi],
+            aggregate_proof: vec![0x44; 128],
+        };
+        store.commit_block(&block).unwrap();
 
-        assert_eq!(store.get_chain_tip().unwrap().unwrap().0, 10);
+        assert!(matches!(
+            store.prune_historical_data(0),
+            Err(StorageError::ProofLifecycleDisabled(_))
+        ));
+        assert!(matches!(
+            store.prune_historical_data(1),
+            Err(StorageError::ProofLifecycleDisabled(_))
+        ));
+        let retained = store.get_block_by_height(1).unwrap().unwrap();
+        assert_eq!(retained.public_inputs.len(), 1);
+        assert_eq!(retained.aggregate_proof, vec![0x44; 128]);
         assert_eq!(store.get_pruned_height().unwrap(), 0);
-
-        // 2. Run pruning with keep_blocks = 3 (prunes blocks 1..=7)
-        let report = store.prune_historical_data(3).expect("prune");
-        assert_eq!(report.cutoff_height, 7);
-        assert_eq!(report.pruned_blocks_count, 7);
-        assert_eq!(report.reclaimed_payloads, 7);
-        assert_eq!(store.get_pruned_height().unwrap(), 7);
-
-        // 3. Verify pruned block #3: Canonical header preserved, heavy payload stripped
-        let b3 = store.get_block_by_height(3).unwrap().expect("b3");
-        assert_eq!(b3.header.height, 3);
-        assert_eq!(b3.header.nonce, 3);
-        assert_eq!(b3.public_inputs.len(), 0);
-        assert_eq!(b3.aggregate_proof.len(), 0);
-
-        // 4. Verify unpruned block #9: Full payload retained
-        let b9 = store.get_block_by_height(9).unwrap().expect("b9");
-        assert_eq!(b9.header.height, 9);
-        assert_eq!(b9.public_inputs.len(), 1);
-        assert_eq!(b9.aggregate_proof.len(), 1000);
-
-        // 5. Critical Invariant: Merkle membership proof for note from pruned block #3 is STILL 100% VALID!
-        let proof2 = store.get_merkle_proof(2).expect("proof 2");
-        assert!(proof2.verify(&[103u8; 32], &current_root));
     }
 
     #[test]
-    fn test_epoch_level_recursive_rollup_proof_compression() {
-        let temp_dir = tempfile::tempdir().unwrap();
-        let db_path = temp_dir.path().join("epoch_test.redb");
-        let store = WormholeStore::open(&db_path).expect("open store");
+    fn refuses_unverified_epoch_proof_and_proof_compression() {
+        let store = WormholeStore::open_ephemeral().expect("open store");
+        let fake_proof = vec![0xAA; 64];
 
-        let mut prev_hash = [0u8; 32];
-        let mut current_root = store.get_state_root().unwrap();
+        assert!(matches!(
+            store.commit_epoch_proof(1, &fake_proof),
+            Err(StorageError::ProofLifecycleDisabled(_))
+        ));
+        assert_eq!(store.get_epoch_proof(1).unwrap(), None);
+        assert_eq!(store.get_last_epoch().unwrap(), 0);
 
-        // Commit 10 blocks with 44.8 KB (simulate 44,800 bytes) STARK proofs each
-        for h in 1..=10 {
-            let pi = WormholePublicInputs {
-                anchor: current_root,
-                nullifier: [h as u8; 32],
-                output_commitment: [(h + 100) as u8; 32],
-                fee: 100_000,
-                flags: 0,
-            };
-            let header = BlockHeader {
-                previous_hash: prev_hash,
-                height: h,
-                timestamp: 1700000000 + h * 5,
-                state_root: [0u8; 32],
-                transactions_count: 1,
-                aggregate_proof_hash: [h as u8; 32],
-                coinbase_commitment: [0u8; 32],
-                target_bits: 0x1f07ffff,
-                nonce: h,
-            };
-            let block = Block {
-                header: header.clone(),
-                public_inputs: vec![pi],
-                aggregate_proof: vec![0xFE; 44_800], // 44.8 KB proof per block
-            };
-            store.commit_block(&block).expect("commit block");
-            prev_hash = header.hash();
-            current_root = store.get_state_root().unwrap();
-        }
-
-        // Verify uncompressed block #5 has full 44.8 KB proof
-        let b5_before = store.get_block_by_height(5).unwrap().expect("b5");
-        assert_eq!(b5_before.aggregate_proof.len(), 44_800);
-
-        // Commit 1 single recursive Epoch Proof for Epoch 1 covering blocks 1..=10
-        let recursive_epoch_proof = vec![0xAA; 44_800];
-        store.commit_epoch_proof(1, &recursive_epoch_proof).expect("commit epoch proof");
-
-        // Verify epoch proof was committed and indexed
-        let fetched_epoch_proof = store.get_epoch_proof(1).unwrap().expect("fetched epoch proof");
-        assert_eq!(fetched_epoch_proof.len(), 44_800);
-        assert_eq!(store.get_last_epoch().unwrap(), 1);
-
-        // Compress intermediate proofs for blocks 1..10 (purges individual proofs 1..=9)
-        let compressed_count = store.compress_epoch_intermediate_proofs(1, 10).expect("compress");
-        assert_eq!(compressed_count, 9);
-
-        // Verify intermediate block #5 has 0-byte proof now (purged)
-        let b5_after = store.get_block_by_height(5).unwrap().expect("b5 after");
-        assert_eq!(b5_after.aggregate_proof.len(), 0, "Intermediate proof must be purged!");
-        assert_eq!(b5_after.header.height, 5, "Canonical header must remain intact");
-
-        // Block #10 at the epoch boundary still retains its proof or can be retrieved via get_epoch_proof(1)
-        let b10 = store.get_block_by_height(10).unwrap().expect("b10");
-        assert_eq!(b10.header.height, 10);
+        assert!(matches!(
+            store.compress_epoch_intermediate_proofs(1, 10),
+            Err(StorageError::ProofLifecycleDisabled(_))
+        ));
     }
+
 }
 
