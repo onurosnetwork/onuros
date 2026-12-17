@@ -274,7 +274,7 @@ fn main() {
             let body = format!("{{\"address\":\"{}\"}}", address);
             match rpc_post(&endpoint, &body) {
                 Ok(resp) => println!("Unexpected scan response: {}", resp),
-                Err(e) => println!("RPC error: {}", e),
+                Err(e) => println!("Address note scanning is disabled until privacy-preserving ownership checks exist: {}", e),
             }
         }
 
