@@ -22,6 +22,7 @@ use tokio::sync::broadcast;
 use onuros_node::Mempool;
 use onuros_protocol::{CheckpointProof, FuzzyNoteCandidate, FuzzySyncQuery};
 use onuros_storage::WormholeStore;
+use zeroize::Zeroizing;
 
 #[derive(Clone)]
 pub struct AppState {
@@ -522,7 +523,7 @@ async fn get_mining_work(
 /// POST /v1/mining/submit
 async fn submit_mining_solution(
     State(state): State<AppState>,
-    Json(payload): Json<MiningSubmitRequest>,
+    Json(mut payload): Json<MiningSubmitRequest>,
 ) -> Result<Json<MiningSubmitResponse>, (StatusCode, String)> {
     // A single daemon must not commit two competing solutions for one template.
     // Hold this lock through validation and durable commit.
@@ -541,20 +542,25 @@ async fn submit_mining_solution(
     }
     let miner_address = mayo_core::MayoAddress(address_bytes);
 
-    let blinding_bytes = hex::decode(&payload.coinbase_blinding_hex)
-        .map_err(|e| (StatusCode::BAD_REQUEST, format!("Invalid blinding hex: {e}")))?;
+    // The submitted blinding is secret material. Wipe the JSON string, decoded
+    // heap buffer, and fixed-size working copy on every return path.
+    let blinding_hex = Zeroizing::new(std::mem::take(&mut payload.coinbase_blinding_hex));
+    let blinding_bytes = Zeroizing::new(
+        hex::decode(blinding_hex.as_str())
+            .map_err(|e| (StatusCode::BAD_REQUEST, format!("Invalid blinding hex: {e}")))?,
+    );
     if blinding_bytes.len() != 32 {
         return Err((StatusCode::BAD_REQUEST, "Blinding must be 32 bytes".to_string()));
     }
-    let mut blinding = [0u8; 32];
-    blinding.copy_from_slice(&blinding_bytes);
+    let mut blinding = Zeroizing::new([0u8; 32]);
+    blinding[..].copy_from_slice(&blinding_bytes[..]);
 
     let (_, active_template) = state.template_manager.get_active_work().ok_or((
         StatusCode::SERVICE_UNAVAILABLE,
         "No active mining template".to_string(),
     ))?;
     let coinbase_reward = active_template.coinbase_reward;
-    let coinbase_note = onuros_protocol::Note::new(miner_address, coinbase_reward, blinding);
+    let coinbase_note = onuros_protocol::Note::new(miner_address, coinbase_reward, *blinding);
     // Recompute the miner-specific post-state root at submission. Storage independently
     // recomputes it again inside commit_block before accepting the block.
     let post_state_root = state.store.preview_state_root(
