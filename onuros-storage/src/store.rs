@@ -1,6 +1,6 @@
 //! High-Level ACID Persistent Storage Engine for Wormhole Chain
 
-use crate::codec::{decode_block, encode_block};
+use crate::codec::{decode_block, decode_header, encode_block, HEADER_SERIALIZED_BYTES};
 use crate::schema::*;
 use crate::state_tree::PersistentMerkleTree;
 use crate::undo::BlockUndo;
@@ -480,12 +480,37 @@ impl WormholeStore {
     }
 
     /// Fetches a block by its canonical height.
+    ///
+    /// Historical blocks below the pruning horizon retain their canonical header,
+    /// but intentionally no longer contain transaction inputs or proof bytes.
+    /// Decode those records as header-only views instead of passing them through
+    /// the full-block codec, which correctly rejects a payload/count mismatch.
     pub fn get_block_by_height(&self, height: u64) -> Result<Option<Block>, StorageError> {
         let read_tx = self.db.begin_read()?;
         let blocks_tab = read_tx.open_table(BLOCKS_TABLE)?;
+        let meta_tab = read_tx.open_table(METADATA_TABLE)?;
+        let pruned_height = if let Some(entry) = meta_tab.get(META_PRUNED_HEIGHT)? {
+            let mut bytes = [0u8; 8];
+            bytes.copy_from_slice(entry.value());
+            u64::from_le_bytes(bytes)
+        } else {
+            0
+        };
+
         let result = if let Some(entry) = blocks_tab.get(height)? {
             let slice: &[u8] = entry.value();
-            let block = decode_block(slice).map_err(StorageError::Codec)?;
+            let block = if height <= pruned_height && pruned_height > 0 {
+                let header_bytes = slice
+                    .get(..HEADER_SERIALIZED_BYTES)
+                    .ok_or(StorageError::Codec("Pruned block header is truncated"))?;
+                Block {
+                    header: decode_header(header_bytes).map_err(StorageError::Codec)?,
+                    public_inputs: Vec::new(),
+                    aggregate_proof: Vec::new(),
+                }
+            } else {
+                decode_block(slice).map_err(StorageError::Codec)?
+            };
             Some(block)
         } else {
             None
