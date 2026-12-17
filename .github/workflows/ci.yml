@@ -44,7 +44,10 @@ jobs:
 
       - name: Run workspace tests
         working-directory: onuros
-        run: cargo test --workspace --locked
+        run: |
+          cargo metadata --format-version 1 > /dev/null
+          git diff -- Cargo.lock
+          cargo test --workspace --locked
 
       - name: Run Clippy
         working-directory: onuros
