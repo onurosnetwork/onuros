@@ -225,9 +225,9 @@ mod tests {
         let recip1 = MayoKeyPair::generate(&mut rng).expect("recip 1");
         let recip2 = MayoKeyPair::generate(&mut rng).expect("recip 2");
 
-        // Seed wallet with two notes: 30,000 and 40,000 (total: 70,000)
-        let note1 = Note::new(my_addr, 30_000, [0x01; 32]);
-        let note2 = Note::new(my_addr, 40_000, [0x02; 32]);
+        // Seed wallet with two notes: 100,000 each (total: 200,000)
+        let note1 = Note::new(my_addr, 100_000, [0x01; 32]);
+        let note2 = Note::new(my_addr, 100_000, [0x02; 32]);
 
         let mut block = Block {
             header: BlockHeader {
@@ -263,10 +263,10 @@ mod tests {
         store.commit_block(&block).expect("commit block");
 
         let mut wallet_state = WalletState::new();
-        wallet_state.add_note(TrackedNote::new(30_000, [0x01; 32], [0x11; 32], 0));
-        wallet_state.add_note(TrackedNote::new(40_000, [0x02; 32], [0x22; 32], 1));
+        wallet_state.add_note(TrackedNote::new(100_000, [0x01; 32], [0x11; 32], 0));
+        wallet_state.add_note(TrackedNote::new(100_000, [0x02; 32], [0x22; 32], 1));
 
-        // Multi-recipient payout: 25,000 to Recip1, 20,000 to Recip2, 10,000 fee (Total: 55,000 needed from 70,000)
+        // Multi-recipient payout: 25,000 to Recip1, 20,000 to Recip2, 100,000 minimum fee (145,000 total from 200,000)
         let recipients = vec![
             (recip1.public_key.address(), 25_000, [0u8; 64]),
             (recip2.public_key.address(), 20_000, [0u8; 64]),
@@ -277,7 +277,7 @@ mod tests {
             &mut wallet_state,
             &store,
             &recipients,
-            10_000,
+            MINIMUM_TX_FEE,
             &mut rng,
         )
         .expect("build tiered transfer");
