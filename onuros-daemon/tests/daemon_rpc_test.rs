@@ -110,6 +110,40 @@ async fn test_daemon_rpc_endpoints_and_block_production() {
 
     assert_eq!(block_response.status(), StatusCode::NOT_FOUND);
 
+    // Mining must not advertise work or accept solutions while consensus
+    // validation and a genuine aggregate proof verifier are unavailable.
+    let work_response = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/v1/mining/work?address=ONRS_0000000000000000000000000000000000000000000000000000000000000000")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(work_response.status(), StatusCode::SERVICE_UNAVAILABLE);
+
+    let mining_submit = serde_json::json!({
+        "job_id": "1",
+        "nonce": 1,
+        "miner_address": "ONRS_0000000000000000000000000000000000000000000000000000000000000000",
+        "coinbase_blinding_hex": "0000000000000000000000000000000000000000000000000000000000000000"
+    });
+    let mining_submit_response = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/v1/mining/submit")
+                .header("content-type", "application/json")
+                .body(Body::from(mining_submit.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(mining_submit_response.status(), StatusCode::SERVICE_UNAVAILABLE);
+
     // 7. Test POST /v1/chain/checkpoint/verify
     let cp = onuros_protocol::CheckpointProof::create(0, 10, [0; 32], [1; 32], [2; 32], 50);
     let cp_response = app
