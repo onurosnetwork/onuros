@@ -240,7 +240,10 @@ async fn main() {
     tokio::spawn(async move {
         stratum_task.start().await;
     });
-    info!("Stratum TCP Mining Bridge active on {}", stratum_bind);
+    info!(
+        "Stratum listener disabled until consensus-authenticated miner payouts are implemented; no socket opened at {}",
+        stratum_bind
+    );
 
     // Background template generator and consensus solver
     if cfg.mine {
