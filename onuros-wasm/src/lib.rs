@@ -369,7 +369,7 @@ mod allocation_tests {
         let mut header = [0u8; 160];
         header[148..152].copy_from_slice(&0x0101_0000u32.to_le_bytes());
 
-        let found = mine_pow_chunk(header.as_mut_ptr(), 0x0101_0000, u64::MAX, 2);
+        let found = unsafe { mine_pow_chunk(header.as_mut_ptr(), 0x0101_0000, u64::MAX, 2) };
 
         assert_eq!(found, 0, "the deliberately difficult target should not be hit");
         assert_eq!(
@@ -394,7 +394,7 @@ mod allocation_tests {
         unsafe {
             std::ptr::write_bytes(ptr, 0xA5, 64);
         }
-        free_memory(ptr, 64);
+        unsafe { free_memory(ptr, 64) };
         assert!(alloc_memory(usize::MAX).is_null());
         assert!(alloc_memory(0).is_null());
     }
