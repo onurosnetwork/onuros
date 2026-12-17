@@ -16,16 +16,16 @@
 
 ## Architectural Specifications & Metrics
 
-* **Post-Quantum Cryptography:** NIST IR 8610 Level 3 **MAYO-3** multivariate polynomial digital signatures (681-byte signatures). Zero elliptic curves, zero pairing vulnerabilities. Hardened with `subtle::ConstantTimeEq` and `zeroize::ZeroizeOnDrop`.
+* **Signature dependency:** The code uses the MAYO-3 candidate signature implementation. This repository has not received an independent cryptographic audit or NIST certification; dependency presence is not a security certification.
 * **Proof system status:** Transaction-bound STARK proving, recursive aggregation, and independent proof verification are **not implemented**. The corresponding proof APIs fail closed; no production proof latency or soundness claim is made.
 * **Consensus & Block Cadence:**
   * **Block Time:** `5.0 seconds` target via 60-window Linear Weighted Moving Average (LWMA) difficulty adjustment.
-  * **Mempool Preflight:** `< 50 µs` sub-second local validation.
+  * **Mempool Preflight:** Fee and nullifier admission filters are implemented; no production latency guarantee is claimed.
   * **Reorganization policy:** `MAX_REORG_DEPTH = 100` is a local automatic-reorg limit, **not cryptographic finality** and not protection against all majority-work attacks or network partitions.
   * **Coinbase Maturity:** `60 blocks` (~5 minutes) required before mined notes can be spent.
 * **160-Byte Block Headers:** Canonical v2 headers binding state root, aggregate STARK hash, and miner coinbase commitment.
-* **Bitcoin-Style Halving Emission & 25.2M Hard Cap:** Initial block reward of **`0.50 ONRS`** halving cleanly every 4 years (`25,228,800 blocks` at 5.0s cadence) across 26 eras (~104 years) to an exact mathematical hard cap of **`25,228,800 ONRS`**.
-* **100% Pure Fair Launch:** Exactly **0.00% Premine**, 0% Presale, and 0% Foundation Tax. Genesis contains zero spendable coins. Mining begins under identical public difficulty at Block 1.
+* **Proposed emission schedule:** A `0.50 ONRS` initial reward and capped emission schedule are design parameters; live block production and issuance are disabled on the containment branch.
+* **Launch model:** The proposed design targets no premine or presale; this has not been validated through live consensus issuance because block production is disabled.
 * **Stateless Storage Growth:** **Precisely `1.26 GB/year`** for full stateless consensus nodes ($1.01\text{ GB}$ headers + $0.20\text{ GB}$ compact filters + $0.05\text{ GB}$ indices). Purges historical undo records older than 1,000 blocks (`--prune-after 1000`).
 * **Wallet scanning:** Address-only and fuzzy note-scanning RPCs are disabled until authenticated privacy-preserving scan tags and ownership checks are implemented.
 * **Economic Anti-Spam Security:** Mandatory minimum fee of `0.001 ONRS` (100,000 atomic units) with 100% of fees distributed to block miners.
