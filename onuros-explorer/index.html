@@ -601,8 +601,8 @@
           <button class="tab-btn" onclick="switchTab('wallet')">Shielded Web Wallet</button>
           <button class="tab-btn" onclick="switchTab('downloads')">Downloads</button>
           <button class="tab-btn" onclick="switchTab('docs')">Developer &amp; Exchange API</button>
-          <button class="tab-btn" onclick="switchTab('tps')">TPS &amp; Capacity</button>
-          <button class="tab-btn" onclick="switchTab('mining')">Mining &amp; Hashrate</button>
+          <button class="tab-btn" onclick="switchTab('tps')">Capacity (unverified)</button>
+          <button class="tab-btn" onclick="switchTab('mining')">Mining (disabled)</button>
           <button class="tab-btn" onclick="switchTab('innocence')">Proof of Innocence</button>
           <button class="tab-btn" onclick="switchTab('faucet')">Shielded Faucet</button>
           <button class="tab-btn" onclick="switchTab('genesis')">Genesis &amp; Halving Audit</button>
@@ -1020,7 +1020,7 @@
             <div>
               <h3 style="font-size: 1.25rem; margin-bottom: 0.35rem; display: flex; align-items: center; gap: 0.5rem;">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--accent-cyan)" stroke-width="2"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
-                5-Second Block Capacity & Quantum TPS (QTPS)
+                Proposed Block Interval — Capacity Unverified
               </h3>
               <p style="color: var(--text-muted); font-size: 0.88rem;">
                 No production TPS or recursive-proof throughput is measured. Transaction admission and block production are disabled on this audit branch.
@@ -1048,7 +1048,7 @@
             <div>
               <h3 style="font-size: 1.25rem; margin-bottom: 0.35rem; display: flex; align-items: center; gap: 0.5rem;">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--accent-cyan)" stroke-width="2"><rect x="2" y="7" width="20" height="14" rx="2" ry="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg>
-                Proof-of-Work Mining &amp; Hashrate Network
+                Mining Status — Disabled
               </h3>
               <p style="color: var(--text-muted); font-size: 0.88rem;">
                 BLAKE3 proof-of-work consensus design. Theoretical emission cap: 25,228,800 ONRS. Actual minted/circulating supply is not yet indexed. Initial scheduled reward: 0.50 ONRS, halving every 25,228,800 blocks.
