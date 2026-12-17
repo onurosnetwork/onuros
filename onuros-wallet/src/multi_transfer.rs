@@ -193,7 +193,7 @@ mod tests {
     use super::*;
     use mayo_core::MayoKeyPair;
     use onuros_node::{Block, BlockHeader};
-    use onuros_protocol::WormholePublicInputs;
+    use onuros_protocol::{WormholePublicInputs, MINIMUM_TX_FEE};
 
     #[test]
     fn coin_selection_handles_sum_above_u64_when_target_is_funded() {
