@@ -1263,7 +1263,6 @@ dependencies = [
  "mayo-core",
  "onuros-protocol",
  "onuros-storage",
- "p3-field",
  "parking_lot",
  "rand 0.10.5",
  "serde",
