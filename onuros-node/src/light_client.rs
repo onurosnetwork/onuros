@@ -1,21 +1,49 @@
 //! Verifiable Light Client Sync Engine
 
 use crate::block::BlockHeader;
-use crate::daa::{calculate_next_target_bits, verify_timestamp_guards};
+use crate::daa::{
+    calculate_next_target_bits, verify_timestamp_guards, DAA_WINDOW, MTP_WINDOW,
+};
 use crate::mining::check_pow;
 use onuros_protocol::{CheckpointProof, MerkleProof};
 
+/// Retain only the authenticated-consensus history needed for DAA and MTP.
+const MAX_LIGHT_CLIENT_HEADERS: usize = if DAA_WINDOW > MTP_WINDOW {
+    DAA_WINDOW
+} else {
+    MTP_WINDOW
+};
+
 /// A light client that syncs via recursive STARK checkpoints and lightweight block headers.
+///
+/// Trust-bearing state is private: callers must use install_checkpoint and
+/// apply_header, rather than constructing or mutating a purportedly verified
+/// checkpoint/header chain directly.
 #[derive(Clone, Debug, Default)]
 pub struct LightClient {
-    pub verified_checkpoint: Option<CheckpointProof>,
-    pub tip_header: Option<BlockHeader>,
-    pub headers_chain: Vec<BlockHeader>,
+    verified_checkpoint: Option<CheckpointProof>,
+    tip_header: Option<BlockHeader>,
+    headers_chain: Vec<BlockHeader>,
 }
 
 impl LightClient {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Returns the most recently accepted header, if any.
+    pub fn tip_header(&self) -> Option<&BlockHeader> {
+        self.tip_header.as_ref()
+    }
+
+    /// Returns the bounded recent header window used for DAA and MTP.
+    pub fn headers(&self) -> &[BlockHeader] {
+        &self.headers_chain
+    }
+
+    /// Returns the installed checkpoint, if one passed checkpoint verification.
+    pub fn checkpoint(&self) -> Option<&CheckpointProof> {
+        self.verified_checkpoint.as_ref()
     }
 
     /// Fast-syncs the light client from genesis up to a checkpoint height by verifying
@@ -76,6 +104,10 @@ impl LightClient {
 
         self.tip_header = Some(header.clone());
         self.headers_chain.push(header);
+        if self.headers_chain.len() > MAX_LIGHT_CLIENT_HEADERS {
+            let excess = self.headers_chain.len() - MAX_LIGHT_CLIENT_HEADERS;
+            self.headers_chain.drain(..excess);
+        }
         Ok(())
     }
 
@@ -102,6 +134,40 @@ impl LightClient {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn light_client_header_history_remains_bounded_while_daa_continues() {
+        let mut client = LightClient::new();
+        let base_time = 1_700_000_000u64;
+
+        for height in 1..=(MAX_LIGHT_CLIENT_HEADERS as u64 + 3) {
+            let target_bits = calculate_next_target_bits(client.headers());
+            assert_ne!(target_bits, 0, "DAA must retain enough valid history");
+
+            let previous_hash = client.tip_header().map(BlockHeader::hash).unwrap_or([0; 32]);
+            let timestamp = base_time + height * crate::daa::TARGET_BLOCK_INTERVAL_SECS;
+            let mut header = BlockHeader {
+                previous_hash,
+                height,
+                timestamp,
+                state_root: [height as u8; 32],
+                transactions_count: 0,
+                aggregate_proof_hash: [0; 32],
+                coinbase_commitment: [0; 32],
+                target_bits,
+                nonce: 0,
+            };
+            while !check_pow(&header) {
+                header.nonce = header.nonce.checked_add(1).expect("nonce space");
+            }
+
+            client.apply_header(header, timestamp).expect("valid chained header");
+            assert!(client.headers().len() <= MAX_LIGHT_CLIENT_HEADERS);
+        }
+
+        assert_eq!(client.headers().len(), MAX_LIGHT_CLIENT_HEADERS);
+        assert_eq!(client.tip_header().expect("tip").height, MAX_LIGHT_CLIENT_HEADERS as u64 + 3);
+    }
 
     #[test]
     fn test_light_client_rejects_header_with_unexpected_initial_difficulty() {
