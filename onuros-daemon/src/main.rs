@@ -140,7 +140,7 @@ async fn main() {
     let cfg = parse_cli_args(&args);
 
     info!("Starting Wormhole Post-Quantum Node Daemon");
-    info!("RPC: http://{}:{}, P2P: {}:{}", cfg.bind_ip, cfg.rpc_port, cfg.bind_ip, cfg.p2p_port);
+    info!("RPC: http://{}:{}, P2P listener disabled (configured port {}), Stratum listener disabled (configured port {})", cfg.bind_ip, cfg.rpc_port, cfg.p2p_port, cfg.stratum_port);
     info!("Opening persistent redb storage at '{}'", cfg.db_path);
 
     let store = WormholeStore::open(Path::new(&cfg.db_path)).expect("Failed to open persistent storage");
