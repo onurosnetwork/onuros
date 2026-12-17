@@ -1,6 +1,6 @@
 # Onuros Network (`onuros`)
 
-> **The Post-Quantum Private Layer-1 Blockchain with 5.0s STARK Finality, MAYO-3 Cryptography & Sub-Second Zero-Scan Synchronization**
+> **Onuros Network — development-stage privacy blockchain protocol**
 
 [![License](https://img.shields.io/badge/license-MIT%2FApache--2.0-blue.svg)](LICENSE)
 [![CI Test Suite](https://github.com/onurosnetwork/onuros-core/actions/workflows/ci.yml/badge.svg)](https://github.com/onurosnetwork/onuros-core/actions/workflows/ci.yml)
@@ -12,25 +12,25 @@
 
 ---
 
+> **Security status (2026-12-17): NOT production-ready.** This repository is under active audit. On the containment branch, P2P, mining, block production, transaction admission, faucet issuance, checkpoint proofs, Proof of Innocence, compliance verification, and wallet note-scanning RPCs are disabled. Full transaction-bound STARK proofs, recursive proof verification, authenticated P2P identity, and canonical block-import validation are not implemented. Do not treat the historical performance, finality, storage, or cryptographic claims below as verified guarantees. See [AUDIT.md](AUDIT.md) for the current verified status.
+
 ## Architectural Specifications & Metrics
 
 * **Post-Quantum Cryptography:** NIST IR 8610 Level 3 **MAYO-3** multivariate polynomial digital signatures (681-byte signatures). Zero elliptic curves, zero pairing vulnerabilities. Hardened with `subtle::ConstantTimeEq` and `zeroize::ZeroizeOnDrop`.
-* **Recursive STARK Engine:** Plonky3 recursive STARK proofs over the **KoalaBear prime field** ($p = 2^{31} - 2^{24} + 1$).
-  * **Client-Side STARK Verification:** `< 2.5 ms` inside WebAssembly / consumer CPU.
-  * **Recursive Block Prover (1,000 txs):** `~24.5 ms` on dedicated prover nodes.
+* **Proof system status:** Transaction-bound STARK proving, recursive aggregation, and independent proof verification are **not implemented**. The corresponding proof APIs fail closed; no production proof latency or soundness claim is made.
 * **Consensus & Block Cadence:**
   * **Block Time:** `5.0 seconds` target via 60-window Linear Weighted Moving Average (LWMA) difficulty adjustment.
   * **Mempool Preflight:** `< 50 µs` sub-second local validation.
-  * **Consensus Finality Horizon:** `100 blocks` (~8.3 minutes, `MAX_REORG_DEPTH = 100`), permanently preventing 51% history rewrites.
+  * **Reorganization policy:** `MAX_REORG_DEPTH = 100` is a local automatic-reorg limit, **not cryptographic finality** and not protection against all majority-work attacks or network partitions.
   * **Coinbase Maturity:** `60 blocks` (~5 minutes) required before mined notes can be spent.
 * **160-Byte Block Headers:** Canonical v2 headers binding state root, aggregate STARK hash, and miner coinbase commitment.
 * **Bitcoin-Style Halving Emission & 25.2M Hard Cap:** Initial block reward of **`0.50 ONRS`** halving cleanly every 4 years (`25,228,800 blocks` at 5.0s cadence) across 26 eras (~104 years) to an exact mathematical hard cap of **`25,228,800 ONRS`**.
 * **100% Pure Fair Launch:** Exactly **0.00% Premine**, 0% Presale, and 0% Foundation Tax. Genesis contains zero spendable coins. Mining begins under identical public difficulty at Block 1.
 * **Stateless Storage Growth:** **Precisely `1.26 GB/year`** for full stateless consensus nodes ($1.01\text{ GB}$ headers + $0.20\text{ GB}$ compact filters + $0.05\text{ GB}$ indices). Purges historical undo records older than 1,000 blocks (`--prune-after 1000`).
-* **BIP 157/158 Compact Block Filters:** 32-byte server-side GCS filters enabling sub-second, zero-query-leakage wallet balance synchronization.
+* **Wallet scanning:** Address-only and fuzzy note-scanning RPCs are disabled until authenticated privacy-preserving scan tags and ownership checks are implemented.
 * **Economic Anti-Spam Security:** Mandatory minimum fee of `0.001 ONRS` (100,000 atomic units) with 100% of fees distributed to block miners.
-* **Decentralized Mini-Pools:** Protocol-native share coordinator with PPLNS multi-coinbase distributions.
-* **In-Browser WebAssembly Suite:** Native in-browser WebWorker miner and AES-256-GCM client-side Shielded Web Wallet.
+* **Mining and pools:** Solo mining, Stratum, pool-share admission, and payouts are disabled until consensus-backed block validation and deterministic payout commitments are implemented.
+* **Wallet interfaces:** GUI and desktop-wallet interfaces are experimental; transaction submission and proof-dependent functions are unavailable on the containment branch.
 
 ---
 
