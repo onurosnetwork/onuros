@@ -167,34 +167,15 @@ async fn get_block_by_height(
 
 /// GET /v1/chain/epoch/:epoch_index
 async fn get_epoch_proof_route(
-    State(state): State<AppState>,
-    Path(epoch_index): Path<u64>,
+    State(_state): State<AppState>,
+    Path(_epoch_index): Path<u64>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
-    let proof_opt = state
-        .store
-        .get_epoch_proof(epoch_index)
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-
-    match proof_opt {
-        Some(proof_bytes) => {
-            let start_h = (epoch_index.saturating_sub(1) * onuros_node::EPOCH_LENGTH) + 1;
-            let end_h = epoch_index * onuros_node::EPOCH_LENGTH;
-            Ok(Json(serde_json::json!({
-                "epoch_index": epoch_index,
-                "start_height": start_h,
-                "end_height": end_h,
-                "proof_size_bytes": proof_bytes.len(),
-                "proof_hex": hex::encode(&proof_bytes),
-                "verification_status": "unavailable",
-                "status": "unverified_artifact"
-            })))
-        }
-        None => Err((
-            StatusCode::NOT_FOUND,
-            format!("Epoch proof #{} not found or epoch has not yet reached boundary", epoch_index),
-        )),
-    }
+    Err((
+        StatusCode::SERVICE_UNAVAILABLE,
+        "Epoch proof retrieval is disabled until real epoch proof generation and verification are implemented".to_string(),
+    ))
 }
+
 
 /// GET /v1/network/stats
 async fn get_network_stats_route(
@@ -223,26 +204,25 @@ async fn get_network_stats_route(
         .get_pruned_height()
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
+    // Do not substitute plausible-looking defaults for telemetry that is not
+    // present in the chain database.
     let recent_headers = state
         .store
         .get_recent_headers(60)
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-
-    // Only report measurements supported by persisted headers. A genesis-only
-    // node has no measured cadence or target-derived hashrate.
     let average_block_time_secs = if recent_headers.len() >= 2 {
-        let first = recent_headers.first().expect("length checked");
+        let first = &recent_headers[0];
         let last = recent_headers.last().expect("length checked");
         let elapsed = last.timestamp.saturating_sub(first.timestamp);
-        let intervals = (recent_headers.len() - 1) as f64;
-        (elapsed > 0).then_some((elapsed as f64 / intervals).clamp(1.0, 15.0))
+        if elapsed > 0 {
+            Some(elapsed as f64 / (recent_headers.len() - 1) as f64)
+        } else {
+            None
+        }
     } else {
         None
     };
     let current_target_bits = recent_headers.last().map(|header| header.target_bits);
-    // Do not publish a hashrate estimate until target/work calculation is
-    // validated against the chain's exact compact-target and difficulty rules.
-    let estimated_hashrate_mhs = None;
 
     let (active_pool_miners, active_round_shares, _) = state.mini_pool.get_pool_stats();
     let mempool_pending = state.mempool.size();
@@ -253,10 +233,11 @@ async fn get_network_stats_route(
         state_root: hex::encode(state_root),
         note_count,
         last_epoch,
-        average_block_time_secs: average_block_time_secs.map(|v| (v * 100.0).round() / 100.0),
+        average_block_time_secs,
         target_block_time_secs: 5.0,
         current_target_bits,
-        estimated_network_hashrate_mhs: estimated_hashrate_mhs,
+        // There is no trusted hashrate or live proving telemetry source yet.
+        estimated_network_hashrate_mhs: None,
         active_pool_miners,
         active_round_shares,
         mempool_pending_txs: mempool_pending,
@@ -271,6 +252,7 @@ async fn get_network_stats_route(
         consensus_version: "Onuros v0.1.0-devnet-beta".to_string(),
     }))
 }
+
 
 /// GET /v1/chain/proof/:leaf_index
 async fn get_merkle_proof_route(
