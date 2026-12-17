@@ -65,24 +65,6 @@ fn rpc_get(url: &str) -> Result<String, String> {
     extract_http_body(&response)
 }
 
-/// Lightweight HTTP POST client for daemon RPC.
-fn rpc_post(url: &str, json_body: &str) -> Result<String, String> {
-    let (host, port, path) = parse_url(url)?;
-    let mut stream = TcpStream::connect(format!("{}:{}", host, port))
-        .map_err(|e| format!("Connection to daemon failed: {e}"))?;
-
-    let request = format!(
-        "POST {} HTTP/1.1\r\nHost: {}:{}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-        path, host, port, json_body.len(), json_body
-    );
-    stream.write_all(request.as_bytes()).map_err(|e| e.to_string())?;
-
-    let mut response = String::new();
-    stream.read_to_string(&mut response).map_err(|e| e.to_string())?;
-
-    extract_http_body(&response)
-}
-
 fn parse_url(url: &str) -> Result<(String, u16, String), String> {
     let stripped = url.strip_prefix("http://").unwrap_or(url);
     let mut parts = stripped.splitn(2, '/');
@@ -264,18 +246,7 @@ fn main() {
         }
 
         "rpc-balance" => {
-            if args.len() < 4 {
-                println!("Usage: wormhole-cli rpc-balance <daemon_url> <address>");
-                return;
-            }
-            let daemon_url = &args[2];
-            let address = &args[3];
-            let endpoint = format!("{}/v1/wallet/notes/scan", daemon_url.trim_end_matches('/'));
-            let body = format!("{{\"address\":\"{}\"}}", address);
-            match rpc_post(&endpoint, &body) {
-                Ok(resp) => println!("Unexpected scan response: {}", resp),
-                Err(e) => println!("Address note scanning is disabled until privacy-preserving ownership checks exist: {}", e),
-            }
+            println!("Address note scanning is disabled until privacy-preserving ownership checks exist. No address was sent to the daemon.");
         }
 
         _ => {
