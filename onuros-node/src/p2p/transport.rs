@@ -133,6 +133,13 @@ pub async fn handle_p2p_connection(
     on_get_blocks: Arc<dyn Fn(u64, u32) -> Vec<Vec<u8>> + Send + Sync>,
     on_tx_received: Arc<dyn Fn(Vec<u8>) -> bool + Send + Sync>,
 ) -> Result<(), std::io::Error> {
+    let source_ip = stream.peer_addr()?.ip();
+    if network.peer_manager.is_source_ip_banned(source_ip) {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::ConnectionRefused,
+            "P2P source IP is banned",
+        ));
+    }
     let (mut reader, mut writer) = stream.into_split();
 
     // 1. Send Local Hello Handshake
@@ -140,9 +147,21 @@ pub async fn handle_p2p_connection(
     write_p2p_message(&mut writer, &hello).await?;
 
     // 2. Receive Peer Hello Handshake
-    let peer_hello = timeout(HANDSHAKE_TIMEOUT, read_p2p_message(&mut reader))
-        .await
-        .map_err(|_| std::io::Error::new(std::io::ErrorKind::TimedOut, "P2P hello handshake timed out"))??;
+    let peer_hello = match timeout(HANDSHAKE_TIMEOUT, read_p2p_message(&mut reader)).await {
+        Err(_) => {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                "P2P hello handshake timed out",
+            ));
+        }
+        Ok(Err(error)) => {
+            if error.kind() == std::io::ErrorKind::InvalidData {
+                network.peer_manager.penalize_source_ip(source_ip);
+            }
+            return Err(error);
+        }
+        Ok(Ok(message)) => message,
+    };
     let (peer_height, peer_hash) = match peer_hello {
         P2pMessage::Hello {
             protocol_version,
@@ -152,6 +171,7 @@ pub async fn handle_p2p_connection(
             tip_hash,
         } => {
             if !valid_node_id(&node_id) {
+                network.peer_manager.penalize_source_ip(source_ip);
                 return Err(std::io::Error::new(
                     std::io::ErrorKind::InvalidData,
                     "Invalid P2P node identifier",
@@ -166,6 +186,7 @@ pub async fn handle_p2p_connection(
             (tip_height, tip_hash)
         }
         _ => {
+            network.peer_manager.penalize_source_ip(source_ip);
             return Err(std::io::Error::new(
                 std::io::ErrorKind::InvalidData,
                 "Expected Hello handshake as first message",
@@ -212,7 +233,7 @@ pub async fn handle_p2p_connection(
                 Ok(Ok(message)) => message,
                 Ok(Err(error)) => {
                     if error.kind() == std::io::ErrorKind::InvalidData {
-                        network.peer_manager.penalize_peer(&peer_addr, PENALTY_PROTOCOL_VIOLATION);
+                        network.peer_manager.penalize_peer_from_ip(&peer_addr, source_ip, PENALTY_PROTOCOL_VIOLATION);
                     }
                     break;
                 }
@@ -245,7 +266,7 @@ pub async fn handle_p2p_connection(
                         maximum = MAX_BLOCKS_PER_RESPONSE,
                         "Rejecting oversized P2P blocks response"
                     );
-                    network.peer_manager.penalize_peer(&peer_addr, PENALTY_PROTOCOL_VIOLATION);
+                    network.peer_manager.penalize_peer_from_ip(&peer_addr, source_ip, PENALTY_PROTOCOL_VIOLATION);
                     break;
                 }
                 for payload in blocks_payload {
@@ -268,7 +289,7 @@ pub async fn handle_p2p_connection(
             P2pMessage::Hello { .. } => {
                 // Hello is legal only as the first message. Repeated handshakes
                 // after admission are protocol violations, not harmless gossip.
-                network.peer_manager.penalize_peer(&peer_addr, PENALTY_PROTOCOL_VIOLATION);
+                network.peer_manager.penalize_peer_from_ip(&peer_addr, source_ip, PENALTY_PROTOCOL_VIOLATION);
                 break;
             }
         }
