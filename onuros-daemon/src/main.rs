@@ -8,9 +8,7 @@ use std::time::Duration;
 use tokio::sync::broadcast;
 use tracing::{error, info, warn};
 use onuros_daemon::{create_router, AppState, WsNotification};
-use onuros_node::{
-    spawn_outbound_peer_worker, start_p2p_listener, Mempool, NetworkService,
-};
+use onuros_node::Mempool;
 use onuros_storage::WormholeStore;
 
 struct DaemonConfig {
