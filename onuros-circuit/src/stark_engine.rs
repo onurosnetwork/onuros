@@ -69,11 +69,11 @@ fn decompose_29bit(val: u64) -> (u32, u32, [Val; 29]) {
     let hi = ((val >> 15) & 0x3FFF) as u32;
     let mut bits = [Val::new(0); 29];
 
-    for j in 0..15 {
-        bits[j] = Val::new(((lo >> j) & 1) as u32);
+    for (j, bit) in bits.iter_mut().take(15).enumerate() {
+        *bit = Val::new((lo >> j) & 1);
     }
-    for j in 0..14 {
-        bits[15 + j] = Val::new(((hi >> j) & 1) as u32);
+    for (j, bit) in bits.iter_mut().skip(15).enumerate() {
+        *bit = Val::new((hi >> j) & 1);
     }
 
     (lo, hi, bits)
@@ -225,7 +225,7 @@ pub fn generate_mayo_air_trace(terms: &[(Val, Val, Val, Val)], min_rows: usize) 
         values.extend_from_slice(&si_bits);
         values.extend_from_slice(&sj_bits);
 
-        acc = acc + term;
+        acc += term;
     }
 
     while values.len() < rows * MAYO_AIR_WIDTH {
