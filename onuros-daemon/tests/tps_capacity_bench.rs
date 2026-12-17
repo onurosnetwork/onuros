@@ -35,13 +35,13 @@ fn bench_two_node_5s_block_capacity_and_tps() {
     for &count in &test_scales {
         // 1. Setup isolated storage and mempools for Node 1 (Miner) and Node 2 (Follower)
         let dir1 = tempdir().expect("tempdir node1");
-        let store1 = WormholeStore::open(&dir1.path().join("node1.redb")).expect("store1 open");
+        let store1 = WormholeStore::open(dir1.path().join("node1.redb")).expect("store1 open");
         let mempool1 = Arc::new(Mempool::new_with_capacity(count * 2));
         let (ws_sender, _) = broadcast::channel::<WsNotification>(100);
         let assembler = BlockAssemblerService::new(store1.clone(), mempool1.clone(), ws_sender);
 
         let dir2 = tempdir().expect("tempdir node2");
-        let store2 = WormholeStore::open(&dir2.path().join("node2.redb")).expect("store2 open");
+        let store2 = WormholeStore::open(dir2.path().join("node2.redb")).expect("store2 open");
 
         // 2. Setup state tree and generate valid signed transactions
         let mut state_tree = IncrementalMerkleTree::new();
