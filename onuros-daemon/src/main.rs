@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::broadcast;
 use tracing::{error, info, warn};
-use onuros_daemon::{create_router, AppState, BlockAssemblerService, BlockResponse, StratumServer, WsNotification};
+use onuros_daemon::{create_router, AppState, BlockAssemblerService, BlockResponse, WsNotification};
 use onuros_node::{
     spawn_outbound_peer_worker, start_p2p_listener, Mempool, NetworkService,
 };
@@ -166,20 +166,9 @@ async fn main() {
     }
     info!("P2P listener disabled pending authenticated peer identity protocol");
 
-    // Stratum v1/v2 TCP Mining Bridge on Port 3333
-    let stratum_bind = format!("{}:{}", cfg.bind_ip, cfg.stratum_port);
-    let stratum_server = Arc::new(StratumServer::new(
-        &stratum_bind,
-        template_manager.clone(),
-        mini_pool.clone(),
-        store.clone(),
-        ws_sender.clone(),
-    ));
-    let stratum_task = stratum_server.clone();
-    tokio::spawn(async move {
-        stratum_task.start().await;
-    });
-    info!("Stratum TCP Mining Bridge active on {}", stratum_bind);
+    // Stratum is disabled while block-template generation and proof verification
+    // are unavailable. Do not advertise a mining endpoint that cannot safely commit.
+    info!("Stratum listener disabled pending complete block-proof verification");
 
     // Background template generator & 24/7 consensus solver with Mini-Pool distribution
     if cfg.mine {
