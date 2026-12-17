@@ -27,11 +27,11 @@ If you discover a potential vulnerability in Onuros Core, consensus rules, crypt
 
 ### 1. Post-Quantum Signatures (MAYO-3)
 * **Standard:** NIST IR 8610 Round 3 candidate **MAYO-3** (UOV multivariate polynomial scheme).
-* **Security Level:** NIST Category 3 (equivalent to AES-192 in classical and quantum hardness).
+* **Parameter claim:** The selected parameter set is commonly described as Category 3; this repository does not certify that claim and no independent cryptographic review has been completed.
 * **Side-Channel Protections:**
   * Constant-time equality checks using `subtle::ConstantTimeEq` across all polynomial evaluations and signature checks to prevent timing attacks.
   * Explicit memory zeroization via `zeroize::ZeroizeOnDrop` ensuring private keys and intermediate polynomial coefficients are scrubbed from RAM immediately after use.
-* **Upstream Implementation:** Cryptographic polynomial routines and constant-time linear algebra are delegated to the audited upstream `pq-mayo` (v0.6.0) crate. Deterministic sanity round-trip testing is maintained in `crates/mayo-core/tests/`.
+* **Upstream Implementation:** Cryptographic routines are delegated to the upstream `pq-mayo` dependency. Dependency provenance and upstream review status should be checked separately; the Onuros wrapper has not been independently audited.
 
 ### 2. Transaction Proofs and Recursive STARKs
 * **Current status:** Full transaction-bound proofs and recursive verification are not implemented. Partial AIR code is not a complete transaction-validity proof, and proof APIs fail closed.
