@@ -3,6 +3,9 @@
 use crate::p2p::message::{P2pMessage, MAX_P2P_FRAME_SIZE, P2P_MAGIC, PROTOCOL_VERSION};
 use crate::p2p::service::NetworkService;
 use crate::p2p::peer::PENALTY_PROTOCOL_VIOLATION;
+use parking_lot::Mutex;
+use std::collections::HashMap;
+use std::net::IpAddr;
 use std::sync::Arc;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -11,12 +14,63 @@ use tokio::time::{sleep, timeout, Duration};
 
 const MAX_BLOCKS_PER_RESPONSE: u32 = 500;
 const MAX_INBOUND_CONNECTIONS: usize = 64;
+const MAX_INBOUND_CONNECTIONS_PER_IP: usize = 8;
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(15);
 // Close peers that complete the handshake but never send another protocol message.
 // This prevents idle sockets from occupying all bounded inbound connection slots.
 const P2P_IDLE_TIMEOUT: Duration = Duration::from_secs(300);
 
 const MAX_NODE_ID_BYTES: usize = 128;
+
+/// Bounds simultaneous unauthenticated inbound handshakes from a single IP.
+/// Entries exist only while a connection permit is held, so this map is itself
+/// bounded by MAX_INBOUND_CONNECTIONS.
+struct InboundIpLimiter {
+    active: Arc<Mutex<HashMap<IpAddr, usize>>>,
+    max_per_ip: usize,
+}
+
+impl InboundIpLimiter {
+    fn new(max_per_ip: usize) -> Self {
+        Self {
+            active: Arc::new(Mutex::new(HashMap::new())),
+            max_per_ip,
+        }
+    }
+
+    fn try_acquire(&self, ip: IpAddr) -> Option<InboundIpPermit> {
+        let mut active = self.active.lock();
+        let count = active.entry(ip).or_insert(0);
+        if *count >= self.max_per_ip {
+            return None;
+        }
+        *count += 1;
+        Some(InboundIpPermit {
+            active: self.active.clone(),
+            ip,
+        })
+    }
+}
+
+struct InboundIpPermit {
+    active: Arc<Mutex<HashMap<IpAddr, usize>>>,
+    ip: IpAddr,
+}
+
+impl Drop for InboundIpPermit {
+    fn drop(&mut self) {
+        let mut active = self.active.lock();
+        let remove = if let Some(count) = active.get_mut(&self.ip) {
+            *count = count.saturating_sub(1);
+            *count == 0
+        } else {
+            false
+        };
+        if remove {
+            active.remove(&self.ip);
+        }
+    }
+}
 
 fn valid_node_id(node_id: &str) -> bool {
     !node_id.is_empty()
@@ -221,7 +275,27 @@ pub async fn handle_p2p_connection(
 
 #[cfg(test)]
 mod response_limit_tests {
-    use super::{blocks_response_within_limit, valid_node_id, MAX_NODE_ID_BYTES};
+    use super::{
+        blocks_response_within_limit, valid_node_id, InboundIpLimiter, MAX_NODE_ID_BYTES,
+    };
+    use std::net::{IpAddr, Ipv4Addr};
+
+    #[test]
+    fn inbound_handshake_slots_are_bounded_per_ip_and_released() {
+        let limiter = InboundIpLimiter::new(2);
+        let ip = IpAddr::V4(Ipv4Addr::new(192, 0, 2, 10));
+        let first = limiter.try_acquire(ip).expect("first permit");
+        let second = limiter.try_acquire(ip).expect("second permit");
+        assert!(limiter.try_acquire(ip).is_none());
+
+        drop(first);
+        let third = limiter.try_acquire(ip).expect("slot released");
+        assert!(limiter.try_acquire(ip).is_none());
+
+        drop(second);
+        drop(third);
+        assert!(limiter.try_acquire(ip).is_some());
+    }
 
     #[test]
     fn blocks_response_accepts_limit_and_rejects_one_over() {
@@ -251,6 +325,7 @@ pub async fn start_p2p_listener(
 ) -> Result<(), std::io::Error> {
     let listener = TcpListener::bind(bind_addr).await?;
     let inbound_slots = Arc::new(Semaphore::new(MAX_INBOUND_CONNECTIONS));
+    let inbound_ip_limiter = InboundIpLimiter::new(MAX_INBOUND_CONNECTIONS_PER_IP);
     tokio::spawn(async move {
         loop {
             let (stream, addr) = match listener.accept().await {
@@ -270,6 +345,11 @@ pub async fn start_p2p_listener(
                     continue;
                 }
             };
+            // Do not let one remote IP occupy every inbound handshake slot.
+            let Some(ip_permit) = inbound_ip_limiter.try_acquire(addr.ip()) else {
+                drop(stream);
+                continue;
+            };
             let peer_addr = addr.to_string();
             let net = network.clone();
             let node_id = local_node_id.clone();
@@ -280,6 +360,7 @@ pub async fn start_p2p_listener(
 
             tokio::spawn(async move {
                 let _permit = permit;
+                let _ip_permit = ip_permit;
                 let _ = handle_p2p_connection(
                     stream,
                     peer_addr,
