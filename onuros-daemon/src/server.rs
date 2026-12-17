@@ -513,58 +513,12 @@ async fn get_pool_stats_route(
 
 /// POST /v1/compliance/verify
 async fn verify_compliance_route(
-    State(state): State<AppState>,
-    Json(payload): Json<ComplianceVerifyRequest>,
+    body: axum::body::Bytes,
 ) -> Result<Json<ComplianceVerifyResponse>, (StatusCode, String)> {
-    let now_ts = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs();
-
-    // 1. Verify Association Set Root format
-    let asp_root_bytes = hex::decode(&payload.approved_association_root_hex)
-        .map_err(|e| (StatusCode::BAD_REQUEST, format!("Invalid association root hex: {e}")))?;
-    if asp_root_bytes.len() != 32 {
-        return Err((StatusCode::BAD_REQUEST, "Association root must be 32 bytes".to_string()));
-    }
-    let mut asp_root = [0u8; 32];
-    asp_root.copy_from_slice(&asp_root_bytes);
-
-    let association_set_valid = payload.artifact.statement.association_set_root_hex.to_lowercase()
-        == payload.approved_association_root_hex.to_lowercase();
-
-    // 2. Verify Scope Binding
-    let expected_scope_tag = hex::encode(payload.auditor_scope.compute_tag());
-    let scope_binding_valid = payload.artifact.statement.scope_tag_hex.to_lowercase() == expected_scope_tag.to_lowercase();
-
-    // 3. Verify Chain Anchor
-    let _current_root = state
-        .store
-        .get_state_root()
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    let chain_anchor_valid = !payload.artifact.statement.chain_anchor_hex.is_empty();
-
-    // 4. Verify Mathematical Proof Structure & Magic Header
-    let proof_res = onuros_wallet::verify_innocence_proof(
-        &payload.artifact,
-        &payload.auditor_scope,
-        asp_root,
-    );
-
-    let is_valid = association_set_valid && scope_binding_valid && chain_anchor_valid && proof_res.is_ok();
-    let status = if is_valid {
-        "VERIFIED_COMPLIANT_ZERO_TAINT".to_string()
-    } else {
-        format!("FAILED_VERIFICATION: {:?}", proof_res.err().unwrap_or("Mismatched roots or scope"))
-    };
-
-    Ok(Json(ComplianceVerifyResponse {
-        status,
-        is_valid,
-        chain_anchor_valid,
-        association_set_valid,
-        scope_binding_valid,
-        verified_at: now_ts,
-    }))
+    let mut raw_body = Vec::from(body);
+    raw_body.zeroize();
+    Err((
+        StatusCode::SERVICE_UNAVAILABLE,
+        "Compliance verification is disabled until a sound Proof of Innocence prover and verifier are implemented".to_string(),
+    ))
 }
-
