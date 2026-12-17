@@ -93,322 +93,37 @@ pub fn create_router(state: AppState) -> Router {
 
 /// POST /v1/tx/submit
 async fn submit_transaction(
-    State(state): State<AppState>,
-    Json(payload): Json<TxSubmitRequest>,
+    State(_state): State<AppState>,
+    Json(_payload): Json<TxSubmitRequest>,
 ) -> Result<Json<TxSubmitResponse>, (StatusCode, String)> {
-    // 1. Decode public inputs (112 bytes)
-    let pi_bytes = hex::decode(&payload.public_inputs_hex)
-        .map_err(|e| (StatusCode::BAD_REQUEST, format!("Invalid public inputs hex: {e}")))?;
-    if pi_bytes.len() != WORMHOLE_PUBLIC_INPUT_BYTES {
-        return Err((StatusCode::BAD_REQUEST, format!("Public inputs must be {WORMHOLE_PUBLIC_INPUT_BYTES} bytes")));
-    }
-    let mut pi_arr = [0u8; WORMHOLE_PUBLIC_INPUT_BYTES];
-    pi_arr.copy_from_slice(&pi_bytes);
-    let public_inputs = WormholePublicInputs::from_bytes(&pi_arr);
-
-    // 2. Fast O(1) nullifier check against persistent storage
-    let is_spent = state
-        .store
-        .is_nullifier_spent(&public_inputs.nullifier)
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Storage error: {e}")))?;
-    if is_spent {
-        return Err((StatusCode::BAD_REQUEST, "Double spend rejected: Nullifier already spent on-chain".to_string()));
-    }
-
-    // 3. Decode sender public key (2,986 bytes) and signature (681 bytes)
-    let pk_bytes = hex::decode(&payload.sender_public_key_hex)
-        .map_err(|e| (StatusCode::BAD_REQUEST, format!("Invalid public key hex: {e}")))?;
-    if pk_bytes.len() != MAYO3_PUBLIC_KEY_BYTES {
-        return Err((StatusCode::BAD_REQUEST, format!("MAYO-3 public key must be {MAYO3_PUBLIC_KEY_BYTES} bytes")));
-    }
-    let mut pk_arr = [0u8; MAYO3_PUBLIC_KEY_BYTES];
-    pk_arr.copy_from_slice(&pk_bytes);
-    let sender_pk = MayoPublicKey::from_bytes(&pk_arr)
-        .map_err(|e| (StatusCode::BAD_REQUEST, format!("Failed to parse MAYO-3 public key: {e}")))?;
-
-    let sig_bytes = hex::decode(&payload.signature_hex)
-        .map_err(|e| (StatusCode::BAD_REQUEST, format!("Invalid signature hex: {e}")))?;
-    if sig_bytes.len() != MAYO3_SIGNATURE_BYTES {
-        return Err((StatusCode::BAD_REQUEST, format!("MAYO-3 signature must be {MAYO3_SIGNATURE_BYTES} bytes")));
-    }
-    let mut sig_arr = [0u8; MAYO3_SIGNATURE_BYTES];
-    sig_arr.copy_from_slice(&sig_bytes);
-    let signature = MayoSignature::from_bytes(&sig_arr)
-        .map_err(|e| (StatusCode::BAD_REQUEST, format!("Failed to parse MAYO-3 signature: {e}")))?;
-
-    // 4. Verify MAYO-3 signature over transaction digest
-    let digest = public_inputs.signing_digest();
-    if !sender_pk.verify(&digest, &signature) {
-        return Err((StatusCode::UNAUTHORIZED, "Invalid MAYO-3 signature for transaction statement".to_string()));
-    }
-
-    // 5. Decode input note & spending secret
-    let input_blinding_b = hex::decode(&payload.input_blinding_hex)
-        .map_err(|_| (StatusCode::BAD_REQUEST, "Invalid input blinding".to_string()))?;
-    let spending_secret_b = hex::decode(&payload.spending_secret_hex)
-        .map_err(|_| (StatusCode::BAD_REQUEST, "Invalid spending secret".to_string()))?;
-    if input_blinding_b.len() != 32 || spending_secret_b.len() != 32 {
-        return Err((StatusCode::BAD_REQUEST, "Blinding and secret must be 32 bytes".to_string()));
-    }
-    let mut input_blinding = [0u8; 32];
-    input_blinding.copy_from_slice(&input_blinding_b);
-    let mut spending_secret = [0u8; 32];
-    spending_secret.copy_from_slice(&spending_secret_b);
-
-    let input_note = Note::new(sender_pk.address(), payload.input_value, input_blinding);
-
-    // 5b. Consensus Coinbase Maturity Guard (60 blocks window)
-    let input_cm = input_note.commitment();
-    let current_h = state.store.get_chain_tip().ok().flatten().map(|(h, _)| h).unwrap_or(0);
-    if let Ok(Some(mature_at)) = state.store.is_coinbase_immature(&input_cm, current_h, onuros_node::COINBASE_MATURITY_BLOCKS) {
-        return Err((
-            StatusCode::BAD_REQUEST,
-            format!("Coinbase maturity consensus violation: Mined note cannot be spent until block #{mature_at} (current height: #{current_h})")
-        ));
-    }
-
-    // 6. Decode output note
-    let out_owner_b = hex::decode(&payload.output_owner)
-        .map_err(|_| (StatusCode::BAD_REQUEST, "Invalid output owner hex".to_string()))?;
-    let out_blinding_b = hex::decode(&payload.output_blinding_hex)
-        .map_err(|_| (StatusCode::BAD_REQUEST, "Invalid output blinding hex".to_string()))?;
-    if out_owner_b.len() != 32 || out_blinding_b.len() != 32 {
-        return Err((StatusCode::BAD_REQUEST, "Output owner and blinding must be 32 bytes".to_string()));
-    }
-    let mut out_owner_arr = [0u8; 32];
-    out_owner_arr.copy_from_slice(&out_owner_b);
-    let mut out_blinding_arr = [0u8; 32];
-    out_blinding_arr.copy_from_slice(&out_blinding_b);
-
-    let output_note = Note::new(MayoAddress(out_owner_arr), payload.output_value, out_blinding_arr);
-
-    // 7. Decode Merkle proof
-    if payload.merkle_siblings_hex.len() != MERKLE_DEPTH {
-        return Err((StatusCode::BAD_REQUEST, format!("Merkle proof must contain {MERKLE_DEPTH} siblings")));
-    }
-    let mut siblings = [[0u8; 32]; MERKLE_DEPTH];
-    for (i, sib_hex) in payload.merkle_siblings_hex.iter().enumerate() {
-        let b = hex::decode(sib_hex).map_err(|_| (StatusCode::BAD_REQUEST, "Invalid sibling hex".to_string()))?;
-        if b.len() != 32 {
-            return Err((StatusCode::BAD_REQUEST, "Sibling must be 32 bytes".to_string()));
-        }
-        siblings[i].copy_from_slice(&b);
-    }
-    let merkle_proof = MerkleProof {
-        leaf_index: payload.merkle_leaf_index,
-        siblings,
-    };
-
-    // 8. Construct full transaction and submit to mempool
-    let tx = WormholeTransaction {
-        public_inputs,
-        input_note,
-        spending_secret,
-        merkle_proof,
-        output_note: output_note.clone(),
-        sender_public_key: sender_pk,
-        signature,
-    };
-
-    state
-        .mempool
-        .submit(tx)
-        .map_err(|e| (StatusCode::BAD_REQUEST, format!("Mempool submission failed: {e}")))?;
-
-    let tx_hash = hex::encode(digest);
-    let out_addr_str = format!("ONRS_{}", hex::encode(output_note.owner.0));
-    let current_leaf = state.store.get_note_count().unwrap_or(0);
-    let now_ts = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs();
-
-    {
-        let mut map = state.address_notes.write();
-        let list = map.entry(out_addr_str).or_default();
-        let id = (list.len() + 1) as u64;
-        list.push(ScannedNoteDto {
-            id,
-            value: output_note.value / onuros_node::COIN,
-            commitment_hex: hex::encode(output_note.commitment()),
-            tx_hash: tx_hash.clone(),
-            timestamp: now_ts,
-            blinding_hex: payload.output_blinding_hex.clone(),
-            spending_secret_hex: "".to_string(),
-            leaf_index: current_leaf,
-        });
-    }
-
-    let _ = state.ws_sender.send(WsNotification::TxAccepted {
-        tx_hash: tx_hash.clone(),
-        fee: public_inputs.fee,
-    });
-
-    Ok(Json(TxSubmitResponse {
-        status: "accepted".to_string(),
-        tx_hash,
-        fee: public_inputs.fee,
-    }))
+    Err((
+        StatusCode::SERVICE_UNAVAILABLE,
+        "Transaction submission is disabled until a complete transaction-validity proof and canonical consensus validator are implemented".to_string(),
+    ))
 }
+
 
 /// POST /v1/tx/tiered/submit
 async fn submit_tiered_transaction(
-    State(state): State<AppState>,
-    Json(payload): Json<TieredTxSubmitRequest>,
+    State(_state): State<AppState>,
+    Json(_payload): Json<TieredTxSubmitRequest>,
 ) -> Result<Json<TieredTxSubmitResponse>, (StatusCode, String)> {
-    let pi_bytes = hex::decode(&payload.tiered_public_inputs_hex)
-        .map_err(|e| (StatusCode::BAD_REQUEST, format!("Invalid tiered public inputs hex: {e}")))?;
-    let pi = onuros_protocol::TieredPublicInputs::decode(&pi_bytes)
-        .map_err(|e| (StatusCode::BAD_REQUEST, format!("Failed to parse tiered public inputs: {e}")))?;
-
-    // 1. Fast mempool preflight check before expensive signature verification
-    state
-        .mempool
-        .fast_preflight_check(&pi.nullifiers, pi.fee)
-        .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
-
-    // 2. Verify nullifiers are unspent on disk (O(1) checks)
-    for nf in &pi.nullifiers {
-        let is_spent = state
-            .store
-            .is_nullifier_spent(nf)
-            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Storage error: {e}")))?;
-        if is_spent {
-            return Err((StatusCode::BAD_REQUEST, "Double spend rejected: Nullifier already spent on-chain".to_string()));
-        }
-    }
-
-    // 2. Decode and verify MAYO-3 signature
-    let pk_bytes = hex::decode(&payload.sender_public_key_hex)
-        .map_err(|e| (StatusCode::BAD_REQUEST, format!("Invalid public key hex: {e}")))?;
-    if pk_bytes.len() != MAYO3_PUBLIC_KEY_BYTES {
-        return Err((StatusCode::BAD_REQUEST, "Invalid public key length".to_string()));
-    }
-    let mut pk_arr = [0u8; MAYO3_PUBLIC_KEY_BYTES];
-    pk_arr.copy_from_slice(&pk_bytes);
-    let sender_pk = MayoPublicKey::from_bytes(&pk_arr)
-        .map_err(|e| (StatusCode::BAD_REQUEST, format!("Failed to parse MAYO-3 public key: {e}")))?;
-
-    let sig_bytes = hex::decode(&payload.signature_hex)
-        .map_err(|e| (StatusCode::BAD_REQUEST, format!("Invalid signature hex: {e}")))?;
-    if sig_bytes.len() != MAYO3_SIGNATURE_BYTES {
-        return Err((StatusCode::BAD_REQUEST, "Invalid signature length".to_string()));
-    }
-    let mut sig_arr = [0u8; MAYO3_SIGNATURE_BYTES];
-    sig_arr.copy_from_slice(&sig_bytes);
-    let signature = MayoSignature::from_bytes(&sig_arr)
-        .map_err(|e| (StatusCode::BAD_REQUEST, format!("Failed to parse MAYO-3 signature: {e}")))?;
-
-    let digest = pi.signing_digest();
-    if !sender_pk.verify(&digest, &signature) {
-        return Err((StatusCode::UNAUTHORIZED, "Invalid MAYO-3 signature for tiered transaction".to_string()));
-    }
-
-    let tx_hash = hex::encode(digest);
-    let _ = state.ws_sender.send(WsNotification::TxAccepted {
-        tx_hash: tx_hash.clone(),
-        fee: pi.fee,
-    });
-
-    Ok(Json(TieredTxSubmitResponse {
-        status: "accepted".to_string(),
-        tx_hash,
-        tier: pi.tier as u8,
-        fee: pi.fee,
-    }))
+    Err((
+        StatusCode::SERVICE_UNAVAILABLE,
+        "Tiered transaction submission is disabled until complete multi-input/multi-output proof verification and canonical consensus admission are implemented".to_string(),
+    ))
 }
+
 
 /// POST /v1/faucet/claim
 async fn claim_faucet(
-    State(state): State<AppState>,
-    Json(payload): Json<FaucetClaimRequest>,
+    State(_state): State<AppState>,
+    Json(_payload): Json<FaucetClaimRequest>,
 ) -> Result<Json<FaucetClaimResponse>, (StatusCode, String)> {
-    // Anti-Spam Rate Limiting: Max 1 claim per address every 60 seconds
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs();
-    {
-        let mut limiter = state.faucet_rate_limiter.write();
-        if let Some(&last_claim) = limiter.get(&payload.address) {
-            if now < last_claim + 60 {
-                let wait_secs = (last_claim + 60) - now;
-                return Err((
-                    StatusCode::TOO_MANY_REQUESTS,
-                    format!("Faucet rate limit exceeded: Please wait {wait_secs} seconds before claiming again"),
-                ));
-            }
-        }
-        limiter.insert(payload.address.clone(), now);
-    }
-
-    // Maximum 50 ONRS per claim to prevent artificial supply inflation
-    let amount_onrs = payload.amount.clamp(1, 50);
-    let amount_atomic = amount_onrs * onuros_node::COIN;
-
-    let recipient_addr = if payload.address.starts_with("ONRS_") && payload.address.len() == 69 {
-        let hex_part = &payload.address[5..];
-        let bytes = hex::decode(hex_part)
-            .map_err(|e| (StatusCode::BAD_REQUEST, format!("Invalid recipient address hex: {e}")))?;
-        let mut arr = [0u8; 32];
-        arr.copy_from_slice(&bytes);
-        mayo_core::MayoAddress(arr)
-    } else {
-        return Err((StatusCode::BAD_REQUEST, "Invalid MAYO-3 recipient address format".to_string()));
-    };
-
-    let anchor = state
-        .store
-        .get_state_root()
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    let mut rng = rand::rng();
-
-    // Create authentic on-chain signed Faucet Mint Transaction
-    let tx = WormholeTransaction::create_faucet_claim(recipient_addr, amount_atomic, anchor, &mut rng)
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to create faucet transaction: {e}")))?;
-
-    let cm_hex = hex::encode(tx.public_inputs.output_commitment);
-    let tx_hash = hex::encode(tx.public_inputs.signing_digest());
-
-    let blinding_hex = hex::encode(tx.output_note.blinding);
-    let spending_secret_hex = hex::encode(tx.spending_secret);
-    let leaf_index = state.store.get_note_count().unwrap_or(0);
-
-    // Submit into mempool so it is packaged and mined into the very next block!
-    state
-        .mempool
-        .submit(tx)
-        .map_err(|e| (StatusCode::BAD_REQUEST, format!("Mempool submission failed: {e}")))?;
-
-    let timestamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs();
-
-    {
-        let mut map = state.address_notes.write();
-        let list = map.entry(payload.address.clone()).or_default();
-        let id = (list.len() + 1) as u64;
-        list.push(ScannedNoteDto {
-            id,
-            value: amount_onrs,
-            commitment_hex: cm_hex.clone(),
-            tx_hash: tx_hash.clone(),
-            timestamp,
-            blinding_hex,
-            spending_secret_hex,
-            leaf_index,
-        });
-    }
-
-    let _ = state.ws_sender.send(WsNotification::TxAccepted {
-        tx_hash: tx_hash.clone(),
-        fee: 0,
-    });
-
-    Ok(Json(FaucetClaimResponse {
-        status: "success".to_string(),
-        commitment_hex: cm_hex,
-        amount: amount_onrs,
-        tx_hash,
-    }))
+    Err((
+        StatusCode::SERVICE_UNAVAILABLE,
+        "Faucet issuance is disabled until a network-specific issuance authority and consensus-enforced reward policy are implemented".to_string(),
+    ))
 }
 
 /// GET /v1/chain/tip
