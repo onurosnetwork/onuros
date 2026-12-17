@@ -205,6 +205,14 @@ mod tests {
         tampered_hash.tx_hash_hex = hex::encode([0xAA; 32]);
         assert!(!tampered_hash.verify_against_store(recip_addr, &store).expect("verify hash"));
 
+        let mut tampered_recipient = receipt.clone();
+        tampered_recipient.recipient = "ONRS_wrong_recipient".to_string();
+        assert!(!tampered_recipient.verify_against_store(recip_addr, &store).expect("verify recipient"));
+
+        let debug_output = format!("{:?}", receipt);
+        assert!(!debug_output.contains(&receipt.blinding_hex));
+        assert!(!debug_output.contains(&receipt.memo_hex));
+
         let mut tampered_receipt = receipt;
         tampered_receipt.amount = 500_000;
         let invalid = tampered_receipt.verify_against_store(recip_addr, &store).expect("verify tampered");
