@@ -248,7 +248,7 @@ pub extern "C" fn mine_pow_chunk(
 // does not isolate wallet secrets from JavaScript or browser developer tools.
 // ----------------------------------------------------------------------------
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, Zeroize, zeroize::ZeroizeOnDrop)]
 pub struct WasmAccountDto {
     pub entropy_hex: String,
     pub address: String,
