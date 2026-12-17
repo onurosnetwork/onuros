@@ -336,6 +336,31 @@ impl WormholeStore {
                     return Err(StorageError::Rollback("Stored block does not match undo journal"));
                 }
 
+                // The undo record must describe the exact state transition represented by
+                // the stored block. Never let a corrupt journal delete unrelated nullifiers
+                // or truncate a different range of Merkle leaves.
+                let expected_nullifiers: Vec<[u8; 32]> = reverted_block
+                    .public_inputs
+                    .iter()
+                    .map(|input| input.nullifier)
+                    .collect();
+                let expected_notes_added = (reverted_block.public_inputs.len() as u64)
+                    .checked_add(u64::from(reverted_block.header.coinbase_commitment != [0u8; 32]))
+                    .ok_or(StorageError::Rollback("Undo note count overflow"))?;
+                let leaf_range_end = undo
+                    .start_leaf_index
+                    .checked_add(undo.note_count_added)
+                    .ok_or(StorageError::Rollback("Undo leaf range overflow"))?;
+                if undo.spent_nullifiers != expected_nullifiers
+                    || undo.prior_note_count != undo.start_leaf_index
+                    || undo.note_count_added != expected_notes_added
+                    || leaf_range_end < undo.start_leaf_index
+                {
+                    return Err(StorageError::Rollback(
+                        "Undo journal deltas do not match stored block contents",
+                    ));
+                }
+
                 // 1. Remove spent nullifiers from this block
                 for nf in &undo.spent_nullifiers {
                     nullifiers_tab.remove(nf)?;
@@ -813,6 +838,58 @@ mod tests {
         let valid_second = make_block(2, first.header.hash());
         store.commit_block(&valid_second).expect("valid extension");
         assert_eq!(store.get_chain_tip().unwrap().unwrap().0, 2);
+    }
+
+    #[test]
+    fn rollback_rejects_undo_journal_that_does_not_match_block() {
+        let store = WormholeStore::open_ephemeral().expect("open store");
+        let root = store.get_state_root().unwrap();
+        let pi = WormholePublicInputs {
+            anchor: root,
+            nullifier: [0x71; 32],
+            output_commitment: [0x72; 32],
+            fee: 1,
+            flags: 0,
+        };
+        let block = Block {
+            header: BlockHeader {
+                previous_hash: [0; 32],
+                height: 1,
+                timestamp: 1_700_000_005,
+                state_root: [0; 32],
+                transactions_count: 1,
+                aggregate_proof_hash: [0; 32],
+                coinbase_commitment: [0; 32],
+                target_bits: 0x1f07ffff,
+                nonce: 1,
+            },
+            public_inputs: vec![pi],
+            aggregate_proof: vec![0xAA],
+        };
+        store.commit_block(&block).expect("commit block");
+        let original_tip = store.get_chain_tip().unwrap();
+        let original_root = store.get_state_root().unwrap();
+
+        let write_tx = store.db.begin_write().unwrap();
+        {
+            let mut undo_table = write_tx.open_table(UNDO_TABLE).unwrap();
+            let bytes = undo_table.get(1).unwrap().unwrap().value().to_vec();
+            let mut undo = BlockUndo::decode(&bytes).unwrap();
+            undo.spent_nullifiers[0] = [0x99; 32];
+            let tampered = undo.encode();
+            undo_table.insert(1, tampered.as_slice()).unwrap();
+        }
+        write_tx.commit().unwrap();
+
+        assert!(matches!(
+            store.rollback_to_height(0),
+            Err(StorageError::Rollback(_))
+        ));
+        assert_eq!(store.get_chain_tip().unwrap(), original_tip);
+        assert_eq!(store.get_state_root().unwrap(), original_root);
+        assert!(store.is_nullifier_spent(&[0x71; 32]).unwrap());
+        assert!(!store.is_nullifier_spent(&[0x99; 32]).unwrap());
+        assert!(store.get_block_by_height(1).unwrap().is_some());
     }
 
     #[test]
