@@ -6,7 +6,7 @@ use crate::sync::{PendingChange, TrackedNote, WalletState};
 use mayo_core::MayoAddress;
 use rand::{CryptoRng, Rng, RngExt};
 use onuros_protocol::{
-    Note, TieredTransaction, TransactionTier,
+    Note, TieredTransaction, TransactionTier, WormholePublicInputs,
 };
 use onuros_storage::WormholeStore;
 
@@ -156,12 +156,37 @@ pub fn build_tiered_transfer<R: CryptoRng + Rng>(
     // 6. Preflight integrity verification
     tx.verify_integrity()?;
 
-    let tx_hash = tx.public_inputs.signing_digest();
+    // A tiered transaction expands to canonical public action rows in the
+    // block: each row pairs one real nullifier with one real output commitment,
+    // using zero markers for exhausted sides. Receipts must bind to the exact
+    // row digest that the chain stores, not the off-chain tiered statement hash.
+    let real_nullifiers: Vec<[u8; 32]> = tx.input_slots.iter()
+        .enumerate()
+        .filter(|(_, slot)| !slot.is_dummy)
+        .map(|(index, _)| tx.public_inputs.nullifiers[index])
+        .collect();
+    let real_commitments: Vec<[u8; 32]> = tx.output_slots.iter()
+        .enumerate()
+        .filter(|(_, slot)| !slot.is_dummy)
+        .map(|(index, _)| tx.public_inputs.output_commitments[index])
+        .collect();
 
-    // 7. Generate payment receipts for each recipient
+    // 7. Generate receipts bound to each recipient's canonical public action row.
     let mut receipts = Vec::with_capacity(receipts_data.len());
-    for (addr, val, blinding) in receipts_data {
-        receipts.push(PaymentReceipt::create(tx_hash, addr, val, blinding));
+    for (index, (addr, val, blinding)) in receipts_data.into_iter().enumerate() {
+        let action = WormholePublicInputs {
+            anchor,
+            nullifier: real_nullifiers.get(index).copied().unwrap_or([0u8; 32]),
+            output_commitment: real_commitments.get(index).copied().unwrap_or([0u8; 32]),
+            fee: if index == 0 { fee } else { 0 },
+            flags: 0,
+        };
+        receipts.push(PaymentReceipt::create(
+            action.signing_digest(),
+            addr,
+            val,
+            blinding,
+        ));
     }
 
     // 8. Reserve inputs locally without treating them as canonically spent.
