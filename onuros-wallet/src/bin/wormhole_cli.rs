@@ -22,9 +22,9 @@ fn print_usage() {
     println!("  history <vault.json> <db_path>           Display note history and unspent/spent status");
     println!("  receipt-export <receipt.json>            Format and display a selective payment receipt");
     println!("  receipt-verify <receipt.json> <recip_hex> <db_path>  Cryptographically verify a payment receipt");
-    println!("  checkpoint-sync [daemon_url]             Disabled: checkpoint proof verification unavailable");
+    println!("  checkpoint-sync                              Disabled: checkpoint proof verification unavailable");
     println!("  rpc-tip [daemon_url]                     Query canonical chain tip via RPC (default: http://127.0.0.1:8545)");
-    println!("  rpc-balance <daemon_url> <address>       Disabled: authenticated note scanning unavailable");
+    println!("  rpc-balance                                 Disabled: authenticated note scanning unavailable");
     println!("================================================================================\n");
 }
 
