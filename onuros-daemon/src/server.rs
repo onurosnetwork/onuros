@@ -456,172 +456,27 @@ async fn handle_websocket_connection(
 
 /// GET /v1/mining/work
 async fn get_mining_work(
-    State(state): State<AppState>,
-    axum::extract::Query(params): axum::extract::Query<std::collections::HashMap<String, String>>,
+    State(_state): State<AppState>,
+    axum::extract::Query(_params): axum::extract::Query<std::collections::HashMap<String, String>>,
 ) -> Result<Json<MiningWorkResponse>, (StatusCode, String)> {
-    let address_hex = params.get("address").ok_or((
-        StatusCode::BAD_REQUEST,
-        "Missing 'address' query parameter".to_string(),
-    ))?;
-    
-    let mut address_bytes = [0u8; 32];
-    if address_hex.starts_with("ONRS_") && address_hex.len() == 69 {
-        let decoded = hex::decode(&address_hex[5..])
-            .map_err(|e| (StatusCode::BAD_REQUEST, format!("Invalid address hex: {e}")))?;
-        address_bytes.copy_from_slice(&decoded);
-    } else {
-        return Err((StatusCode::BAD_REQUEST, "Invalid address format".to_string()));
-    }
-    let miner_address = mayo_core::MayoAddress(address_bytes);
-
-    let (version, template) = state.template_manager.get_active_work().ok_or((
+    Err((
         StatusCode::SERVICE_UNAVAILABLE,
-        "No active mining template".to_string(),
-    ))?;
-
-    // Generate blinding for the miner
-    let mut blinding = [0u8; 32];
-    rand::fill(&mut blinding);
-    let coinbase_note = onuros_protocol::Note::new(miner_address, template.coinbase_reward, blinding);
-    
-    
-    // Commit the exact post-block tree, including this miner's unique coinbase note.
-    let post_state_root = state.store.preview_state_root(
-        &template.public_inputs,
-        &coinbase_note.commitment(),
-    ).map_err(|error| (
-        StatusCode::INTERNAL_SERVER_ERROR,
-        format!("Failed to calculate mining state root: {error}"),
-    ))?;
-
-    // Construct the exact header miners must hash.
-    let header = onuros_node::BlockHeader {
-        previous_hash: template.previous_hash,
-        height: template.height,
-        timestamp: template.timestamp,
-        state_root: post_state_root,
-        transactions_count: u32::try_from(template.public_inputs.len())
-            .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "Too many transactions in mining template".to_string()))?,
-        aggregate_proof_hash: template.aggregate_proof_hash,
-        coinbase_commitment: coinbase_note.commitment(),
-        target_bits: template.target_bits,
-        nonce: 0,
-    };
-    
-    let header_blob = onuros_storage::encode_header(&header);
-
-    Ok(Json(MiningWorkResponse {
-        job_id: version.to_string(),
-        height: template.height,
-        target_bits: template.target_bits,
-        header_blob_hex: hex::encode(header_blob),
-        expected_reward: template.coinbase_reward,
-        coinbase_blinding_hex: hex::encode(blinding),
-    }))
+        "Mining work is disabled until canonical block assembly, proof verification, and consensus validation are implemented".to_string(),
+    ))
 }
+
 
 /// POST /v1/mining/submit
 async fn submit_mining_solution(
-    State(state): State<AppState>,
-    Json(mut payload): Json<MiningSubmitRequest>,
+    State(_state): State<AppState>,
+    Json(_payload): Json<MiningSubmitRequest>,
 ) -> Result<Json<MiningSubmitResponse>, (StatusCode, String)> {
-    // A single daemon must not commit two competing solutions for one template.
-    // Hold this lock through validation and durable commit.
-    let _submission_guard = state.template_manager.lock_submission();
-    let version = payload.job_id.parse::<u64>().map_err(|_| {
-        (StatusCode::BAD_REQUEST, "Invalid job ID".to_string())
-    })?;
-
-    let mut address_bytes = [0u8; 32];
-    if payload.miner_address.starts_with("ONRS_") && payload.miner_address.len() == 69 {
-        let decoded = hex::decode(&payload.miner_address[5..])
-            .map_err(|e| (StatusCode::BAD_REQUEST, format!("Invalid address hex: {e}")))?;
-        address_bytes.copy_from_slice(&decoded);
-    } else {
-        return Err((StatusCode::BAD_REQUEST, "Invalid miner address format".to_string()));
-    }
-    let miner_address = mayo_core::MayoAddress(address_bytes);
-
-    // The submitted blinding is secret material. Wipe the JSON string, decoded
-    // heap buffer, and fixed-size working copy on every return path.
-    let blinding_hex = Zeroizing::new(std::mem::take(&mut payload.coinbase_blinding_hex));
-    let blinding_bytes = Zeroizing::new(
-        hex::decode(blinding_hex.as_str())
-            .map_err(|e| (StatusCode::BAD_REQUEST, format!("Invalid blinding hex: {e}")))?,
-    );
-    if blinding_bytes.len() != 32 {
-        return Err((StatusCode::BAD_REQUEST, "Blinding must be 32 bytes".to_string()));
-    }
-    let mut blinding = Zeroizing::new([0u8; 32]);
-    blinding[..].copy_from_slice(&blinding_bytes[..]);
-
-    let (_, active_template) = state.template_manager.get_active_work().ok_or((
+    Err((
         StatusCode::SERVICE_UNAVAILABLE,
-        "No active mining template".to_string(),
-    ))?;
-    let coinbase_reward = active_template.coinbase_reward;
-    let coinbase_note = onuros_protocol::Note::new(miner_address, coinbase_reward, *blinding);
-    // Recompute the miner-specific post-state root at submission. Storage independently
-    // recomputes it again inside commit_block before accepting the block.
-    let post_state_root = state.store.preview_state_root(
-        &active_template.public_inputs,
-        &coinbase_note.commitment(),
-    ).map_err(|error| (
-        StatusCode::INTERNAL_SERVER_ERROR,
-        format!("Failed to validate mining state root: {error}"),
-    ))?;
-
-    // Validate PoW and finalize block using the same post-state commitment miners hashed.
-    let block = state.template_manager.submit_solution(version, payload.nonce, coinbase_note, post_state_root)
-        .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
-
-    let block_hash_hex = hex::encode(block.header.hash());
-
-    // Commit block to storage
-    CircuitProver::verify_block_stark_proof(&block).map_err(|_| (
-        StatusCode::SERVICE_UNAVAILABLE,
-        "Block proof verification is unavailable; refusing to commit an unverified block".to_string(),
-    ))?;
-    state.store.commit_block(&block)
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to commit block: {}", e)))?;
-
-    // Retire only the template that produced this committed block. The submission
-    // lock prevents another request from committing a competing solution meanwhile.
-    if !state.template_manager.clear_active_work(version) {
-        return Err((
-            StatusCode::CONFLICT,
-            "Mining template changed before its committed work could be retired".to_string(),
-        ));
-    }
-
-    // Keep mempool reservations synchronized with the committed canonical block.
-    // Templates are now non-destructive snapshots, so only a successfully committed
-    // block may release its included transaction nullifiers.
-    let committed_nullifiers: Vec<[u8; 32]> = block
-        .public_inputs
-        .iter()
-        .map(|inputs| inputs.nullifier)
-        .collect();
-    state.mempool.remove_committed(&committed_nullifiers);
-
-    // Broadcast new block
-    let block_dto = BlockResponse::from(&block);
-    let _ = state.ws_sender.send(WsNotification::NewBlock(block_dto));
-
-    // The committed block and mempool cleanup are complete; allow a fresh
-    // template to be published now that the submission is no longer in flight.
-    drop(_submission_guard);
-
-    // After a block is mined, immediately refresh the mining template
-    if let Ok(Some(new_template)) = BlockAssemblerService::new(state.store.clone(), state.mempool.clone(), state.ws_sender.clone()).produce_template(5000) {
-        state.template_manager.update_template(new_template);
-    }
-
-    Ok(Json(MiningSubmitResponse {
-        status: "accepted".to_string(),
-        block_hash: block_hash_hex,
-    }))
+        "Mining submissions are disabled until canonical consensus validation and authenticated miner payouts are implemented".to_string(),
+    ))
 }
+
 
 /// POST /v1/mining/share
 async fn submit_pool_share(
