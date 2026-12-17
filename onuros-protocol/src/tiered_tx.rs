@@ -118,7 +118,7 @@ impl TieredPublicInputs {
         if bytes.len() < 4 + 1 + 32 + 32 + 1 + 1 + 16 {
             return Err("Buffer too short for tiered public inputs");
         }
-        if &bytes[0..4] != TIERED_TX_MAGIC {
+        if bytes[0..4] != TIERED_TX_MAGIC {
             return Err("Invalid tiered magic header");
         }
 
