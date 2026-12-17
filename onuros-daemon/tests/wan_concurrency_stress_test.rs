@@ -228,7 +228,7 @@ async fn test_wan_high_concurrency_stress_and_soundness() {
     // Simulate WAN packet delivery with automatic retry on packet drop
     let mut delivered = false;
     for _ in 0..10 {
-        if wan.transmit(|| async { () }).await.is_some() {
+        if wan.transmit(|| async {}).await.is_some() {
             delivered = true;
             break;
         }
