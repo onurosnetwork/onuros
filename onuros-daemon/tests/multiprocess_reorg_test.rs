@@ -6,7 +6,7 @@ use tokio::net::TcpListener;
 use onuros_daemon::{create_router, AppState};
 use onuros_node::block::{Block, BlockHeader};
 use onuros_node::fork_choice::ForkChoiceSelector;
-use onuros_node::mining::INITIAL_TARGET_BITS;
+use onuros_node::mining::{check_pow, INITIAL_TARGET_BITS};
 use onuros_node::mining_pool::TemplateManager;
 use onuros_node::Mempool;
 use onuros_protocol::WormholePublicInputs;
@@ -19,6 +19,16 @@ struct TestNodeInstance {
     pub store: WormholeStore,
     pub mempool: Arc<Mempool>,
     pub shutdown_tx: tokio::sync::oneshot::Sender<()>,
+}
+
+fn mine_test_header(mut header: BlockHeader) -> BlockHeader {
+    for _ in 0..1_000_000 {
+        if check_pow(&header) {
+            return header;
+        }
+        header.nonce = header.nonce.wrapping_add(1);
+    }
+    panic!("test header did not meet its proof-of-work target");
 }
 
 async fn spawn_test_node(port: u16) -> TestNodeInstance {
@@ -87,7 +97,7 @@ async fn test_four_node_live_tcp_testbed_and_deep_nested_reorg() {
         flags: 0,
     };
     let block_1a = Block {
-        header: BlockHeader {
+        header: mine_test_header(BlockHeader {
             previous_hash: prev_a,
             height: 1,
             timestamp: 1000,
