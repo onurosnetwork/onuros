@@ -4,7 +4,6 @@ use std::env;
 use std::net::SocketAddr;
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
 use tokio::sync::broadcast;
 use tracing::{error, info, warn};
 use onuros_daemon::{create_router, AppState, WsNotification};
@@ -179,30 +178,13 @@ async fn main() {
         );
     }
 
-    // Background Stateless Storage Pruning Worker
+    // Historical payload pruning is intentionally disabled until the node has a
+    // sound authenticated checkpoint verifier. Keep all transaction/proof evidence.
     if cfg.prune_after > 0 {
-        let store_for_prune = store.clone();
-        let keep_window = cfg.prune_after;
-        tokio::spawn(async move {
-            info!("Stateless storage pruning active: retaining last {} blocks (purging historical payloads)", keep_window);
-            let mut interval = tokio::time::interval(Duration::from_secs(60));
-            loop {
-                interval.tick().await;
-                match store_for_prune.prune_historical_data(keep_window) {
-                    Ok(report) => {
-                        if report.pruned_blocks_count > 0 {
-                            info!(
-                                "Storage pruned: purged {} historical blocks up to height #{} (reclaimed {} tx payloads)",
-                                report.pruned_blocks_count, report.cutoff_height, report.reclaimed_payloads
-                            );
-                        }
-                    }
-                    Err(e) => {
-                        error!("Storage pruning error: {}", e);
-                    }
-                }
-            }
-        });
+        warn!(
+            "Ignoring --prune-after {}: historical proof/payload pruning is disabled pending verified checkpoints",
+            cfg.prune_after
+        );
     }
 
     let app = create_router(state);
