@@ -697,7 +697,6 @@
       <div class="header-left">
         <select class="rpc-selector" id="rpc-select" onchange="changeRpcTarget(this.value)">
           <option value="https://explorer.onuros.com" selected>OVH Main Seed (explorer.onuros.com)</option>
-          <option value="http://15.235.81.241:8545">OVH Direct IP (15.235.81.241:8545)</option>
           <option value="http://127.0.0.1:8546">Local Devnet (127.0.0.1:8546)</option>
           <option value="http://127.0.0.1:8545">Local Miner (127.0.0.1:8545)</option>
           <option value="custom">⚙️ Add Custom RPC Node...</option>
@@ -8422,7 +8421,7 @@
 
       <div style="display: flex; flex-direction: column; gap: 0.4rem;">
         <label style="font-size: 0.78rem; color: var(--text-muted);">RPC Endpoint URL</label>
-        <input type="text" id="custom-rpc-input" class="input-box" placeholder="e.g. http://15.235.81.241:8545">
+        <input type="text" id="custom-rpc-input" class="input-box" placeholder="e.g. http://127.0.0.1:8545">
       </div>
 
       <div id="rpc-test-status" style="display: none; padding: 0.75rem; border-radius: 8px; font-family: var(--mono); font-size: 0.8rem;"></div>
