@@ -315,7 +315,7 @@ pub fn verify_checkpoint_recursive(
         .map_err(|e| format!("Checkpoint verification failed: {e}"))
 }
 
-/// Proves and verifies a genuine Plonky3 STARK for a batch of Wormhole transactions.
+/// Transaction-bound STARK proving is disabled until all transaction semantics are constrained in-circuit.
 pub fn prove_and_verify_batch(
     transactions: &[WormholeTransaction],
     log_blowup: usize,
@@ -339,23 +339,13 @@ pub fn prove_and_verify_batch(
             ));
         }
     }
-    let config = create_stark_config(log_blowup, num_queries);
-    let air = WormholeTransitionAir;
-    let trace = generate_transition_trace(transactions, 8);
+    // The current AIR does not constrain the complete transaction statement:
+    // it does not bind the MAYO signature, note commitments, nullifier derivation
+    // and Merkle membership to the proof's public inputs. A valid STARK for this
+    // partial AIR must not be exposed as a transaction proof.
+    let _ = (log_blowup, num_queries);
+    Err("Transaction-bound STARK proving is disabled until the complete transaction relation is constrained in-circuit")
 
-    let start_prove = Instant::now();
-    let proof = prove(&config, &air, trace, &[])
-        .map_err(|e| format!("STARK proving failed: {:?}", e))?;
-    let prove_duration = start_prove.elapsed();
-
-    let start_verify = Instant::now();
-    verify(&config, &air, &proof, &[])
-        .map_err(|e| format!("STARK verification failed: {:?}", e))?;
-    let verify_duration = start_verify.elapsed();
-
-    let proof_size_approx = 45_000 + num_queries * 800;
-
-    Ok((proof, proof_size_approx, prove_duration, verify_duration))
 }
 
 #[cfg(test)]
@@ -391,12 +381,10 @@ mod tests {
         .expect("tx");
 
         let res = prove_and_verify_batch(&[tx], 2, 16);
-        assert!(res.is_ok(), "STARK prove and verify must succeed: {:?}", res.err());
-
-        let (_, size, prove_time, verify_time) = res.unwrap();
-        println!("Real KoalaBear STARK Proving Time:  {:.2?}", prove_time);
-        println!("Real KoalaBear STARK Verify Time:   {:.2?}", verify_time);
-        println!("Real KoalaBear STARK Proof Size:    ~{} bytes", size);
+        assert!(
+            res.is_err(),
+            "partial AIR must not be exposed as a complete transaction proof"
+        );
     }
 
     #[test]
