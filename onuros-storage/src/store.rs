@@ -20,6 +20,8 @@ pub const MAX_FILTER_BATCH: u64 = 10_000;
 pub const MAX_HEADER_BATCH: usize = 10_000;
 /// The persistent Merkle tree has exactly 32 addressable leaf-index bits.
 pub const MAX_NOTE_COUNT: u64 = 1u64 << 32;
+pub const MAX_BLOCK_TRANSACTIONS: usize = 50_000;
+pub const MAX_AGGREGATE_PROOF_BYTES: usize = 10_000_000;
 
 #[derive(Error, Debug)]
 pub enum StorageError {
@@ -110,6 +112,18 @@ impl WormholeStore {
 
     /// Low-level atomic storage commit only. This enforces database consistency and state-root invariants; it does NOT validate proof of work, difficulty adjustment, timestamps, transaction proofs/signatures, reward rules, or any other consensus rule. Callers MUST complete canonical consensus validation before invoking this method. Never use this method as a peer/block-import admission check.
     pub fn commit_block(&self, block: &Block) -> Result<(), StorageError> {
+        // Keep direct in-process callers under the same canonical payload limits as
+        // the decoder. encode_block uses u32 lengths, so reject before any casts/writes.
+        if block.public_inputs.len() > MAX_BLOCK_TRANSACTIONS {
+            return Err(StorageError::InvalidRange("block transaction count exceeds maximum"));
+        }
+        if block.header.transactions_count as usize != block.public_inputs.len() {
+            return Err(StorageError::InvalidRange("header transaction count does not match block inputs"));
+        }
+        if block.aggregate_proof.len() > MAX_AGGREGATE_PROOF_BYTES {
+            return Err(StorageError::InvalidRange("aggregate proof exceeds maximum size"));
+        }
+
         let write_tx = self.db.begin_write()?;
         {
             let mut blocks_tab = write_tx.open_table(BLOCKS_TABLE)?;
@@ -970,6 +984,52 @@ mod tests {
             store.get_block_filters(1, MAX_FILTER_BATCH + 1),
             Err(StorageError::InvalidRange(_))
         ));
+    }
+
+    #[test]
+    fn rejects_noncanonical_block_payload_sizes_before_storage_writes() {
+        let store = WormholeStore::open_ephemeral().expect("open store");
+        let mismatched_count = Block {
+            header: BlockHeader {
+                previous_hash: [0; 32],
+                height: 1,
+                timestamp: 1_700_000_005,
+                state_root: [0; 32],
+                transactions_count: 1,
+                aggregate_proof_hash: [0; 32],
+                coinbase_commitment: [0; 32],
+                target_bits: 0x1f07ffff,
+                nonce: 1,
+            },
+            public_inputs: vec![],
+            aggregate_proof: vec![],
+        };
+        assert!(matches!(
+            store.commit_block(&mismatched_count),
+            Err(StorageError::InvalidRange("header transaction count does not match block inputs"))
+        ));
+
+        let oversized_proof = Block {
+            header: BlockHeader {
+                previous_hash: [0; 32],
+                height: 1,
+                timestamp: 1_700_000_005,
+                state_root: [0; 32],
+                transactions_count: 0,
+                aggregate_proof_hash: [0; 32],
+                coinbase_commitment: [0; 32],
+                target_bits: 0x1f07ffff,
+                nonce: 1,
+            },
+            public_inputs: vec![],
+            aggregate_proof: vec![0; MAX_AGGREGATE_PROOF_BYTES + 1],
+        };
+        assert!(matches!(
+            store.commit_block(&oversized_proof),
+            Err(StorageError::InvalidRange("aggregate proof exceeds maximum size"))
+        ));
+        assert_eq!(store.get_chain_tip().unwrap(), None);
+        assert!(store.get_block_by_height(1).unwrap().is_none());
     }
 
     #[test]
