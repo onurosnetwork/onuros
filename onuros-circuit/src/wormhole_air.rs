@@ -153,7 +153,7 @@ impl<AB: AirBuilder> Air<AB> for MultiSlotTransitionAir {
         builder
             .when_transition()
             .when(is_active)
-            .when(not_final)
+            .when(not_final.clone())
             .assert_eq(next_acc, acc + in_val - out_val);
 
         // Active rows must form one contiguous prefix. The final active row
