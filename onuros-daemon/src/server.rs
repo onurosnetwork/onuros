@@ -1,7 +1,5 @@
 //! HTTP REST and WebSocket API Server
 
-use crate::assembler::BlockAssemblerService;
-use crate::circuit_prover::CircuitProver;
 use crate::types::*;
 use axum::{
     extract::{
@@ -22,7 +20,7 @@ use tokio::sync::broadcast;
 use onuros_node::Mempool;
 use onuros_protocol::{CheckpointProof, FuzzyNoteCandidate, FuzzySyncQuery};
 use onuros_storage::WormholeStore;
-use zeroize::{Zeroize, Zeroizing};
+use zeroize::Zeroize;
 
 #[derive(Clone)]
 pub struct AppState {
