@@ -262,3 +262,37 @@ fn test_edge_case_double_spend_rejection() {
     assert!(res.is_err(), "Double spending an already-spent nullifier MUST be rejected");
 }
 
+
+
+#[test]
+fn rollback_removes_coinbase_and_compact_filter_indexes() {
+    let store = WormholeStore::open_ephemeral().expect("open store");
+    let coinbase = [0xC7; 32];
+    let block = Block {
+        header: BlockHeader {
+            previous_hash: [0; 32],
+            height: 1,
+            timestamp: 1_700_000_005,
+            state_root: [0; 32],
+            transactions_count: 0,
+            aggregate_proof_hash: [0; 32],
+            target_bits: 0x1f07ffff,
+            nonce: 1,
+            coinbase_commitment: coinbase,
+        },
+        public_inputs: vec![],
+        aggregate_proof: vec![],
+    };
+
+    store.commit_block(&block).expect("commit block with coinbase");
+    assert_eq!(
+        store.is_coinbase_immature(&coinbase, 2, 60).unwrap(),
+        Some(61)
+    );
+    assert_eq!(store.get_block_filters(1, 1).unwrap().len(), 1);
+
+    assert_eq!(store.rollback_to_height(0).unwrap(), 1);
+    assert_eq!(store.is_coinbase_immature(&coinbase, 2, 60).unwrap(), None);
+    assert!(store.get_block_filters(1, 1).unwrap().is_empty());
+    assert_eq!(store.get_chain_tip().unwrap(), None);
+}
