@@ -7873,104 +7873,27 @@
   }
 
   function handleCreateWalletWithMnemonic() {
-    const pass = document.getElementById('create-pass').value;
-    const confirm = document.getElementById('create-pass-confirm').value;
     const errEl = document.getElementById('create-error-msg');
-    errEl.style.display = 'none';
-
-    if (!pass || pass.length < 4) {
-      errEl.textContent = 'Please enter a master password with at least 4 characters';
-      errEl.style.display = 'block';
-      alert('Please enter a master password with at least 4 characters');
-      return;
-    }
-    if (pass !== confirm) {
-      errEl.textContent = 'Passwords do not match';
-      errEl.style.display = 'block';
-      alert('Passwords do not match. Please re-enter.');
-      return;
-    }
-
-    try {
-      if (!currentEntropy || currentMnemonic.length === 0) {
-        refreshNewMnemonic();
-      }
-      currentVault = createLocalVaultFromEntropy(pass, currentEntropy, currentMnemonic);
-      isVaultUnlocked = true;
-      document.getElementById('auth-modal').style.display = 'none';
-      renderDashboard();
-      alert('✓ Shielded Wallet Created Successfully!\nYour 24-word recovery phrase is active.');
-    } catch (e) {
-      errEl.textContent = e.message || 'Creation failed';
-      errEl.style.display = 'block';
-      alert('Error: ' + e.message);
-    }
+    document.getElementById('create-pass').value = '';
+    document.getElementById('create-pass-confirm').value = '';
+    errEl.textContent = 'Wallet creation is disabled. This interface derives demo SHA-256 addresses and does not implement MAYO-3 key generation. No wallet was created. Use the native wormhole-cli.';
+    errEl.style.display = 'block';
   }
 
   function handleUnlockWallet() {
-    const pass = document.getElementById('unlock-pass').value;
     const errEl = document.getElementById('auth-error-msg');
-    errEl.style.display = 'none';
-
-    if (!pass) {
-      errEl.textContent = 'Please enter your master password';
-      errEl.style.display = 'block';
-      return;
-    }
-
-    try {
-      const res = unlockLocalVault(pass);
-      currentVault = res.vault;
-      isVaultUnlocked = true;
-      document.getElementById('auth-modal').style.display = 'none';
-      renderDashboard();
-      syncOnChainNotes();
-    } catch (e) {
-      errEl.textContent = 'Invalid master password';
-      errEl.style.display = 'block';
-    }
+    document.getElementById('unlock-pass').value = '';
+    errEl.textContent = 'Wallet unlocking is disabled in this prototype because its stored keys are not compatible with native MAYO-3 wallets. No keys were loaded.';
+    errEl.style.display = 'block';
   }
 
   function handleRestoreWallet() {
-    const phrase = document.getElementById('restore-phrase-input').value.trim();
-    const pass = document.getElementById('restore-pass').value;
-    const confirm = document.getElementById('restore-pass-confirm').value;
     const errEl = document.getElementById('auth-error-msg');
-    errEl.style.display = 'none';
-
-    if (!phrase) {
-      errEl.textContent = 'Please enter your recovery phrase';
-      errEl.style.display = 'block';
-      alert('Please enter your recovery phrase');
-      return;
-    }
-    if (!pass || pass.length < 4) {
-      errEl.textContent = 'Password must be at least 4 characters';
-      errEl.style.display = 'block';
-      alert('Password must be at least 4 characters');
-      return;
-    }
-    if (pass !== confirm) {
-      errEl.textContent = 'Passwords do not match';
-      errEl.style.display = 'block';
-      alert('Passwords do not match');
-      return;
-    }
-
-    try {
-      const entropy = mnemonicToEntropy(phrase);
-      const words = phrase.toLowerCase().split(/\s+/);
-      currentVault = createLocalVaultFromEntropy(pass, entropy, words);
-      isVaultUnlocked = true;
-      document.getElementById('auth-modal').style.display = 'none';
-      renderDashboard();
-      syncOnChainNotes();
-      alert('✓ Wallet Restored Successfully from Recovery Phrase!');
-    } catch (e) {
-      errEl.textContent = e.message || 'Invalid recovery phrase';
-      errEl.style.display = 'block';
-      alert('Error: ' + e.message);
-    }
+    document.getElementById('restore-phrase-input').value = '';
+    document.getElementById('restore-pass').value = '';
+    document.getElementById('restore-pass-confirm').value = '';
+    errEl.textContent = 'Recovery is disabled in this prototype. The local SHA-256 key derivation is not the native MAYO-3 derivation. No recovery phrase was imported.';
+    errEl.style.display = 'block';
   }
 
   // PURE CRYPTOJS LOCAL VAULT ENCRYPTION & DECRYPTION (NO WINDOW.CRYPTO.SUBTLE)
@@ -8037,23 +7960,7 @@
   }
 
   function revealSeedPhrase() {
-    const pass = prompt('Enter master password to reveal your 24-word Secret Recovery Phrase:');
-    if (!pass) return;
-    try {
-      const res = unlockLocalVault(pass);
-      let phrase = '';
-      if (res.payload && res.payload.mnemonic) {
-        phrase = res.payload.mnemonic;
-      } else {
-        const entropy = res.payload.seedHex.match(/.{1,2}/g).map(byte => parseInt(byte, 16));
-        const words = entropyToMnemonic(entropy);
-        phrase = words.join(' ');
-      }
-      navigator.clipboard.writeText(phrase);
-      alert('YOUR 24-WORD SECRET RECOVERY PHRASE:\n\n' + phrase + '\n\n(Copied to clipboard! Store this safely on paper!)');
-    } catch (e) {
-      alert('Incorrect password. Could not decrypt recovery phrase.');
-    }
+    alert('Recovery phrase export is disabled because this prototype does not store a native MAYO-3 wallet seed.');
   }
 
   // 4. TELEMETRY & NETWORK FUNCTIONS
@@ -8288,57 +8195,9 @@
   async function claimFaucet() {
     const box = document.getElementById('faucet-status-box');
     box.style.display = 'block';
-    box.style.background = 'rgba(0, 242, 254, 0.1)';
-    box.style.color = 'var(--accent-cyan)';
-    box.textContent = 'Requesting 100 Testnet ONRS note from node (' + activeRpcUrl + ')...';
-
-    let cmHex = '';
-    let txHash = '';
-    const amount = 100;
-
-    try {
-      const res = await fetch(`${activeRpcUrl}/v1/faucet/claim`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ address: currentVault.address, amount })
-      });
-      if (res.ok) {
-        const data = await res.json();
-        cmHex = data.commitment_hex;
-        txHash = data.tx_hash;
-      } else {
-        throw new Error('Node returned ' + res.status);
-      }
-    } catch (e) {
-      // Local fallback if offline
-      const cmBytes = getRandomBytes(32);
-      cmHex = cmBytes.map(b => b.toString(16).padStart(2, '0')).join('');
-      txHash = cmHex;
-    }
-
-    currentVault.notes.push({
-      id: currentVault.notes.length + 1,
-      value: amount,
-      commitment: cmHex,
-      is_spent: false,
-      timestamp: Date.now()
-    });
-    currentVault.balance += amount;
-
-    currentVault.history.unshift({
-      type: 'FAUCET_DISPENSE',
-      amount,
-      tx_hash: txHash,
-      timestamp: new Date().toISOString()
-    });
-
-    SafeStorage.setItem(VAULT_STORAGE_KEY, JSON.stringify(currentVault));
-
-    box.style.background = 'rgba(16, 185, 129, 0.15)';
-    box.style.color = '#86EFAC';
-    box.innerHTML = `✓ Successfully claimed 100 Testnet ONRS!<br><span style="font-size:0.75rem; color:#fff;">Commitment: ${cmHex.substring(0, 24)}... (Confirmed by Node)</span>`;
-
-    renderDashboard();
+    box.style.background = 'rgba(239, 68, 68, 0.15)';
+    box.style.color = '#FCA5A5';
+    box.textContent = 'Faucet claims are disabled. The local fallback previously fabricated notes and balances when the node was offline. No faucet request was accepted and no balance was changed.';
   }
 
   function populateReceiptSelect() {
@@ -8436,38 +8295,24 @@
   // 6. INITIALIZATION: PURE OFFLINE CHECK
   function initVaultLifecycle() {
     const savedRpc = SafeStorage.getItem('onuros_active_rpc');
-    if (savedRpc) {
-      activeRpcUrl = savedRpc;
-      const select = document.getElementById('rpc-select');
-      let exists = false;
-      for (let i = 0; i < select.options.length; i++) {
-        if (select.options[i].value === savedRpc) {
-          exists = true;
-          select.selectedIndex = i;
-          break;
-        }
-      }
-      if (!exists) {
-        const opt = document.createElement('option');
-        opt.value = savedRpc;
-        opt.textContent = `Custom (${savedRpc.replace(/^https?:\/\//, '')})`;
-        select.insertBefore(opt, select.options[select.options.length - 1]);
-        select.value = savedRpc;
-      }
-    }
+    if (savedRpc) activeRpcUrl = savedRpc;
 
-    const raw = SafeStorage.getItem(VAULT_STORAGE_KEY);
-    if (!raw) {
-      setAuthMode('create');
-      refreshNewMnemonic();
-      document.getElementById('auth-modal').style.display = 'flex';
-    } else if (!isVaultUnlocked) {
-      setAuthMode('unlock');
-      document.getElementById('auth-modal').style.display = 'flex';
-    } else {
-      document.getElementById('auth-modal').style.display = 'none';
-      renderDashboard();
-    }
+    isVaultUnlocked = false;
+    currentVault = null;
+    const createForm = document.getElementById('form-create');
+    const unlockForm = document.getElementById('form-unlock');
+    const restoreForm = document.getElementById('form-restore');
+    const error = document.getElementById('auth-error-msg');
+    if (createForm) createForm.style.display = 'none';
+    if (unlockForm) unlockForm.style.display = 'none';
+    if (restoreForm) restoreForm.style.display = 'none';
+    ['tab-btn-create', 'tab-btn-unlock', 'tab-btn-restore'].forEach(id => {
+      const tab = document.getElementById(id);
+      if (tab) tab.style.display = 'none';
+    });
+    error.textContent = 'Wallet operations are disabled in this non-production interface. It does not derive native MAYO-3 keys, authenticate wallet notes, or create consensus-valid transactions. Use the native wormhole-cli. No local wallet was created, restored, unlocked, or credited.';
+    error.style.display = 'block';
+    document.getElementById('auth-modal').style.display = 'flex';
   }
 
   function openInnocenceModal() {
