@@ -237,6 +237,16 @@ mod tests {
         assert_eq!(original_block.header, decoded.header);
         assert_eq!(original_block.public_inputs, decoded.public_inputs);
         assert_eq!(original_block.aggregate_proof, decoded.aggregate_proof);
+
+        let mut mismatched_count = encoded.clone();
+        mismatched_count[HEADER_SERIALIZED_BYTES..HEADER_SERIALIZED_BYTES + 4]
+            .copy_from_slice(&0u32.to_le_bytes());
+        assert!(decode_block_with_header_size(&mismatched_count, HEADER_SERIALIZED_BYTES).is_err());
+
+        let mut trailing_data = encoded.clone();
+        trailing_data.push(0x99);
+        assert!(decode_block_with_header_size(&trailing_data, HEADER_SERIALIZED_BYTES).is_err());
+        assert!(decode_block(&trailing_data).is_err());
     }
 }
 
