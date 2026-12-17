@@ -224,14 +224,14 @@ mod tests {
 
         let mut trailing = encode_block(&block);
         trailing.push(0xAA);
-        assert_eq!(decode_block(&trailing), Err("Trailing bytes after aggregate proof"));
+        assert!(matches!(decode_block(&trailing), Err("Trailing bytes after aggregate proof")));
 
         let mut mismatched_count = encode_block(&block);
         mismatched_count[80..84].copy_from_slice(&2u32.to_le_bytes());
-        assert_eq!(
+        assert!(matches!(
             decode_block(&mismatched_count),
             Err("Invalid block: header transaction count does not match payload")
-        );
+        ));
     }
 
     #[test]
