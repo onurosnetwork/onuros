@@ -29,25 +29,16 @@ impl BlockAggregator {
     /// Aggregates a batch of transactions from the mempool into a new block.
     pub fn aggregate_block(
         &mut self,
-        mempool: &Mempool,
-        max_batch_size: usize,
-        timestamp: u64,
+        _mempool: &Mempool,
+        _max_batch_size: usize,
+        _timestamp: u64,
     ) -> Result<Block, &'static str> {
-        let transactions = mempool.drain_batch(max_batch_size);
-        if transactions.is_empty() {
-            return Err("Cannot aggregate empty block: No pending transactions in mempool");
-        }
-
-        match self.build_block_from_transactions(&transactions, timestamp) {
-            Ok(block) => Ok(block),
-            Err(error) => {
-                // A failed proof/build must not silently discard drained transactions.
-                for tx in transactions {
-                    mempool.reinsert_orphaned(tx);
-                }
-                Err(error)
-            }
-        }
+        // Block production is disabled until genuine aggregate STARK proving
+        // and verification are integrated. Do not drain the mempool and then
+        // attempt a best-effort restoration: concurrent submissions could take
+        // a nullifier reservation while an admitted transaction is temporarily
+        // absent, making reinsert_orphaned fail and silently losing that tx.
+        Err("Block production is disabled: genuine aggregate STARK proving and verification are unavailable")
     }
 
     /// Builds a canonical block directly from a vector of validated transactions.
@@ -124,7 +115,9 @@ mod tests {
         assert!(error.contains("genuine aggregate STARK"));
         assert_eq!(aggregator.current_height(), 0);
         assert_eq!(aggregator.state_root(), initial_root);
-        assert_eq!(mempool.size(), 1, "failed block production must restore drained transactions");
+        assert_eq!(mempool.size(), 1, "disabled block production must leave the mempool untouched");
+        assert!(mempool.fast_preflight_check(&[tx.public_inputs.nullifier], fee).is_err(),
+            "the original nullifier reservation must remain active");
     }
 }
 
