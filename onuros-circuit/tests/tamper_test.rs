@@ -177,7 +177,7 @@ fn test_tamper_multi_slot_dummy_with_value_fails_stark() {
     )
     .expect("tx");
 
-    let mut trace_mat = generate_multi_slot_trace(&tx, 8).expect("valid multi-slot trace");
+    let mut trace_mat = generate_multi_slot_trace(&tx, 8);
     let config = create_stark_config(2, 16);
     let air = MultiSlotTransitionAir;
 
@@ -208,9 +208,14 @@ fn test_multi_slot_trace_rejects_values_outside_29_bit_total_range() {
         vec![(input, [0x3B; 32], proof)], vec![(output, [0u8; 64])],
         tree.root(), 10_000_000, &mut rng,
     ).expect("transaction construction");
+    let trace = generate_multi_slot_trace(&tx, 8);
+    let config = create_stark_config(2, 16);
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        prove(&config, &MultiSlotTransitionAir, trace, &[])
+    }));
     assert!(
-        generate_multi_slot_trace(&tx, 8).is_err(),
-        "multi-slot trace generation must reject totals that cannot be represented safely in the AIR"
+        result.is_err() || matches!(result, Ok(Err(_))),
+        "the AIR must reject totals that cannot be represented safely"
     );
 }
 
@@ -229,7 +234,7 @@ fn test_multi_slot_air_rejects_missing_final_row_marker() {
         vec![(input, [0x43; 32], proof)], vec![(output, [0u8; 64])],
         tree.root(), 100_000, &mut rng,
     ).expect("transaction");
-    let mut trace = generate_multi_slot_trace(&tx, 8).expect("trace");
+    let mut trace = generate_multi_slot_trace(&tx, 8);
     for row in 0..8 {
         trace.values[row * MULTI_SLOT_AIR_WIDTH + 5] = Val::new(0);
     }
