@@ -155,7 +155,6 @@ async fn main() {
         template_manager: template_manager.clone(),
         mini_pool: mini_pool.clone(),
         ws_sender: ws_sender.clone(),
-        address_notes: Arc::new(parking_lot::RwLock::new(std::collections::HashMap::new())),
     };
 
     let network = Arc::new(NetworkService::new(100));
