@@ -793,11 +793,7 @@ impl WormholeStore {
     pub fn get_note_commitment(&self, leaf_index: u64) -> Result<Option<[u8; 32]>, StorageError> {
         let read_tx = self.db.begin_read()?;
         let leaves_tab = read_tx.open_table(NOTE_LEAVES_TABLE)?;
-        let commitment = if let Some(entry) = leaves_tab.get(leaf_index)? {
-            Some(*entry.value())
-        } else {
-            None
-        };
+        let commitment = leaves_tab.get(leaf_index)?.map(|entry| *entry.value());
         Ok(commitment)
     }
 
