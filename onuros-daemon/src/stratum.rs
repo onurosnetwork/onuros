@@ -3,6 +3,7 @@
 //! Provides direct compatibility with GPU mining rigs, HiveOS, RaveOS, and ASIC hardware.
 
 use crate::types::WsNotification;
+use crate::circuit_prover::CircuitProver;
 use mayo_core::MayoAddress;
 use onuros_node::{MiniPoolCoordinator, ShareResult, TemplateManager};
 use onuros_storage::WormholeStore;
@@ -251,8 +252,34 @@ impl StratumServer {
                                 "Stratum worker {} SOLVED FULL CANONICAL BLOCK #{}! Rewarding {} pool contributors.",
                                 worker_name, solved_block.header.height, distribution.len()
                             );
+                            if let Err(reason) = CircuitProver::verify_block_stark_proof(&solved_block) {
+                                error!("Rejected Stratum block: proof verification unavailable: {}", reason);
+                                let res = StratumResponse {
+                                    id: req.id,
+                                    result: Some(serde_json::json!(false)),
+                                    error: Some(serde_json::json!([20, reason, null])),
+                                };
+                                if let Ok(mut json) = serde_json::to_string(&res) {
+                                    json.push('\n');
+                                    let _ = writer.write_all(json.as_bytes()).await;
+                                }
+                                continue;
+                            }
 
-                            let _ = self.store.commit_block(&solved_block);
+                            if let Err(error) = self.store.commit_block(&solved_block) {
+                                error!("Rejected Stratum block: storage commit failed: {}", error);
+                                let res = StratumResponse {
+                                    id: req.id,
+                                    result: Some(serde_json::json!(false)),
+                                    error: Some(serde_json::json!([20, "Block commit failed", null])),
+                                };
+                                if let Ok(mut json) = serde_json::to_string(&res) {
+                                    json.push('\n');
+                                    let _ = writer.write_all(json.as_bytes()).await;
+                                }
+                                continue;
+                            }
+
                             let _ = self.ws_sender.send(WsNotification::NewBlock(
                                 crate::types::BlockResponse::from(&solved_block),
                             ));
