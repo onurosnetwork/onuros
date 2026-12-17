@@ -265,7 +265,7 @@ fn test_multi_slot_air_rejects_early_final_row_marker() {
         vec![(input, [0x53; 32], proof)], vec![(output, [0u8; 64])],
         tree.root(), 100_000, &mut rng,
     ).expect("transaction");
-    let mut trace = generate_multi_slot_trace(&tx, 8).expect("trace");
+    let mut trace = generate_multi_slot_trace(&tx, 8);
     trace.values[5] = Val::new(1);
     let config = create_stark_config(2, 16);
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
