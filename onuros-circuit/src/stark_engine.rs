@@ -16,8 +16,7 @@ use p3_koala_bear::KoalaBear;
 use p3_matrix::dense::RowMajorMatrix;
 use p3_merkle_tree::MerkleTreeMmcs;
 use p3_symmetric::{CompressionFunctionFromHasher, SerializingHasher};
-use p3_uni_stark::{prove, verify, Proof, StarkConfig};
-use std::time::Instant;
+use p3_uni_stark::{Proof, StarkConfig};
 use onuros_protocol::WormholeTransaction;
 
 pub type Val = KoalaBear;
@@ -344,13 +343,14 @@ pub fn prove_and_verify_batch(
     // and Merkle membership to the proof's public inputs. A valid STARK for this
     // partial AIR must not be exposed as a transaction proof.
     let _ = (log_blowup, num_queries);
-    Err("Transaction-bound STARK proving is disabled until the complete transaction relation is constrained in-circuit")
+    Err("Transaction-bound STARK proving is disabled until the complete transaction relation is constrained in-circuit".to_string())
 
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use p3_uni_stark::{prove, verify};
     use mayo_core::MayoKeyPair;
     use onuros_protocol::{IncrementalMerkleTree, Note};
 
