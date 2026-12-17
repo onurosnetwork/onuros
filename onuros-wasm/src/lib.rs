@@ -233,10 +233,12 @@ pub extern "C" fn mine_pow_chunk(
             return nonce;
         }
         
-        nonce = nonce.wrapping_add(1);
-        if nonce == 0 {
-            nonce = 1;
-        }
+        // Never wrap within one work chunk: doing so would repeat nonce 1
+        // and waste work (or duplicate a nonce already tested by this call).
+        let Some(next_nonce) = nonce.checked_add(1) else {
+            break;
+        };
+        nonce = next_nonce;
     }
     
     0
@@ -376,7 +378,22 @@ pub extern "C" fn wasm_wallet_filter_matches(filter_ptr: *const u8, cm_ptr: *con
 
 #[cfg(test)]
 mod allocation_tests {
-    use super::{alloc_memory, free_memory};
+    use super::{alloc_memory, free_memory, mine_pow_chunk};
+
+    #[test]
+    fn wasm_miner_stops_before_nonce_wraparound() {
+        let mut header = [0u8; 160];
+        header[148..152].copy_from_slice(&0x0101_0000u32.to_le_bytes());
+
+        let found = mine_pow_chunk(header.as_mut_ptr(), 0x0101_0000, u64::MAX, 2);
+
+        assert_eq!(found, 0, "the deliberately difficult target should not be hit");
+        assert_eq!(
+            u64::from_le_bytes(header[152..160].try_into().expect("nonce bytes")),
+            u64::MAX,
+            "the chunk must stop at the nonce boundary instead of wrapping to 1",
+        );
+    }
 
     #[test]
     fn wasm_memory_allocation_pairs_exact_layout_and_rejects_invalid_size() {
