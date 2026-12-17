@@ -120,7 +120,7 @@ impl WalletState {
             };
 
             if let Some(leaf_index) = canonical_leaf_index {
-                let nullifier = note.derive_nullifier(&*secret);
+                let nullifier = note.derive_nullifier(&secret);
                 let is_spent = store.is_nullifier_spent(&nullifier)?;
                 spend_status.push((is_spent, true, leaf_index));
                 if !is_spent && tracked.pending_tx_hash_hex.is_empty() {
