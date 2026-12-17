@@ -552,7 +552,7 @@
           Devnet Real-Time Network Health &amp; Telemetry
         </div>
         <div style="font-family: var(--mono); font-size: 0.72rem; color: #86efac; background: rgba(16, 185, 129, 0.1); border: 1px solid rgba(16, 185, 129, 0.3); padding: 0.2rem 0.5rem; border-radius: 4px;">
-          Consensus: Onuros devnet • Reorg limit: 100 blocks • Proof finality: unavailable
+          Audit branch • P2P identity and proof verification incomplete • Block production disabled
         </div>
       </div>
       <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 0.85rem; font-size: 0.8rem;">
@@ -764,7 +764,7 @@
                 <div style="font-size: 0.72rem; color: var(--text-muted); text-transform: uppercase;">Privacy Status</div>
                 <div style="font-size: 1.1rem; font-weight: 700; color: #86efac; margin-top: 0.4rem; display: flex; align-items: center; gap: 0.4rem;">
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#86efac" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-                  100% Shielded (Zero Transparent)
+                  Shielded transfers unavailable on the audit branch
                 </div>
                 <div style="font-size: 0.72rem; color: var(--text-muted); margin-top: 0.2rem;">All balances cryptographically blinded</div>
               </div>
@@ -1188,7 +1188,7 @@
           <div style="background: rgba(15, 23, 42, 0.6); border: 1px solid rgba(255,255,255,0.06); border-radius: 10px; padding: 0.9rem;">
             <div style="font-size: 0.75rem; color: var(--text-muted); text-transform: uppercase;">Total PoW Cap</div>
             <div style="font-size: 1.15rem; font-weight: 700; color: #a78bfa; margin-top: 0.2rem;">25,228,800 ONRS</div>
-            <div style="font-size: 0.72rem; color: var(--text-muted); margin-top: 0.2rem;">100% of Main Supply</div>
+            <div style="font-size: 0.72rem; color: var(--text-muted); margin-top: 0.2rem;">Proposed supply model</div>
           </div>
           <div style="background: rgba(15, 23, 42, 0.6); border: 1px solid rgba(255,255,255,0.06); border-radius: 10px; padding: 0.9rem;">
             <div style="font-size: 0.75rem; color: var(--text-muted); text-transform: uppercase;">Mini-Pool Round Shares</div>
@@ -1298,7 +1298,7 @@
         <div>
           <h3 style="font-size: 1.2rem; margin-bottom: 0.5rem;">Genesis Consensus &amp; Halving Emission Audit</h3>
           <p style="color: var(--text-muted); font-size: 0.88rem;" id="genesis-fair-launch-def">
-            No premine, no presale, no instamine, no foundation tax; 100% of the 25,228,800 ONRS supply is mined publicly by proof-of-work validators across 26 halving eras.
+            The proposed tokenomics target no premine, no presale, no instamine, and no foundation tax. Live issuance has not been validated because block production is disabled.
           </p>
         </div>
 
@@ -1788,7 +1788,7 @@
               Payload Pruned (Stateless Node Mode Active)
             </div>
             <p style="color: #cbd5e1; font-size: 0.8rem; margin: 0; line-height: 1.5;">
-              This block was committed under historical maturity (&gt; 1,000 blocks deep). Raw transaction payloads and intermediate witnesses have been safely purged to bound node disk footprint below 2 GB. The canonical 160-byte <code>BlockHeader</code>, PoW nonce, and state root remain 100% cryptographically verified and immutable.
+              This panel describes a pruned archival-data model. Payload availability, pruning guarantees, and consensus validity cannot be inferred from this UI; the current audit branch does not run a canonical block validator.
             </p>
           </div>
         `;
