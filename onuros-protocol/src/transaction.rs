@@ -41,6 +41,8 @@ impl core::fmt::Debug for WormholeTransaction {
 
 impl WormholeTransaction {
     /// Builds and signs a new Wormhole transaction.
+    // Keep the protocol constructor's explicit witness fields visible at call sites.
+    #[allow(clippy::too_many_arguments)]
     pub fn create<R: CryptoRng>(
         keypair: &MayoKeyPair,
         spending_secret: [u8; 32],
