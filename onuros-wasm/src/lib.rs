@@ -59,7 +59,7 @@ pub extern "C" fn alloc_memory(len: usize) -> *mut u8 {
 /// Releases memory returned by alloc_memory. The pointer and exact allocation
 /// length are supplied by the caller; mismatched lengths violate this FFI contract.
 #[no_mangle]
-pub extern "C" fn free_memory(ptr: *mut u8, len: usize) {
+pub unsafe extern "C" fn free_memory(ptr: *mut u8, len: usize) {
     if ptr.is_null() || len == 0 {
         return;
     }
@@ -75,7 +75,7 @@ pub extern "C" fn free_memory(ptr: *mut u8, len: usize) {
 /// Verifies a CheckpointProof JSON byte buffer in-place.
 /// Returns 1 on cryptographic verification success, 0 on invalid proof or failure.
 #[no_mangle]
-pub extern "C" fn verify_checkpoint_bytes(ptr: *const u8, len: usize) -> u32 {
+pub unsafe extern "C" fn verify_checkpoint_bytes(ptr: *const u8, len: usize) -> u32 {
     if ptr.is_null() || len == 0 || len > MAX_WASM_JSON_BYTES {
         return 0;
     }
@@ -177,7 +177,7 @@ fn is_valid_compact_target(bits: u32) -> bool {
 /// Takes a pointer to a 160-byte block header, the target bits, the starting nonce, and the number of iterations.
 /// Returns the winning nonce if found, or 0 if not found.
 #[no_mangle]
-pub extern "C" fn mine_pow_chunk(
+pub unsafe extern "C" fn mine_pow_chunk(
     header_ptr: *mut u8,
     target_bits: u32,
     start_nonce: u64,
@@ -261,7 +261,7 @@ fn string_to_ptr(s: String) -> *mut u8 {
 
 /// Safely frees a string allocated by the WASM module.
 #[no_mangle]
-pub extern "C" fn free_string(ptr: *mut u8) {
+pub unsafe extern "C" fn free_string(ptr: *mut u8) {
     if !ptr.is_null() {
         // SAFETY: caller must pass a pointer returned by string_to_ptr.
         unsafe {
@@ -298,7 +298,7 @@ pub extern "C" fn wasm_wallet_create_account() -> *mut u8 {
 
 /// Restores an account from decrypted 32-byte master entropy.
 #[no_mangle]
-pub extern "C" fn wasm_wallet_restore_account(entropy_ptr: *const u8) -> *mut u8 {
+pub unsafe extern "C" fn wasm_wallet_restore_account(entropy_ptr: *const u8) -> *mut u8 {
     if entropy_ptr.is_null() {
         return string_to_ptr("{\"error\":\"Null entropy pointer\"}".to_string());
     }
@@ -341,7 +341,7 @@ pub extern "C" fn wasm_wallet_create_transfer(
 /// Tests whether the custom 32-byte Onuros compact filter matches a note commitment.
 /// Returns 1 if matched, 0 if definitely not in the block.
 #[no_mangle]
-pub extern "C" fn wasm_wallet_filter_matches(filter_ptr: *const u8, cm_ptr: *const u8) -> u32 {
+pub unsafe extern "C" fn wasm_wallet_filter_matches(filter_ptr: *const u8, cm_ptr: *const u8) -> u32 {
     if filter_ptr.is_null() || cm_ptr.is_null() {
         return 0;
     }
@@ -382,7 +382,7 @@ mod allocation_tests {
     #[test]
     fn unavailable_checkpoint_stub_never_dereferences_caller_pointer() {
         assert_eq!(
-            super::verify_current_tip_checkpoint(0, 1, 1usize as *const u8, 1),
+            super::verify_current_tip_checkpoint(0, 1, std::ptr::dangling::<u8>(), 1),
             0,
         );
     }
