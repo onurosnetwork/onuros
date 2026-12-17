@@ -3,8 +3,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use tempfile::tempdir;
 use tokio::net::TcpListener;
-use tokio::sync::broadcast;
-use onuros_daemon::{create_router, AppState, WsNotification};
+use onuros_daemon::{create_router, AppState};
 use onuros_node::block::{Block, BlockHeader};
 use onuros_node::fork_choice::ForkChoiceSelector;
 use onuros_node::mining::INITIAL_TARGET_BITS;
@@ -27,14 +26,7 @@ async fn spawn_test_node(port: u16) -> TestNodeInstance {
     let db_path = dir.path().join("node.redb");
     let store = WormholeStore::open(&db_path).expect("open store");
     let mempool = Arc::new(Mempool::new());
-    let (ws_sender, _) = broadcast::channel::<WsNotification>(100);
-
-    let state = AppState {
-        store: store.clone(),
-        mempool: mempool.clone(),
-        ws_sender,
-        address_notes: Arc::new(parking_lot::RwLock::new(std::collections::HashMap::new())),
-    };
+    let state = AppState::new_test(store.clone(), mempool.clone());
 
     let app = create_router(state);
     let addr = SocketAddr::from(([127, 0, 0, 1], port));
