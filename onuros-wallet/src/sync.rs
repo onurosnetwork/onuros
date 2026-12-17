@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 use onuros_protocol::Note;
 use onuros_storage::{StorageError, WormholeStore};
+use zeroize::{Zeroize, Zeroizing};
 
 /// An owned note tracked by the local wallet.
 #[derive(Clone, Serialize, Deserialize)]
@@ -41,20 +42,25 @@ impl TrackedNote {
     }
 
     pub fn to_note(&self, owner: mayo_core::MayoAddress) -> Result<(Note, [u8; 32]), &'static str> {
-        let blinding_bytes = hex::decode(&self.blinding_hex).map_err(|_| "Invalid blinding hex")?;
-        let secret_bytes = hex::decode(&self.spending_secret_hex).map_err(|_| "Invalid secret hex")?;
-
-        if blinding_bytes.len() != 32 || secret_bytes.len() != 32 {
-            return Err("Invalid note byte lengths");
+        // Decode directly into fixed-size buffers. Avoid heap-allocated Vec copies
+        // of note openings and spending secrets that would otherwise be dropped
+        // without being wiped.
+        let mut blinding = [0u8; 32];
+        if hex::decode_to_slice(&self.blinding_hex, &mut blinding).is_err() {
+            blinding.zeroize();
+            return Err("Invalid blinding encoding or length");
         }
 
-        let mut blinding = [0u8; 32];
-        blinding.copy_from_slice(&blinding_bytes);
-
         let mut secret = [0u8; 32];
-        secret.copy_from_slice(&secret_bytes);
+        if hex::decode_to_slice(&self.spending_secret_hex, &mut secret).is_err() {
+            blinding.zeroize();
+            secret.zeroize();
+            return Err("Invalid spending-secret encoding or length");
+        }
 
-        Ok((Note::new(owner, self.value, blinding), secret))
+        let note = Note::new(owner, self.value, blinding);
+        blinding.zeroize();
+        Ok((note, secret))
     }
 }
 
@@ -104,6 +110,7 @@ impl WalletState {
             let (note, secret) = tracked
                 .to_note(owner)
                 .map_err(|_| StorageError::InconsistentState("Invalid tracked wallet note encoding"))?;
+            let secret = Zeroizing::new(secret);
             let commitment = note.commitment();
             let indexed_commitment = store.get_note_commitment(tracked.leaf_index)?;
             let canonical_leaf_index = if indexed_commitment == Some(commitment) {
@@ -113,7 +120,7 @@ impl WalletState {
             };
 
             if let Some(leaf_index) = canonical_leaf_index {
-                let nullifier = note.derive_nullifier(&secret);
+                let nullifier = note.derive_nullifier(&*secret);
                 let is_spent = store.is_nullifier_spent(&nullifier)?;
                 spend_status.push((is_spent, true, leaf_index));
                 if !is_spent && tracked.pending_tx_hash_hex.is_empty() {
@@ -144,6 +151,7 @@ impl WalletState {
             blinding.copy_from_slice(&blinding_bytes);
             let mut secret = [0u8; 32];
             secret.copy_from_slice(&secret_bytes);
+            let secret = Zeroizing::new(secret);
             let note = Note::new(owner, pending.value, blinding);
             let commitment = note.commitment();
             if hex::encode(commitment) != pending.commitment_hex {
@@ -151,14 +159,14 @@ impl WalletState {
             }
 
             if let Some(leaf_index) = store.get_leaf_index_by_commitment(&commitment)? {
-                let nullifier = note.derive_nullifier(&secret);
+                let nullifier = note.derive_nullifier(&*secret);
                 let is_spent = store.is_nullifier_spent(&nullifier)?;
                 if !is_spent {
                     total_spendable = total_spendable
                         .checked_add(pending.value)
                         .ok_or(StorageError::InconsistentState("Wallet spendable balance overflow"))?;
                 }
-                let mut tracked = TrackedNote::new(pending.value, blinding, secret, leaf_index);
+                let mut tracked = TrackedNote::new(pending.value, blinding, *secret, leaf_index);
                 tracked.is_spent = is_spent;
                 confirmed_changes.push(tracked);
             } else {
