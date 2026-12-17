@@ -1,4 +1,4 @@
-//! Wormhole CLI: Hardened Terminal Interface with Stdin/Env Password & RPC Client
+//! Wormhole CLI: Hardened Terminal Interface with Private Stdin Password & RPC Client
 
 use std::env;
 use std::fs::{self, OpenOptions};
@@ -151,6 +151,10 @@ fn main() {
                 println!("Error: Missing vault_path");
                 return;
             }
+            if args.len() > 3 {
+                eprintln!("Do not pass wallet passwords as command-line arguments; enter them at the prompt.");
+                return;
+            }
             let path = &args[2];
             let mut password = resolve_password();
 
@@ -170,6 +174,10 @@ fn main() {
         "address" => {
             if args.len() < 3 {
                 println!("Error: Missing vault_path");
+                return;
+            }
+            if args.len() > 3 {
+                eprintln!("Do not pass wallet passwords as command-line arguments; enter them at the prompt.");
                 return;
             }
             let path = &args[2];
