@@ -40,9 +40,13 @@ impl WalletAccount {
         let mut hasher = blake3::Hasher::new();
         hasher.update(b"ONRS_ACCOUNT_KEYPAIR_V1");
         hasher.update(seed.as_bytes());
-        let derived_seed = *hasher.finalize().as_bytes();
+        let mut derived_seed = *hasher.finalize().as_bytes();
 
-        let keypair = MayoKeyPair::from_seed(&derived_seed)?;
+        // The keypair retains its own protected key material; erase this
+        // temporary derivation buffer on both success and key-construction failure.
+        let keypair_result = MayoKeyPair::from_seed(&derived_seed);
+        derived_seed.zeroize();
+        let keypair = keypair_result?;
 
         // Derive Incoming Viewing Key (IVK)
         let mut ivk_hasher = blake3::Hasher::new();
