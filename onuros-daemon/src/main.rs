@@ -168,7 +168,7 @@ async fn main() {
 
     // Stratum is disabled while block-template generation and proof verification
     // are unavailable. Do not advertise a mining endpoint that cannot safely commit.
-    info!("Stratum listener disabled pending complete block-proof verification");
+    info!("Stratum listener disabled on configured port {} pending complete block-proof verification", cfg.stratum_port);
 
     // Background template generator & 24/7 consensus solver with Mini-Pool distribution
     if cfg.mine {
