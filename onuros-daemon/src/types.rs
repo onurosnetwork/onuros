@@ -277,3 +277,26 @@ pub struct PoolStatsResponse {
     pub share_target_bits: u32,
 }
 
+
+#[cfg(test)]
+mod scanned_note_serialization_tests {
+    use super::ScannedNoteDto;
+
+    #[test]
+    fn public_scan_dto_never_serializes_private_note_secrets() {
+        let note = ScannedNoteDto {
+            id: 1,
+            value: 10,
+            commitment_hex: "public-commitment".to_string(),
+            tx_hash: "public-tx".to_string(),
+            timestamp: 1,
+            blinding_hex: "private-blinding".to_string(),
+            spending_secret_hex: "private-spending-secret".to_string(),
+            leaf_index: 0,
+        };
+
+        let encoded = serde_json::to_string(&note).expect("serialize public scan dto");
+        assert!(!encoded.contains("private-blinding"));
+        assert!(!encoded.contains("private-spending-secret"));
+    }
+}
