@@ -17,6 +17,9 @@ use onuros_protocol::MerkleProof;
 pub const MAX_REORG_DEPTH: u64 = 100;
 /// Maximum number of compact filters returned by one storage query.
 pub const MAX_FILTER_BATCH: u64 = 10_000;
+pub const MAX_HEADER_BATCH: usize = 10_000;
+/// The persistent Merkle tree has exactly 32 addressable leaf-index bits.
+pub const MAX_NOTE_COUNT: u64 = 1u64 << 32;
 
 #[derive(Error, Debug)]
 pub enum StorageError {
@@ -171,6 +174,19 @@ impl WormholeStore {
                 }
                 None => 0u64,
             };
+
+            // The tree has 2^32 leaves. Reject overflow/capacity exhaustion before
+            // writing nullifiers or any other index into the transaction.
+            let transaction_note_count = u64::try_from(block.public_inputs.len())
+                .map_err(|_| StorageError::InvalidRange("block note count does not fit u64"))?
+                .checked_add(u64::from(block.header.coinbase_commitment != [0u8; 32]))
+                .ok_or(StorageError::InvalidRange("block note count overflow"))?;
+            let resulting_note_count = prior_note_count
+                .checked_add(transaction_note_count)
+                .ok_or(StorageError::InvalidRange("Merkle note count overflow"))?;
+            if resulting_note_count > MAX_NOTE_COUNT {
+                return Err(StorageError::InvalidRange("32-level Merkle tree capacity exceeded"));
+            }
 
             // 2. Verify no nullifiers were already spent (double-spend protection)
             let mut spent_nullifiers = Vec::with_capacity(block.public_inputs.len());
@@ -451,6 +467,9 @@ impl WormholeStore {
 
         if current_height == 0 || count == 0 {
             return Ok(Vec::new());
+        }
+        if count > MAX_HEADER_BATCH {
+            return Err(StorageError::InvalidRange("header batch exceeds maximum"));
         }
 
         let count_u64 = u64::try_from(count)
@@ -949,6 +968,72 @@ mod tests {
         ));
         assert!(matches!(
             store.get_block_filters(1, MAX_FILTER_BATCH + 1),
+            Err(StorageError::InvalidRange(_))
+        ));
+    }
+
+    #[test]
+    fn rejects_merkle_tree_capacity_exhaustion_before_any_block_writes() {
+        let store = WormholeStore::open_ephemeral().expect("open store");
+        let write_tx = store.db.begin_write().unwrap();
+        {
+            let mut meta = write_tx.open_table(METADATA_TABLE).unwrap();
+            meta.insert(META_NOTE_COUNT, &MAX_NOTE_COUNT.to_le_bytes() as &[u8]).unwrap();
+        }
+        write_tx.commit().unwrap();
+
+        let nullifier = [0xE1; 32];
+        let block = Block {
+            header: BlockHeader {
+                previous_hash: [0; 32],
+                height: 1,
+                timestamp: 1_700_000_005,
+                state_root: [0; 32],
+                transactions_count: 1,
+                aggregate_proof_hash: [0; 32],
+                coinbase_commitment: [0; 32],
+                target_bits: 0x1f07ffff,
+                nonce: 1,
+            },
+            public_inputs: vec![WormholePublicInputs {
+                anchor: [0; 32],
+                nullifier,
+                output_commitment: [0xE2; 32],
+                fee: 1,
+                flags: 0,
+            }],
+            aggregate_proof: vec![],
+        };
+        assert!(matches!(
+            store.commit_block(&block),
+            Err(StorageError::InvalidRange("32-level Merkle tree capacity exceeded"))
+        ));
+        assert_eq!(store.get_chain_tip().unwrap(), None);
+        assert!(!store.is_nullifier_spent(&nullifier).unwrap());
+        assert!(store.get_block_by_height(1).unwrap().is_none());
+    }
+
+    #[test]
+    fn header_batch_query_rejects_unbounded_allocation() {
+        let store = WormholeStore::open_ephemeral().expect("open store");
+        let block = Block {
+            header: BlockHeader {
+                previous_hash: [0; 32],
+                height: 1,
+                timestamp: 1_700_000_005,
+                state_root: [0; 32],
+                transactions_count: 0,
+                aggregate_proof_hash: [0; 32],
+                coinbase_commitment: [0; 32],
+                target_bits: 0x1f07ffff,
+                nonce: 1,
+            },
+            public_inputs: vec![],
+            aggregate_proof: vec![],
+        };
+        store.commit_block(&block).unwrap();
+        assert!(matches!(
+            store.get_recent_headers(MAX_HEADER_BATCH + 1),
             Err(StorageError::InvalidRange(_))
         ));
     }
