@@ -366,6 +366,10 @@ pub async fn start_p2p_listener(
                     continue;
                 }
             };
+            if network.peer_manager.is_source_ip_banned(addr.ip()) {
+                drop(stream);
+                continue;
+            }
             let permit = match inbound_slots.clone().try_acquire_owned() {
                 Ok(permit) => permit,
                 Err(_) => {
