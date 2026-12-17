@@ -241,7 +241,7 @@ fn test_edge_case_double_spend_rejection() {
             nonce: 0,
             coinbase_commitment: [0u8; 32],
         },
-        public_inputs: vec![pi.clone()],
+        public_inputs: vec![pi],
         aggregate_proof: vec![0],
     };
     block1.header.state_root = store.preview_state_root(&block1.public_inputs, &block1.header.coinbase_commitment).expect("preview post-block state root");
