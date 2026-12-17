@@ -205,7 +205,7 @@ async fn test_four_node_live_tcp_testbed_and_deep_nested_reorg() {
     };
     template_mgr.update_template(t1.clone());
     let (v1, work1) = template_mgr.get_active_work().unwrap();
-    let mined = work1.mine_solution(0, 10_000).unwrap();
+    let mined = work1.mine_solution([0; 32], 0, 10_000).unwrap();
 
     // New block arrives rapidly -> template version increments to 2
     let mut t2 = t1;
