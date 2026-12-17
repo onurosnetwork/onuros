@@ -6,12 +6,12 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::broadcast;
-use tracing::{error, info};
+use tracing::{error, info, warn};
 use onuros_daemon::{create_router, AppState, BlockAssemblerService, BlockResponse, StratumServer, WsNotification};
 use onuros_node::{
     spawn_outbound_peer_worker, start_p2p_listener, Mempool, NetworkService,
 };
-use onuros_storage::{encode_block, WormholeStore};
+use onuros_storage::WormholeStore;
 
 struct DaemonConfig {
     rpc_port: u16,
@@ -159,75 +159,12 @@ async fn main() {
         faucet_rate_limiter: Arc::new(parking_lot::RwLock::new(std::collections::HashMap::new())),
     };
 
-    let network = Arc::new(NetworkService::new(100));
-
-    // Tip getter
-    let store_for_tip = store.clone();
-    let tip_getter = Arc::new(move || -> (u64, [u8; 32]) {
-        store_for_tip
-            .get_chain_tip()
-            .ok()
-            .flatten()
-            .unwrap_or((0, [0u8; 32]))
-    });
-
-    // Block import is disabled until complete consensus validation and a genuine
-    // aggregate-proof verifier are available. Storage invariants are not consensus.
-    let on_block_received = Arc::new(move |_block_bytes: Vec<u8>| -> bool {
-        error!("Rejected peer block: consensus and aggregate-proof verification are unavailable");
-        false
-    });
-
-    // Get blocks callback (for syncing connecting peers)
-    let store_for_get = store.clone();
-    let on_get_blocks = Arc::new(move |start_h: u64, max_cnt: u32| -> Vec<Vec<u8>> {
-        let mut list = Vec::new();
-        for h in start_h..(start_h + max_cnt as u64) {
-            if let Ok(Some(b)) = store_for_get.get_block_by_height(h) {
-                list.push(encode_block(&b));
-            } else {
-                break;
-            }
-        }
-        list
-    });
-
-    // Transaction relay admission is disabled until canonical validation is wired
-    // into the mempool. Never acknowledge an unvalidated peer transaction.
-    let on_tx_received = Arc::new(move |_tx_bytes: Vec<u8>| -> bool {
-        error!("Rejected peer transaction: canonical transaction validation is unavailable");
-        false
-    });
-
-    // Start P2P TCP Listener
-    let p2p_bind = format!("{}:{}", cfg.bind_ip, cfg.p2p_port);
-    let local_id = format!("wormhole-node-{}", cfg.p2p_port);
-    start_p2p_listener(
-        &p2p_bind,
-        local_id.clone(),
-        tip_getter.clone(),
-        network.clone(),
-        on_block_received.clone(),
-        on_get_blocks.clone(),
-        on_tx_received.clone(),
-    )
-    .await
-    .expect("Failed to bind P2P port");
-    info!("Wormhole P2P listening on {}", p2p_bind);
-
-    // Connect configured outbound peers
-    for peer in &cfg.peers {
-        spawn_outbound_peer_worker(
-            peer.clone(),
-            local_id.clone(),
-            tip_getter.clone(),
-            network.clone(),
-            on_block_received.clone(),
-            on_get_blocks.clone(),
-            on_tx_received.clone(),
-        );
-        info!("Spawned outbound P2P worker for peer {}", peer);
+    // P2P is disabled until peers prove possession of persistent, trusted
+    // cryptographic identities. A caller-selected node name is not authentication.
+    if !cfg.peers.is_empty() {
+        warn!("Ignoring configured peers: P2P is disabled until authenticated peer identities are implemented");
     }
+    info!("P2P listener disabled pending authenticated peer identity protocol");
 
     // Stratum v1/v2 TCP Mining Bridge on Port 3333
     let stratum_bind = format!("{}:{}", cfg.bind_ip, cfg.stratum_port);
