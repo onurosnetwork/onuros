@@ -144,6 +144,39 @@ async fn test_daemon_rpc_endpoints_and_block_production() {
         .unwrap();
     assert_eq!(mining_submit_response.status(), StatusCode::SERVICE_UNAVAILABLE);
 
+    // Do not report synthetic epoch proof status or invented performance telemetry.
+    let epoch_response = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/v1/chain/epoch/1")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(epoch_response.status(), StatusCode::SERVICE_UNAVAILABLE);
+
+    let stats_response = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/v1/network/stats")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(stats_response.status(), StatusCode::OK);
+    let stats_body = axum::body::to_bytes(stats_response.into_body(), 100_000).await.unwrap();
+    let stats_json: serde_json::Value = serde_json::from_slice(&stats_body).unwrap();
+    assert!(stats_json["average_block_time_secs"].is_null());
+    assert!(stats_json["current_target_bits"].is_null());
+    assert!(stats_json["estimated_network_hashrate_mhs"].is_null());
+    assert!(stats_json["devnet_orphan_rate_pct"].is_null());
+    assert!(stats_json["in_circuit_proving_time_ms"].is_null());
+    assert!(stats_json["client_verification_time_ms"].is_null());
+
     // 7. Test POST /v1/chain/checkpoint/verify
     let cp = onuros_protocol::CheckpointProof::create(0, 10, [0; 32], [1; 32], [2; 32], 50);
     let cp_response = app
