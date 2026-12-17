@@ -242,7 +242,22 @@ async fn test_daemon_rpc_endpoints_and_block_production_disabled() {
         .await
         .unwrap();
 
-    assert_eq!(cp_response.status(), StatusCode::OK);
+    assert_eq!(cp_response.status(), StatusCode::BAD_REQUEST);
+
+    // Address-only note discovery must not disclose private note metadata.
+    let scan_response = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/v1/wallet/notes/scan")
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"address":"ONRS_0000000000000000000000000000000000000000000000000000000000000000"}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(scan_response.status(), StatusCode::SERVICE_UNAVAILABLE);
 
     // 9. Test POST /v1/wallet/notes/fuzzy-scan
     let fuzzy_query = onuros_protocol::FuzzySyncQuery {
@@ -263,6 +278,6 @@ async fn test_daemon_rpc_endpoints_and_block_production_disabled() {
         .await
         .unwrap();
 
-    assert_eq!(fuzzy_response.status(), StatusCode::OK);
+    assert_eq!(fuzzy_response.status(), StatusCode::SERVICE_UNAVAILABLE);
 }
 
