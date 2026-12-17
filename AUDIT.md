@@ -57,3 +57,73 @@ This document provides a transparent, auditable breakdown of what is cryptograph
 
 
 | **Tiered Transaction Host Validation** | **Hardening committed — validation pending** | Enforces tier-sized nullifier and output-commitment vectors before indexing, rejects unsupported flags, and uses checked arithmetic for input/output totals and fee addition. | Added malformed-vector and unsupported-flag regression tests; CI validation pending. Dummy-slot statement binding and full transaction AIR binding remain open. |
+
+---
+
+## 3. Follow-up Security Audit — 2026-12-17
+
+This section records the current code-path review of the three active workstreams. It supersedes any older wording above that could imply these features are production-ready.
+
+### 3.1 P2P identity authentication and replay protection
+
+**Status: NOT IMPLEMENTED — do not treat the current Hello handshake as authenticated.**
+
+Evidence:
+- `onuros-node/src/p2p/message.rs`: protocol v1 Hello carries a caller-selected `node_id`, protocol version, network magic, tip height, and tip hash. It carries no public key, challenge, signature, or session transcript.
+- `onuros-node/src/p2p/transport.rs`: `valid_node_id` checks only string syntax. The supplied identity is not cryptographically authenticated. Peer-manager keys are transport socket addresses, not stable cryptographic identities.
+- The current handshake therefore provides protocol compatibility and peer-tip exchange only. It does not prevent an active intermediary from substituting an identity, prove continuity across reconnects, or provide replay protection.
+
+Available cryptographic building block:
+- The pinned MAYO-3 dependency exposes `MayoKeyPair`, `MayoPublicKey`, `MayoSecretKey`, and `MayoSignature`. The wrapper uses a 32-byte seed, a 2,986-byte public key, and a 681-byte signature.
+- Merely signing a fresh challenge with an unpinned ephemeral key is not sufficient peer authentication: an active intermediary can present its own key. A stable identity needs a protected persistent node key and a trusted binding to the expected peer key.
+
+Required protocol work before enabling authenticated peers:
+1. Define protocol v2 with a mutual challenge-response exchange. Both fresh nonces, both public keys, network magic, protocol version, and connection roles must be bound into one domain-separated transcript; both sides sign the same canonical transcript.
+2. Persist node identity seeds safely (exclusive file creation, restrictive permissions, symlink protection, atomic write, and zeroization) and derive the public-key fingerprint.
+3. Add explicit peer-key pinning or a separately specified trust/discovery model. Do not silently use trust-on-first-use as protection against first-connection interception.
+4. Reject replayed, missing, malformed, mismatched, or wrong-network authentication messages before registering a peer. Bound authentication work and payload sizes.
+5. Add cross-connection replay, wrong-key, wrong-network, downgrade, and active-intermediary tests.
+
+**Current protection:** source-IP and connection-level abuse controls remain active. They are rate/abuse controls, not cryptographic identity authentication. Do not claim authenticated P2P until protocol v2 and peer-key trust are implemented and tested.
+
+### 3.2 Genuine recursive STARK proving and verification
+
+**Status: NOT IMPLEMENTED — all consensus and checkpoint entrypoints must remain fail-closed.**
+
+Evidence:
+- `onuros-circuit/src/recursive_air.rs` explicitly documents that child proof bytes, commitments, transcript challenges, FRI queries, Merkle authentication paths, and authenticated out-of-domain evaluations are absent. The `is_valid` and `ood_quotient` columns are witness-supplied claims.
+- `onuros-circuit/src/stark_engine.rs`: `generate_recursive_trace` is a continuity-only demonstration trace. `prove_recursive_aggregation` and `prove_checkpoint_recursive` return errors; checkpoint verification delegates to the unavailable protocol verifier.
+- `onuros-protocol/src/checkpoint.rs`: `verify_checkpoint` always rejects because no recursive verifier is wired in. `create` creates a statement with empty proof bytes, not a valid checkpoint.
+- `onuros-daemon/src/circuit_prover.rs`: aggregate block proving and production block-proof verification return errors.
+
+Required work before enabling recursive proofs:
+1. Freeze a versioned child-proof and public-statement encoding, including all transcript parameters and domain separators.
+2. Implement an in-circuit verifier for the exact pinned Plonky3/KoalaBear proof system: commitment authentication, Fiat–Shamir transcript, OOD checks, FRI folding/query checks, Merkle paths, and child-statement binding.
+3. Bind the recursive statement to every required consensus transition: parent/child roots, heights, transaction/nullifier accumulators, fees/rewards, and network/version context.
+4. Prove soundness against malformed encodings, altered commitments, invalid FRI paths, replayed child proofs, wrong public statements, and boundary values.
+5. Independently review the construction and measure prover/verifier cost before changing any fail-closed guard.
+
+Do not replace witness-supplied flags with host-side booleans, placeholder bytes, or a hash-only check. Those do not implement recursive proof verification.
+
+### 3.3 Consensus block-import and storage commit boundaries
+
+**Status: NETWORK IMPORTS FAIL CLOSED; low-level storage remains a structural primitive.**
+
+Production path review:
+- `onuros-daemon/src/main.rs`: the live P2P block callback rejects every received block while production aggregate-STARK verification is unavailable. The transaction callback likewise rejects every received transaction while complete production transaction verification/admission is unavailable.
+- `onuros-daemon/src/server.rs`: the mining-submit route checks the miner solution, recomputes the state root, calls `CircuitProver::verify_block_stark_proof`, and only then calls `WormholeStore::commit_block`. The verifier currently returns an error, so this production path cannot commit a block.
+- `onuros-daemon/src/assembler.rs`: direct block production is disabled; template generation fails when genuine aggregate proof generation is unavailable.
+- `onuros-daemon/src/main.rs`: Stratum is not opened. The Stratum server's authorization path remains disabled.
+- `onuros-storage/src/store.rs`: `commit_block` enforces append-only height/hash continuity, transaction count, duplicate/spent nullifiers, output/coinbase uniqueness, and recomputed state root. Its own comments correctly state that it does **not** verify PoW, DAA, timestamp rules, transaction signatures/semantics, or aggregate proofs.
+
+Security boundary:
+- Storage consistency checks are not a substitute for consensus validation. `commit_block` is a public low-level storage API and must only be called by a trusted import path after full consensus validation.
+- The currently inspected production daemon has one commit call, in the guarded mining-submit route. P2P imports reject before reaching storage. Storage unit tests call the primitive directly to test database invariants; those tests do not establish consensus validity.
+- A future P2P import implementation must validate network/genesis identity, exact parent and height, DAA target, MTP/future timestamp bounds, PoW, full transaction validity and proof relation, coinbase/reward/fee rules, and the canonical post-state root before commit. It must not trust peer-supplied state roots or proof hashes.
+- A future checkpoint/snapshot import must independently authenticate the terminal header and difficulty context; the current checkpoint format cannot anchor post-checkpoint DAA history and remains rejected.
+
+**No consensus bypass was enabled by this follow-up.** P2P imports, transaction imports, recursive checkpoints, aggregate proof generation, and production aggregate proof verification remain disabled until their complete validation paths exist.
+
+### 3.4 Verification status
+
+The latest observed CI run at the time of this audit update is run #639 on the audit branch. It was still in progress; no passing result is claimed here. All changes in this section are audit findings and implementation prerequisites, not a claim that the three workstreams are complete.
