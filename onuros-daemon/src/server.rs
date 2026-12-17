@@ -408,26 +408,16 @@ async fn get_block_filters_route(
 
 /// POST /v1/wallet/notes/scan
 async fn scan_notes_for_address(
-    State(state): State<AppState>,
-    Json(payload): Json<NoteScanRequest>,
+    State(_state): State<AppState>,
+    Json(_payload): Json<NoteScanRequest>,
 ) -> Result<Json<NoteScanResponse>, (StatusCode, String)> {
-    let total_notes = state
-        .store
-        .get_note_count()
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    let state_root = state
-        .store
-        .get_state_root()
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-
-    let notes = state.address_notes.read().get(&payload.address).cloned().unwrap_or_default();
-
-    Ok(Json(NoteScanResponse {
-        address: payload.address,
-        notes,
-        total_notes_in_state: total_notes,
-        current_state_root: hex::encode(state_root),
-    }))
+    // Address-only lookup would disclose private note metadata and blinding
+    // material to anyone who knows an address. Ownership challenge/response
+    // and anti-enumeration protections are not implemented.
+    Err((
+        StatusCode::SERVICE_UNAVAILABLE,
+        "Address note scanning is disabled until authenticated privacy-preserving note discovery is implemented".to_string(),
+    ))
 }
 
 /// POST /v1/wallet/notes/fuzzy-scan
