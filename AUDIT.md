@@ -11,6 +11,7 @@
 - HTTP mining-work, mining-submit, and pool-share endpoints return HTTP 503.
 - Faucet issuance returns an error until a network-specific issuance authority and consensus-enforced issuance policy exist.
 - Compliance verification and Proof of Innocence generation/verification are disabled. The previous implementation used a synthetic proof frame and metadata checks, not a cryptographic STARK proof.
+- Epoch proof retrieval is disabled until real epoch proof generation and verification exist. Network telemetry no longer fills unknown orphan rate, proving latency, verification latency, hashrate, block time, or target bits with fabricated defaults; unavailable measurements are returned as `null`.
 - Partial transaction-batch STARK proving and block/aggregate proof verification fail closed. A proof API that always rejects is containment, not a working verifier.
 - Block commits through the RPC mining/pool paths are not reachable while these services are disabled; proof verification also rejects before those paths could commit.
 
