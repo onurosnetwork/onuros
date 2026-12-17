@@ -206,6 +206,16 @@ impl WormholeStore {
                 note_count += 1;
             }
 
+            // A coinbase commitment is a unique note identity. Never overwrite an
+            // existing maturity-index entry with a later height.
+            if block.header.coinbase_commitment != [0u8; 32] {
+                if coinbase_tab.get(&block.header.coinbase_commitment)?.is_some() {
+                    return Err(StorageError::InvalidChainExtension(
+                        "coinbase commitment already exists",
+                    ));
+                }
+            }
+
             // Append coinbase note commitment if non-zero
             if block.header.coinbase_commitment != [0u8; 32] {
                 coinbase_tab.insert(&block.header.coinbase_commitment, block.header.height)?;
@@ -863,6 +873,52 @@ mod tests {
         let valid_second = make_block(2, first.header.hash());
         store.commit_block(&valid_second).expect("valid extension");
         assert_eq!(store.get_chain_tip().unwrap().unwrap().0, 2);
+    }
+
+    #[test]
+    fn rejects_duplicate_coinbase_commitment_without_overwriting_maturity_index() {
+        let store = WormholeStore::open_ephemeral().expect("open store");
+        let commitment = [0xC7; 32];
+        let first = Block {
+            header: BlockHeader {
+                previous_hash: [0; 32],
+                height: 1,
+                timestamp: 1_700_000_001,
+                state_root: [0; 32],
+                transactions_count: 0,
+                aggregate_proof_hash: [0; 32],
+                coinbase_commitment: commitment,
+                target_bits: 0x1f07ffff,
+                nonce: 1,
+            },
+            public_inputs: vec![],
+            aggregate_proof: vec![],
+        };
+        store.commit_block(&first).expect("commit first coinbase");
+
+        let second = Block {
+            header: BlockHeader {
+                previous_hash: first.header.hash(),
+                height: 2,
+                timestamp: 1_700_000_002,
+                state_root: [0; 32],
+                transactions_count: 0,
+                aggregate_proof_hash: [0; 32],
+                coinbase_commitment: commitment,
+                target_bits: 0x1f07ffff,
+                nonce: 2,
+            },
+            public_inputs: vec![],
+            aggregate_proof: vec![],
+        };
+        assert!(matches!(
+            store.commit_block(&second),
+            Err(StorageError::InvalidChainExtension("coinbase commitment already exists"))
+        ));
+        assert_eq!(store.get_chain_tip().unwrap().unwrap().0, 1);
+        assert_eq!(store.get_note_count().unwrap(), 1);
+        assert!(store.get_block_by_height(2).unwrap().is_none());
+        assert_eq!(store.is_coinbase_immature(&commitment, 1, 60).unwrap(), Some(61));
     }
 
     #[test]
