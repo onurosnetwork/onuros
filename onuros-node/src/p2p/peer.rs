@@ -191,6 +191,19 @@ mod tests {
     }
 
     #[test]
+    fn severe_peer_violation_also_bans_transport_source() {
+        let peers = PeerManager::new(4);
+        let source = IpAddr::V4(Ipv4Addr::new(198, 51, 100, 22));
+        peers.update_peer("198.51.100.22:41000", 1, [1; 32]).expect("admit");
+        peers.penalize_peer_from_ip("198.51.100.22:41000", source, PENALTY_PROTOCOL_VIOLATION);
+
+        assert!(peers.is_banned("198.51.100.22:41000"));
+        assert!(peers.is_source_ip_banned(source));
+        // The transport's ephemeral source port is not part of the ban key.
+        assert!(peers.is_source_ip_banned("::ffff:198.51.100.22".parse().expect("mapped IPv4")));
+    }
+
+    #[test]
     fn source_ip_ban_cache_is_bounded() {
         let peers = PeerManager::new(1);
         for last_octet in 0..65u8 {
