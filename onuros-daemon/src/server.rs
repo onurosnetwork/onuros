@@ -30,7 +30,6 @@ pub struct AppState {
     pub template_manager: Arc<onuros_node::TemplateManager>,
     pub mini_pool: Arc<onuros_node::MiniPoolCoordinator>,
     pub ws_sender: broadcast::Sender<WsNotification>,
-    pub address_notes: Arc<parking_lot::RwLock<std::collections::HashMap<String, Vec<ScannedNoteDto>>>>,
 }
 impl AppState {
     pub fn new_test(store: WormholeStore, mempool: Arc<Mempool>) -> Self {
@@ -43,7 +42,6 @@ impl AppState {
             template_manager,
             mini_pool,
             ws_sender,
-            address_notes: Arc::new(parking_lot::RwLock::new(std::collections::HashMap::new())),
         }
     }
 }
@@ -403,26 +401,16 @@ async fn get_block_filters_route(
 
 /// POST /v1/wallet/notes/scan
 async fn scan_notes_for_address(
-    State(state): State<AppState>,
-    Json(payload): Json<NoteScanRequest>,
+    State(_state): State<AppState>,
+    Json(_payload): Json<NoteScanRequest>,
 ) -> Result<Json<NoteScanResponse>, (StatusCode, String)> {
-    let total_notes = state
-        .store
-        .get_note_count()
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    let state_root = state
-        .store
-        .get_state_root()
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-
-    let notes = state.address_notes.read().get(&payload.address).cloned().unwrap_or_default();
-
-    Ok(Json(NoteScanResponse {
-        address: payload.address,
-        notes,
-        total_notes_in_state: total_notes,
-        current_state_root: hex::encode(state_root),
-    }))
+    // An address-only lookup exposes private note metadata (including note
+    // blinding material) to anyone who knows the public address. Do not serve
+    // it until authenticated, privacy-preserving note discovery is available.
+    Err((
+        StatusCode::SERVICE_UNAVAILABLE,
+        "Address note scanning is disabled until authenticated privacy-preserving note discovery is implemented".to_string(),
+    ))
 }
 
 /// POST /v1/wallet/notes/fuzzy-scan
@@ -609,39 +597,6 @@ async fn submit_mining_solution(
         .map(|inputs| inputs.nullifier)
         .collect();
     state.mempool.remove_committed(&committed_nullifiers);
-
-    // Resolve the exact canonical leaf by commitment. Never guess an index from
-    // a note count or substitute leaf zero after a storage read failure.
-    match state.store.get_leaf_index_by_commitment(&block.header.coinbase_commitment) {
-        Ok(Some(leaf_index)) => {
-            let now_ts = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_secs();
-            let mut map = state.address_notes.write();
-            let list = map.entry(payload.miner_address.clone()).or_default();
-            let id = (list.len() + 1) as u64;
-            list.push(ScannedNoteDto {
-                id,
-                value: coinbase_reward,
-                commitment_hex: hex::encode(block.header.coinbase_commitment),
-                tx_hash: block_hash_hex.clone(),
-                timestamp: now_ts,
-                blinding_hex: payload.coinbase_blinding_hex,
-                spending_secret_hex: String::new(),
-                leaf_index,
-            });
-        }
-        Ok(None) => tracing::error!(
-            block_hash = %block_hash_hex,
-            "Committed coinbase commitment is missing from the canonical note tree"
-        ),
-        Err(error) => tracing::error!(
-            block_hash = %block_hash_hex,
-            error = %error,
-            "Failed to locate committed coinbase note; skipping in-memory wallet index"
-        ),
-    }
 
     // Broadcast new block
     let block_dto = BlockResponse::from(&block);
