@@ -160,7 +160,7 @@ impl WalletState {
             }
 
             if let Some(leaf_index) = store.get_leaf_index_by_commitment(&commitment)? {
-                let nullifier = note.derive_nullifier(&*secret);
+                let nullifier = note.derive_nullifier(&secret);
                 let is_spent = store.is_nullifier_spent(&nullifier)?;
                 if !is_spent {
                     total_spendable = total_spendable
