@@ -1,7 +1,6 @@
 use mayo_core::MayoKeyPair;
 use p3_matrix::dense::RowMajorMatrix;
 use p3_uni_stark::{prove, verify};
-use std::time::Instant;
 use onuros_circuit::recursive_air::RecursiveAggregationAir;
 use onuros_circuit::stark_engine::{
     create_stark_config, generate_mayo_air_trace, generate_multi_slot_trace,
@@ -397,55 +396,32 @@ fn test_tamper_duplicate_nullifiers_rejected_in_batch() {
 }
 
 #[test]
-fn test_benchmark_wall_clock_stark_scaling() {
+fn test_transaction_bound_stark_prover_fails_closed() {
     let mut rng = rand::rng();
     let mut tree = IncrementalMerkleTree::new();
+    let sender = MayoKeyPair::generate(&mut rng).expect("sender");
+    let recipient = MayoKeyPair::generate(&mut rng).expect("recipient");
+    let input_note = Note::new(sender.public_key.address(), 1_000_000, [0x41; 32]);
+    let leaf = tree.append(input_note.commitment());
+    let root = tree.root();
+    let proof = tree.prove(leaf).expect("membership proof");
+    let output_note = Note::new(recipient.public_key.address(), 900_000, [0x42; 32]);
+    let tx = WormholeTransaction::create(
+        &sender,
+        [0x43; 32],
+        input_note,
+        proof,
+        root,
+        output_note,
+        100_000,
+        &mut rng,
+    )
+    .expect("transaction");
 
-    println!("\n================================================================================");
-    println!("     REAL WALL-CLOCK PLONKY3 STARK BENCHMARK OVER KOALABEAR (PROVING & VERIFY)");
-    println!("================================================================================\n");
-
-    let batch_sizes = [8, 16, 64, 128];
-
-    for &size in &batch_sizes {
-        let mut txs = Vec::with_capacity(size);
-        for i in 0..size {
-            let sender = MayoKeyPair::generate(&mut rng).expect("sender");
-            let recip = MayoKeyPair::generate(&mut rng).expect("recip");
-            let note = Note::new(sender.public_key.address(), 1_000_000, [(i & 0xFF) as u8; 32]);
-            let leaf = tree.append(note.commitment());
-            let root = tree.root();
-            let proof = tree.prove(leaf).expect("proof");
-
-            let out_note = Note::new(recip.public_key.address(), 900_000, [(i & 0xFF) as u8; 32]);
-            let tx = WormholeTransaction::create(
-                &sender,
-                [(i as u8).wrapping_add(1); 32],
-                note,
-                proof,
-                root,
-                out_note,
-                100_000,
-                &mut rng,
-            )
-            .expect("tx");
-            txs.push(tx);
-        }
-
-        let start_bench = Instant::now();
-        let (proof, proof_bytes, prove_dur, verify_dur) = prove_and_verify_batch(&txs, 2, 16)
-            .expect("batch prove and verify failed");
-        let total_dur = start_bench.elapsed();
-
-        println!("Batch Size: {:3} transactions", size);
-        println!("  - Wall-Clock Proving Time:    {:.2?}", prove_dur);
-        println!("  - Wall-Clock Verify Time:     {:.2?}", verify_dur);
-        println!("  - Estimated Proof Byte Size:  {} bytes ({:.2} KB)", proof_bytes, (proof_bytes as f64) / 1024.0);
-        println!("  - Total Roundtrip:            {:.2?}", total_dur);
-        println!("--------------------------------------------------------------------------------");
-
-        assert!(proof.degree_bits >= 3);
-    }
-    println!("================================================================================\n");
+    let result = prove_and_verify_batch(&[tx], 2, 16);
+    assert!(
+        result.is_err(),
+        "partial balance/range AIR must not be exposed as a complete transaction proof"
+    );
 }
 
