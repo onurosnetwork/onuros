@@ -172,6 +172,61 @@ async fn test_daemon_rpc_endpoints_and_block_production_disabled() {
         .unwrap();
     assert_eq!(mining_work_response.status(), StatusCode::SERVICE_UNAVAILABLE);
 
+    // Tiered transaction, block-solution, and pool-share RPCs must also fail closed.
+    let tiered_payload = serde_json::json!({
+        "tiered_public_inputs_hex": "",
+        "sender_public_key_hex": "",
+        "signature_hex": ""
+    });
+    let tiered_response = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/v1/tx/tiered/submit")
+                .header("content-type", "application/json")
+                .body(Body::from(tiered_payload.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(tiered_response.status(), StatusCode::SERVICE_UNAVAILABLE);
+
+    for (uri, payload) in [
+        (
+            "/v1/mining/submit",
+            serde_json::json!({
+                "job_id": "1",
+                "nonce": 1,
+                "miner_address": "ONRS_0000000000000000000000000000000000000000000000000000000000000000",
+                "coinbase_blinding_hex": "0000000000000000000000000000000000000000000000000000000000000000"
+            }),
+        ),
+        (
+            "/v1/mining/share",
+            serde_json::json!({
+                "job_id": "1",
+                "nonce": 1,
+                "miner_address": "ONRS_0000000000000000000000000000000000000000000000000000000000000000",
+                "coinbase_blinding_hex": "0000000000000000000000000000000000000000000000000000000000000000"
+            }),
+        ),
+    ] {
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(uri)
+                    .header("content-type", "application/json")
+                    .body(Body::from(payload.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE, "{uri}");
+    }
+
     // 8. Test POST /v1/chain/checkpoint/verify
     let cp = onuros_protocol::CheckpointProof::create(0, 10, [0; 32], [1; 32], [2; 32], 50);
     let cp_response = app
