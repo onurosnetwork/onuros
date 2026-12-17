@@ -85,7 +85,7 @@ fn test_network_partition_reorg_and_mempool_nullifier_resurrection() {
         fee: 100,
         flags: 0,
     };
-    let root_1a = store_a.preview_state_root(&[pi_a.clone()], &[0; 32]).expect("preview branch A root");
+    let root_1a = store_a.preview_state_root(std::slice::from_ref(&pi_a), &[0; 32]).expect("preview branch A root");
     let block_1a = Block {
         header: mine_header(BlockHeader {
             previous_hash: [0; 32],
