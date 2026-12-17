@@ -514,7 +514,7 @@ async fn get_mining_work(
         transactions_count: u32::try_from(template.public_inputs.len())
             .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "Too many transactions in mining template".to_string()))?,
         aggregate_proof_hash: template.aggregate_proof_hash,
-        coinbase_commitment: template.shielded_coinbase_note.commitment(),
+        coinbase_commitment: coinbase_note.commitment(),
         target_bits: template.target_bits,
         nonce: 0,
     };
