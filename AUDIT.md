@@ -10,6 +10,7 @@
 - HTTP transaction submission and tiered transaction submission return HTTP 503. The handlers must not admit transactions to the mempool.
 - HTTP mining-work, mining-submit, and pool-share endpoints return HTTP 503.
 - Faucet issuance returns an error until a network-specific issuance authority and consensus-enforced issuance policy exist.
+- Compliance verification and Proof of Innocence generation/verification are disabled. The previous implementation used a synthetic proof frame and metadata checks, not a cryptographic STARK proof.
 - Partial transaction-batch STARK proving and block/aggregate proof verification fail closed. A proof API that always rejects is containment, not a working verifier.
 - Block commits through the RPC mining/pool paths are not reachable while these services are disabled; proof verification also rejects before those paths could commit.
 
@@ -25,6 +26,7 @@ This deliberately prevents the node from processing transactions or advancing th
 | P2P identity | Hello messages do not prove control of a persistent peer key and do not prevent MITM/replay. | Mutual challenge-response with persistent keys, trusted identity policy, domain-separated transcript signatures, anti-replay/downgrade protections, and hostile network tests. |
 | Mining and payouts | Production, Stratum, and pool RPCs are disabled. Existing pool payout logic is not a consensus-enforced reward mechanism. | Consensus-derived reward calculation, authenticated miner identity, deterministic payout commitments, accounting invariants, and end-to-end reorg/replay tests. |
 | Faucet | Issuance is disabled. | Explicit authority model, supply cap, rate limits, replay protection, and consensus enforcement. |
+| Proof of Innocence / compliance | Synthetic proof frame is not a sound proof; generation, verification, and RPC are disabled. | Implement and independently verify the complete non-membership/association-set relation with a real proof system; bind the auditor scope and chain anchor in the proven statement. |
 | Wallet scanning | The note-scan RPC remains disabled until ownership challenge/response is implemented. | Privacy-preserving ownership proof and anti-enumeration controls. |
 
 ## Additional audit observations
