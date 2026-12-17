@@ -22,9 +22,9 @@ fn print_usage() {
     println!("  history <vault.json> <db_path>           Display note history and unspent/spent status");
     println!("  receipt-export <receipt.json>            Format and display a selective payment receipt");
     println!("  receipt-verify <receipt.json> <recip_hex> <db_path>  Cryptographically verify a payment receipt");
-    println!("  checkpoint-sync [daemon_url]             Fast light-client sync against verified checkpoint");
+    println!("  checkpoint-sync [daemon_url]             Disabled: checkpoint proof verification unavailable");
     println!("  rpc-tip [daemon_url]                     Query canonical chain tip via RPC (default: http://127.0.0.1:8545)");
-    println!("  rpc-balance <daemon_url> <address>       Query address note synchronization via RPC daemon");
+    println!("  rpc-balance <daemon_url> <address>       Disabled: authenticated note scanning unavailable");
     println!("================================================================================\n");
 }
 
@@ -249,7 +249,7 @@ fn main() {
             let store = WormholeStore::open(Path::new(db_path)).expect("failed to open database");
             match receipt.verify_against_store(recip_addr, &store) {
                 Ok(true) => {
-                    println!("Receipt Verified: Payment of {} ONRS to {} confirmed on-chain!", receipt.amount, receipt.recipient);
+                    println!("Local Receipt Match: {} ONRS to {} found in this database. This is not consensus or finality verification.", receipt.amount, receipt.recipient);
                 }
                 Ok(false) => {
                     println!("Receipt Invalid: Commitment not found or parameters do not match.");
@@ -261,23 +261,14 @@ fn main() {
         }
 
         "checkpoint-sync" => {
-            let daemon_url = args.get(2).map(|s| s.as_str()).unwrap_or("http://127.0.0.1:8545");
-            let tip_url = format!("{}/v1/chain/tip", daemon_url.trim_end_matches('/'));
-            println!("Connecting to {} for light-client checkpoint verification...", daemon_url);
-            match rpc_get(&tip_url) {
-                Ok(resp) => {
-                    println!("Unverified daemon tip response: {}", resp);
-                    println!("No checkpoint proof was fetched or cryptographically verified. This response must not be treated as verified light-client state.");
-                }
-                Err(e) => println!("Checkpoint sync failed: {}", e),
-            }
+            println!("Checkpoint sync is unavailable: no sound recursive checkpoint verifier is implemented. No state root was trusted and no checkpoint was installed.");
         }
 
         "rpc-tip" => {
             let daemon_url = args.get(2).map(|s| s.as_str()).unwrap_or("http://127.0.0.1:8545");
             let endpoint = format!("{}/v1/chain/tip", daemon_url.trim_end_matches('/'));
             match rpc_get(&endpoint) {
-                Ok(resp) => println!("Chain Tip: {}", resp),
+                Ok(resp) => println!("Stored Node Tip (NOT CONSENSUS-VERIFIED): {}", resp),
                 Err(e) => println!("RPC error: {}", e),
             }
         }
@@ -296,7 +287,7 @@ fn main() {
                     println!("Daemon note-index response (not a verified wallet balance): {}", resp);
                     println!("The current endpoint does not perform authenticated full-wallet note discovery.");
                 },
-                Err(e) => println!("RPC error: {}", e),
+                Err(e) => println!("Note scanning is disabled until privacy-preserving ownership checks exist: {}", e),
             }
         }
 
