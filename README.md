@@ -55,47 +55,24 @@ onuros/
 
 ---
 
-## Secure Installation Methods
+## Build and review the containment branch
 
-We provide three methods to run an Onuros node, ordered from most secure to quickest:
+The containment branch is intended for source review and testing, not for operating a live network. It deliberately disables P2P, mining, block production, transaction admission, and proof-dependent RPCs.
 
-### Method 1: Build from Source (Recommended for Auditors & Developers)
 ```bash
-# Clone the repository
 git clone https://github.com/onurosnetwork/onuros.git
 cd onuros
+git checkout security/hotfix-fail-closed-import-and-mining
 
-# Compile the release daemon
+# Run the workspace test suite and lint checks.
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
+
+# Build the daemon for local code inspection or isolated testing.
 cargo build --release -p onuros-daemon
-
-# Run the node
-./target/release/onuros-daemon \
-  --bind 0.0.0.0 \
-  --rpc-port 8545 \
-  --p2p-port 9000 \
-  --db /var/lib/onuros/node.redb \
-  --peer 15.235.81.241:9000 \
-  --prune-after 1000
 ```
 
-### Method 2: Docker Container (Isolated Execution)
-```bash
-docker run -d \
-  --name onuros-node \
-  -p 8545:8545 -p 9000:9000 \
-  -v onuros-data:/var/lib/onuros \
-  onurosnetwork/node:latest
-```
-
-### Method 3: Automated Quickstart Script (Inspectable)
-You can inspect the installation script before executing:
-```bash
-# View script contents
-curl -sSf https://onuros.com/install.sh | less
-
-# Execute installer
-curl -sSf https://onuros.com/install.sh | sudo bash
-```
+Do not expose the RPC service as a public production node. A successful build does not make the protocol production-ready; see [AUDIT.md](AUDIT.md) for the release blockers.
 
 ---
 
