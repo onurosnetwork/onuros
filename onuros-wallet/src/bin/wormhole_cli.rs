@@ -151,7 +151,7 @@ fn main() {
                 return;
             }
             let path = &args[2];
-            let password = resolve_password();
+            let mut password = resolve_password();
 
             let seed = MasterSeed::generate(&mut rng);
             let vault_result = EncryptedVault::encrypt(&seed, &password, &mut rng);
