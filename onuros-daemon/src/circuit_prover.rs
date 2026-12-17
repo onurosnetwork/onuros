@@ -90,6 +90,28 @@ mod tests {
     use onuros_protocol::{IncrementalMerkleTree, Note};
 
     #[test]
+    #[test]
+    fn test_block_proof_verifier_fails_closed() {
+        let block = Block {
+            header: onuros_node::BlockHeader {
+                previous_hash: [0; 32],
+                height: 1,
+                timestamp: 1,
+                state_root: [0; 32],
+                transactions_count: 0,
+                aggregate_proof_hash: [0; 32],
+                coinbase_commitment: [0; 32],
+                target_bits: 0,
+                nonce: 0,
+            },
+            public_inputs: Vec::new(),
+            aggregate_proof: Vec::new(),
+        };
+
+        assert!(CircuitProver::verify_block_stark_proof(&block).is_err());
+    }
+
+    #[test]
     fn test_air_circuit_prover_validation() {
         let mut rng = rand::rng();
         let mut tree = IncrementalMerkleTree::new();
