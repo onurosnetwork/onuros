@@ -171,7 +171,7 @@ impl WormholeStore {
         Ok(result)
     }
 
-    /// Atomically commits a new canonical block and updates all state indices in a single ACID transaction.
+    /// Low-level atomic storage commit only. This enforces database consistency and state-root invariants; it does NOT validate proof of work, difficulty adjustment, timestamps, transaction proofs/signatures, reward rules, or any other consensus rule. Callers MUST complete canonical consensus validation before invoking this method. Never use this method as a peer/block-import admission check.
     pub fn commit_block(&self, block: &Block) -> Result<(), StorageError> {
         let write_tx = self.db.begin_write()?;
         {
