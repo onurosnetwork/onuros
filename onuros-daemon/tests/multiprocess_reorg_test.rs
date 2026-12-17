@@ -98,7 +98,7 @@ async fn test_four_node_live_tcp_testbed_and_deep_nested_reorg() {
         fee: 50,
         flags: 0,
     };
-    let root_1a = node1.store.preview_state_root(&[pi_a1.clone()], &[0; 32]).expect("preview branch A root");
+    let root_1a = node1.store.preview_state_root(std::slice::from_ref(&pi_a1), &[0; 32]).expect("preview branch A root");
     let block_1a = mine_block(Block {
         header: BlockHeader {
             previous_hash: prev_a,
