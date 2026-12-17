@@ -5,7 +5,7 @@
 [![License](https://img.shields.io/badge/license-MIT%2FApache--2.0-blue.svg)](LICENSE)
 [![CI Test Suite](https://github.com/onurosnetwork/onuros-core/actions/workflows/ci.yml/badge.svg)](https://github.com/onurosnetwork/onuros-core/actions/workflows/ci.yml)
 [![Consensus](https://img.shields.io/badge/consensus-LWMA%20PoW%20(5.0s)-cyan.svg)]()
-[![Post--Quantum](https://img.shields.io/badge/quantum--safe-MAYO--3%20Level%203-purple.svg)]()
+[![MAYO-3 candidate](https://img.shields.io/badge/signature-MAYO--3%20candidate-purple.svg)]()
 [![Live Explorer](https://img.shields.io/badge/live-explorer.onuros.com-brightgreen.svg)](https://explorer.onuros.com)
 [![Security Policy](https://img.shields.io/badge/security-policy-orange.svg)](SECURITY.md)
 [![Specification](https://img.shields.io/badge/specification-OIP--0001-blueviolet.svg)](docs/OIP-0001.md)
@@ -22,13 +22,13 @@
   * **Block Time:** `5.0 seconds` target via 60-window Linear Weighted Moving Average (LWMA) difficulty adjustment.
   * **Mempool Preflight:** Fee and nullifier admission filters are implemented; no production latency guarantee is claimed.
   * **Reorganization policy:** `MAX_REORG_DEPTH = 100` is a local automatic-reorg limit, **not cryptographic finality** and not protection against all majority-work attacks or network partitions.
-  * **Coinbase Maturity:** `60 blocks` (~5 minutes) required before mined notes can be spent.
-* **160-Byte Block Headers:** Canonical v2 headers binding state root, aggregate STARK hash, and miner coinbase commitment.
+  * **Proposed Coinbase Maturity:** `60 blocks` is the configured design parameter; mining and issuance are disabled on this branch.
+* **160-Byte Block Header Format:** The header format contains state-root, aggregate-proof-hash, and coinbase-commitment fields; the consensus verifier that authenticates those values is not implemented.
 * **Proposed emission schedule:** A `0.50 ONRS` initial reward and capped emission schedule are design parameters; live block production and issuance are disabled on the containment branch.
 * **Launch model:** The proposed design targets no premine or presale; this has not been validated through live consensus issuance because block production is disabled.
 * **Stateless Storage Growth:** **Precisely `1.26 GB/year`** for full stateless consensus nodes ($1.01\text{ GB}$ headers + $0.20\text{ GB}$ compact filters + $0.05\text{ GB}$ indices). Purges historical undo records older than 1,000 blocks (`--prune-after 1000`).
 * **Wallet scanning:** Address-only and fuzzy note-scanning RPCs are disabled until authenticated privacy-preserving scan tags and ownership checks are implemented.
-* **Economic Anti-Spam Security:** Mandatory minimum fee of `0.001 ONRS` (100,000 atomic units) with 100% of fees distributed to block miners.
+* **Fee policy:** The code defines a `0.001 ONRS` minimum fee. Fee distribution to miners is not active because block production and consensus payout validation are disabled.
 * **Mining and pools:** Solo mining, Stratum, pool-share admission, and payouts are disabled until consensus-backed block validation and deterministic payout commitments are implemented.
 * **Wallet interfaces:** GUI and desktop-wallet interfaces are experimental; transaction submission and proof-dependent functions are unavailable on the containment branch.
 
