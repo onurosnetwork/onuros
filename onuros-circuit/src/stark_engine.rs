@@ -149,11 +149,21 @@ pub fn generate_multi_slot_trace(
             (0, true)
         };
 
-        let (_in_lo, _in_hi, in_bits) = decompose_29bit(in_val_raw);
-        let (_out_lo, _out_hi, out_bits) = decompose_29bit(out_val_raw);
+        let (_in_lo, _in_hi, mut in_bits) = decompose_29bit(in_val_raw);
+        let (_out_lo, _out_hi, mut out_bits) = decompose_29bit(out_val_raw);
 
         let in_val = Val::new((in_val_raw & MAX_SAFE_NOTE_VALUE) as u32);
         let out_val = Val::new((out_val_raw & MAX_SAFE_NOTE_VALUE) as u32);
+
+        // The AIR range decomposition is 29 bits. Do not silently truncate an
+        // oversized source value into a valid-looking witness: deliberately
+        // make its bit reconstruction inconsistent so proving must reject it.
+        if in_val_raw > MAX_SAFE_NOTE_VALUE {
+            in_bits[0] += Val::new(1);
+        }
+        if out_val_raw > MAX_SAFE_NOTE_VALUE {
+            out_bits[0] += Val::new(1);
+        }
 
         let is_active = Val::new(1);
         let is_final = if k + 1 == slots_count { Val::new(1) } else { Val::new(0) };
