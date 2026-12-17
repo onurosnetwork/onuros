@@ -8,7 +8,7 @@ The Onuros Network engineering team adheres to rigorous security and formal veri
 
 | Version | Supported | Consensus Status | Cryptographic Signatures | STARK Prover |
 | :--- | :---: | :---: | :--- | :--- |
-| **`v0.1.x` (Devnet/Testnet)** | **Yes** | Public Testnet / Devnet Seed | MAYO-3 (NIST Level 3) | Plonky3 (KoalaBear) |
+| **`v0.1.x` (Devnet/Testnet)** | **No — containment only** | Block production and transaction admission disabled | MAYO-3 dependency present; not independently certified | Proof APIs disabled; full verifier not implemented |
 | `< v0.1.0` | No | Deprecated Prototypes | Pre-MAYO / Legacy | Prototype Only |
 
 ---
@@ -39,7 +39,7 @@ If you discover a potential vulnerability in Onuros Core, consensus rules, crypt
 * **Zero Trusted Setup:** Transparent polynomial commitments using FRI (Fast Reed-Solomon Interactive Oracle Proofs of Proximity) over field extensions achieving $> 100\text{ bits}$ of conjectured post-quantum soundness.
 
 ### 3. Consensus & Finality Protections
-* **Reorganization Horizon (`MAX_REORG_DEPTH = 100`):** Blocks older than 100 blocks (~8.3 minutes) achieve irreversible consensus finality. Any incoming peer branch attempting to reorg deeper than 100 blocks is automatically rejected as invalid.
+* **Reorganization Policy (`MAX_REORG_DEPTH = 100`):** This is a local automatic-reorg depth cap, not cryptographic finality and not a guarantee against majority-work attacks, partitions, or consensus divergence.
 * **Anti-Hijacking Coinbase Commitment:** Each block header binds the miner's personal coinbase note commitment in the 160-byte canonical header, preventing unauthorized proxy nodes from modifying block payouts.
 * **Anti-DDoS Mempool Fee:** A mandatory minimum fee of `0.001 ONRS` (100,000 atomic units) is enforced in $O(1)$ preflight filters before signature verification, preventing CPU and RAM exhaustion attacks.
 
