@@ -87,6 +87,10 @@ impl WormholeStore {
             let _ = write_tx.open_table(NOTE_LEAVES_TABLE)?;
             let _ = write_tx.open_table(MERKLE_NODES_TABLE)?;
             let _ = write_tx.open_table(UNDO_TABLE)?;
+            // Read paths must work on a newly initialized database, before the
+            // first block commit creates these tables.
+            let _ = write_tx.open_table(COINBASE_TABLE)?;
+            let _ = write_tx.open_table(COMPACT_FILTERS_TABLE)?;
             let _ = write_tx.open_table(EPOCH_PROOFS_TABLE)?;
             let mut meta = write_tx.open_table(METADATA_TABLE)?;
 
@@ -1174,7 +1178,8 @@ mod tests {
             };
         block.header.state_root = store.preview_state_root(&block.public_inputs, &block.header.coinbase_commitment).expect("preview post-block state root");
             store.commit_block(&block).expect("commit block");
-            prev_hash = header.hash();
+            // Hash the header after the post-state root has been populated.
+            prev_hash = block.header.hash();
             current_root = store.get_state_root().unwrap();
         }
 
@@ -1242,7 +1247,8 @@ mod tests {
             };
         block.header.state_root = store.preview_state_root(&block.public_inputs, &block.header.coinbase_commitment).expect("preview post-block state root");
             store.commit_block(&block).expect("commit block");
-            prev_hash = header.hash();
+            // Hash the header after the post-state root has been populated.
+            prev_hash = block.header.hash();
             current_root = store.get_state_root().unwrap();
         }
 
