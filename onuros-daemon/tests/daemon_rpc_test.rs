@@ -279,5 +279,20 @@ async fn test_daemon_rpc_endpoints_and_block_production_disabled() {
         .unwrap();
 
     assert_eq!(fuzzy_response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    // Compliance claims must never be accepted from the placeholder proof frame.
+    let compliance_response = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/v1/compliance/verify")
+                .header("content-type", "application/json")
+                .body(Body::from("{}"))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(compliance_response.status(), StatusCode::SERVICE_UNAVAILABLE);
+
 }
 
