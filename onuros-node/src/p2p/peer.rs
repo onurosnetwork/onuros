@@ -2,6 +2,7 @@
 
 use parking_lot::RwLock;
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::net::{IpAddr, Ipv4Addr};
 
 pub const DEFAULT_STARTING_SCORE: i32 = 100;
 pub const BAN_THRESHOLD_SCORE: i32 = 0;
@@ -25,8 +26,19 @@ pub struct PeerManager {
     peers: RwLock<HashMap<String, PeerState>>,
     banned_peers: RwLock<HashSet<String>>,
     ban_order: RwLock<VecDeque<String>>,
+    // Source-IP bans are separate from per-connection peer IDs (which include
+    // ports). This prevents source-port rotation from evading a severe ban.
+    banned_source_ips: RwLock<HashSet<IpAddr>>,
+    source_ban_order: RwLock<VecDeque<IpAddr>>,
     max_bans: usize,
     max_peers: usize,
+}
+
+fn canonical_source_ip(source_ip: IpAddr) -> IpAddr {
+    match source_ip {
+        IpAddr::V6(ip) => ip.to_ipv4_mapped().map(IpAddr::V4).unwrap_or(IpAddr::V6(ip)),
+        other => other,
+    }
 }
 
 impl PeerManager {
@@ -35,6 +47,8 @@ impl PeerManager {
             peers: RwLock::new(HashMap::new()),
             banned_peers: RwLock::new(HashSet::new()),
             ban_order: RwLock::new(VecDeque::new()),
+            banned_source_ips: RwLock::new(HashSet::new()),
+            source_ban_order: RwLock::new(VecDeque::new()),
             // Bound persistent ban memory even if an attacker rotates peer IDs.
             max_bans: max_peers.saturating_mul(4).max(64),
             max_peers,
@@ -102,6 +116,35 @@ impl PeerManager {
         }
     }
 
+    /// Records a severe protocol violation against the peer and its transport
+    /// source. Connection IDs remain distinct, while a banned source cannot
+    /// evade the ban by reconnecting from a different ephemeral TCP port.
+    pub fn penalize_peer_from_ip(&self, peer_id: &str, source_ip: IpAddr, penalty: i32) {
+        self.penalize_peer(peer_id, penalty);
+        if self.is_banned(peer_id) {
+            self.penalize_source_ip(source_ip);
+        }
+    }
+
+    /// Adds a source-IP ban to a bounded FIFO cache.
+    pub fn penalize_source_ip(&self, source_ip: IpAddr) {
+        let source_ip = canonical_source_ip(source_ip);
+        let mut banned = self.banned_source_ips.write();
+        if banned.insert(source_ip) {
+            let mut order = self.source_ban_order.write();
+            order.push_back(source_ip);
+            while order.len() > self.max_bans {
+                if let Some(expired) = order.pop_front() {
+                    banned.remove(&expired);
+                }
+            }
+        }
+    }
+
+    pub fn is_source_ip_banned(&self, source_ip: IpAddr) -> bool {
+        self.banned_source_ips.read().contains(&canonical_source_ip(source_ip))
+    }
+
     pub fn reward_peer(&self, peer_id: &str, reward: i32) {
         if reward <= 0 || self.is_banned(peer_id) { return; }
         let mut peers = self.peers.write();
@@ -134,6 +177,28 @@ impl PeerManager {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn source_ip_ban_survives_source_port_rotation_and_normalizes_mapped_ipv4() {
+        let peers = PeerManager::new(4);
+        let source = IpAddr::V4(Ipv4Addr::new(203, 0, 113, 9));
+        peers.penalize_source_ip(source);
+        assert!(peers.is_source_ip_banned(source));
+        assert!(peers.is_source_ip_banned(
+            "::ffff:203.0.113.9".parse().expect("mapped IPv4")
+        ));
+    }
+
+    #[test]
+    fn source_ip_ban_cache_is_bounded() {
+        let peers = PeerManager::new(1);
+        for last_octet in 0..65u8 {
+            peers.penalize_source_ip(IpAddr::V4(Ipv4Addr::new(192, 0, 2, last_octet)));
+        }
+        assert_eq!(peers.banned_source_ips.read().len(), 64);
+        assert!(!peers.is_source_ip_banned(IpAddr::V4(Ipv4Addr::new(192, 0, 2, 0))));
+        assert!(peers.is_source_ip_banned(IpAddr::V4(Ipv4Addr::new(192, 0, 2, 64))));
+    }
 
     #[test]
     fn peer_limit_is_reusable_after_disconnect() {
