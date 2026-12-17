@@ -33,15 +33,14 @@ If you discover a potential vulnerability in Onuros Core, consensus rules, crypt
   * Explicit memory zeroization via `zeroize::ZeroizeOnDrop` ensuring private keys and intermediate polynomial coefficients are scrubbed from RAM immediately after use.
 * **Upstream Implementation:** Cryptographic polynomial routines and constant-time linear algebra are delegated to the audited upstream `pq-mayo` (v0.6.0) crate. Deterministic sanity round-trip testing is maintained in `crates/mayo-core/tests/`.
 
-### 2. Zero-Knowledge STARKs & In-Circuit Formal Bounds
-* **Proof System:** Transparent, recursive Plonky3 STARKs over the **KoalaBear prime field** ($p = 2^{31} - 2^{24} + 1 = 2,130,706,433$).
-* **Finite-Field Overflow Protection:** Strict 29-bit range-check polynomial decomposition ($< 2^{29} < p/2$) is enforced across all balance calculations, eliminating finite-field wrap-around or negative-balance inflation attacks.
-* **Zero Trusted Setup:** Transparent polynomial commitments using FRI (Fast Reed-Solomon Interactive Oracle Proofs of Proximity) over field extensions achieving $> 100\text{ bits}$ of conjectured post-quantum soundness.
+### 2. Transaction Proofs and Recursive STARKs
+* **Current status:** Full transaction-bound proofs and recursive verification are not implemented. Partial AIR code is not a complete transaction-validity proof, and proof APIs fail closed.
+* **No soundness claim:** Do not infer a cryptographic soundness level from the field, AIR constraints, or presence of Plonky3/FRI dependencies. A complete proof specification, independent verifier, parameter analysis, and external cryptographic review are required before activation.
 
 ### 3. Consensus & Finality Protections
 * **Reorganization Policy (`MAX_REORG_DEPTH = 100`):** This is a local automatic-reorg depth cap, not cryptographic finality and not a guarantee against majority-work attacks, partitions, or consensus divergence.
-* **Anti-Hijacking Coinbase Commitment:** Each block header binds the miner's personal coinbase note commitment in the 160-byte canonical header, preventing unauthorized proxy nodes from modifying block payouts.
-* **Anti-DDoS Mempool Fee:** A mandatory minimum fee of `0.001 ONRS` (100,000 atomic units) is enforced in $O(1)$ preflight filters before signature verification, preventing CPU and RAM exhaustion attacks.
+* **Coinbase Commitment:** The header format contains a coinbase commitment field, but the complete consensus validator that would enforce block/payout correctness is not implemented.
+* **Mempool Fee Filter:** The mempool checks a minimum fee before expensive verification. This is one admission control, not a guarantee against all CPU, memory, or network denial-of-service attacks.
 
 ---
 
