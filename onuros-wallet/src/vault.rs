@@ -11,6 +11,16 @@ pub const SEED_BYTES: usize = 32;
 pub const SALT_BYTES: usize = 16;
 pub const NONCE_BYTES: usize = 12;
 
+// Guarantees key material is erased on every return path, including KDF and
+// cipher-construction errors.
+struct DerivedKey([u8; 32]);
+
+impl Drop for DerivedKey {
+    fn drop(&mut self) {
+        self.0.zeroize();
+    }
+}
+
 #[derive(Error, Debug)]
 pub enum VaultError {
     #[error("Key derivation failed")]
@@ -68,21 +78,20 @@ impl EncryptedVault {
         rng.fill(&mut nonce_bytes);
 
         // 1. Derive 32-byte encryption key with Argon2id
-        let mut derived_key = [0u8; 32];
+        let mut derived_key = DerivedKey([0u8; 32]);
         let argon2 = Argon2::default();
         argon2
-            .hash_password_into(password.as_bytes(), &salt, &mut derived_key)
+            .hash_password_into(password.as_bytes(), &salt, &mut derived_key.0)
             .map_err(|_| VaultError::KdfError)?;
 
         // 2. Encrypt seed with ChaCha20Poly1305
-        let cipher = ChaCha20Poly1305::new_from_slice(&derived_key)
+        let cipher = ChaCha20Poly1305::new_from_slice(&derived_key.0)
             .map_err(|_| VaultError::EncryptionError)?;
         let nonce = Nonce::from_slice(&nonce_bytes);
 
-        // Erase the derived key even if authenticated encryption fails.
-        let ciphertext_result = cipher.encrypt(nonce, seed.as_bytes().as_ref());
-        derived_key.zeroize();
-        let ciphertext = ciphertext_result.map_err(|_| VaultError::EncryptionError)?;
+        let ciphertext = cipher
+            .encrypt(nonce, seed.as_bytes().as_ref())
+            .map_err(|_| VaultError::EncryptionError)?;
 
         Ok(Self {
             version: 1,
@@ -113,21 +122,20 @@ impl EncryptedVault {
         }
 
         // 1. Re-derive encryption key
-        let mut derived_key = [0u8; 32];
+        let mut derived_key = DerivedKey([0u8; 32]);
         let argon2 = Argon2::default();
         argon2
-            .hash_password_into(password.as_bytes(), &salt, &mut derived_key)
+            .hash_password_into(password.as_bytes(), &salt, &mut derived_key.0)
             .map_err(|_| VaultError::KdfError)?;
 
         // 2. Decrypt with ChaCha20Poly1305
-        let cipher = ChaCha20Poly1305::new_from_slice(&derived_key)
+        let cipher = ChaCha20Poly1305::new_from_slice(&derived_key.0)
             .map_err(|_| VaultError::DecryptionError)?;
         let nonce = Nonce::from_slice(&nonce_bytes);
 
-        // Erase the derived key on both successful and failed authentication.
-        let plaintext_result = cipher.decrypt(nonce, ciphertext.as_ref());
-        derived_key.zeroize();
-        let mut plaintext = plaintext_result.map_err(|_| VaultError::DecryptionError)?;
+        let mut plaintext = cipher
+            .decrypt(nonce, ciphertext.as_ref())
+            .map_err(|_| VaultError::DecryptionError)?;
 
         if plaintext.len() != SEED_BYTES {
             plaintext.zeroize();
