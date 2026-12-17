@@ -197,5 +197,20 @@ async fn test_daemon_rpc_endpoints_and_block_production() {
         .await
         .unwrap();
     assert_eq!(scan_response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    // Compliance must fail closed until the actual proof relation is implemented.
+    let compliance_response = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/v1/compliance/verify")
+                .header("content-type", "application/json")
+                .body(Body::from("{}"))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(compliance_response.status(), StatusCode::SERVICE_UNAVAILABLE);
+
 }
 
