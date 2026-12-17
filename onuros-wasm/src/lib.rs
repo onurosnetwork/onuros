@@ -4,6 +4,7 @@
 //! Has zero imports so it can be natively instantiated by any browser via `WebAssembly.instantiate`.
 
 use serde::{Deserialize, Serialize};
+use std::alloc::{alloc_zeroed, dealloc, Layout};
 use onuros_protocol::CheckpointProof;
 
 #[derive(Serialize, Deserialize)]
@@ -37,20 +38,33 @@ pub struct WasmInnocenceResult {
 // Exposes pure C-compatible memory management and cryptographic verifier entrypoints.
 // ----------------------------------------------------------------------------
 
+const MAX_WASM_JSON_BYTES: usize = 1024 * 1024;
+
+/// Allocates zeroed WASM memory. The returned pointer must be released with
+/// free_memory using the exact same length.
 #[no_mangle]
 pub extern "C" fn alloc_memory(len: usize) -> *mut u8 {
-    let mut buf = vec![0u8; len];
-    let ptr = buf.as_mut_ptr();
-    std::mem::forget(buf);
-    ptr
+    if len == 0 {
+        return std::ptr::null_mut();
+    }
+    let layout = match Layout::array::<u8>(len) {
+        Ok(layout) => layout,
+        Err(_) => return std::ptr::null_mut(),
+    };
+    // SAFETY: layout was validated above and is paired with the same layout in free_memory.
+    unsafe { alloc_zeroed(layout) }
 }
 
+/// Releases memory returned by alloc_memory. The pointer and exact allocation
+/// length are supplied by the caller; mismatched lengths violate this FFI contract.
 #[no_mangle]
 pub extern "C" fn free_memory(ptr: *mut u8, len: usize) {
-    if !ptr.is_null() && len > 0 {
-        unsafe {
-            let _ = Vec::from_raw_parts(ptr, len, len);
-        }
+    if ptr.is_null() || len == 0 {
+        return;
+    }
+    if let Ok(layout) = Layout::array::<u8>(len) {
+        // SAFETY: caller must pass the pointer and exact length returned by alloc_memory.
+        unsafe { dealloc(ptr, layout) };
     }
 }
 
@@ -58,9 +72,10 @@ pub extern "C" fn free_memory(ptr: *mut u8, len: usize) {
 /// Returns 1 on cryptographic verification success, 0 on invalid proof or failure.
 #[no_mangle]
 pub extern "C" fn verify_checkpoint_bytes(ptr: *const u8, len: usize) -> u32 {
-    if ptr.is_null() || len == 0 {
+    if ptr.is_null() || len == 0 || len > MAX_WASM_JSON_BYTES {
         return 0;
     }
+    // SAFETY: caller must provide a readable WASM-memory region of the validated length.
     let slice = unsafe { std::slice::from_raw_parts(ptr, len) };
     if let Ok(json_str) = std::str::from_utf8(slice) {
         if let Ok(proof) = serde_json::from_str::<CheckpointProof>(json_str) {
@@ -307,9 +322,10 @@ pub extern "C" fn wasm_wallet_restore_account(entropy_ptr: *const u8) -> *mut u8
 /// Creates, signs, and packages a shielded transfer inside WebAssembly.
 #[no_mangle]
 pub extern "C" fn wasm_wallet_create_transfer(json_ptr: *const u8, json_len: usize) -> *mut u8 {
-    if json_ptr.is_null() || json_len == 0 {
-        return string_to_ptr("{\"error\":\"Empty payload\"}".to_string());
+    if json_ptr.is_null() || json_len == 0 || json_len > MAX_WASM_JSON_BYTES {
+        return string_to_ptr("{\"error\":\"Invalid or oversized payload\"}".to_string());
     }
+    // SAFETY: caller must provide a readable WASM-memory region of the validated length.
     let slice = unsafe { std::slice::from_raw_parts(json_ptr, json_len) };
     let json_str = match std::str::from_utf8(slice) {
         Ok(s) => s,
@@ -453,6 +469,24 @@ pub extern "C" fn wasm_wallet_filter_matches(filter_ptr: *const u8, cm_ptr: *con
         1
     } else {
         0
+    }
+}
+
+
+#[cfg(test)]
+mod allocation_tests {
+    use super::{alloc_memory, free_memory};
+
+    #[test]
+    fn wasm_memory_allocation_pairs_exact_layout_and_rejects_invalid_size() {
+        let ptr = alloc_memory(64);
+        assert!(!ptr.is_null());
+        unsafe {
+            std::ptr::write_bytes(ptr, 0xA5, 64);
+        }
+        free_memory(ptr, 64);
+        assert!(alloc_memory(usize::MAX).is_null());
+        assert!(alloc_memory(0).is_null());
     }
 }
 
