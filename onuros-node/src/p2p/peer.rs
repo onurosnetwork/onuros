@@ -2,7 +2,7 @@
 
 use parking_lot::RwLock;
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::net::{IpAddr, Ipv4Addr};
+use std::net::IpAddr;
 
 pub const DEFAULT_STARTING_SCORE: i32 = 100;
 pub const BAN_THRESHOLD_SCORE: i32 = 0;
@@ -177,6 +177,7 @@ impl PeerManager {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::net::Ipv4Addr;
 
     #[test]
     fn source_ip_ban_survives_source_port_rotation_and_normalizes_mapped_ipv4() {
