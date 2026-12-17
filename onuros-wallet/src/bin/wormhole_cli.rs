@@ -191,13 +191,13 @@ fn main() {
             let balance = state.sync_with_store(&store, account.address()).expect("sync failed");
 
             println!("\n================================================================================");
-            println!("                       WALLET NOTE & TRANSACTION HISTORY");
+            println!("                       WALLET NOTE & TRANSACTION HISTORY (LOCAL DB — UNVERIFIED)");
             println!("================================================================================");
             println!("Account Address:          {}", account.address());
             println!("Local DB Balance (UNVERIFIED): {} atomic ONRS", balance);
             println!("Tracked Notes (UNVERIFIED): {}\n", state.notes.len());
             for (i, note) in state.notes.iter().enumerate() {
-                let status = if note.is_spent { "SPENT" } else { "UNSPENT" };
+                let status = if note.is_spent { "SPENT (LOCAL)" } else { "UNSPENT (LOCAL)" };
                 println!("Note #{:<3} | Value: {:>10} ONRS | Status: [{:^7}] | Leaf Index: {}", i + 1, note.value, status, note.leaf_index);
             }
             println!("================================================================================\n");
