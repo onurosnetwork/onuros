@@ -676,7 +676,7 @@
       </a>
       <a class="nav-btn" onclick="switchView('telemetry')">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
-        Node Telemetry
+        RPC Reachability (Stored Data Unverified)
       </a>
       <a class="nav-btn" onclick="openInnocenceModal()">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
@@ -779,7 +779,7 @@
 
         <!-- Warning banner if offline -->
         <div id="send-offline-warn" style="display: none; background: rgba(245, 158, 11, 0.1); border: 1px solid rgba(245, 158, 11, 0.3); border-radius: 10px; padding: 0.85rem; font-size: 0.78rem; color: #FDE68A;">
-          ⚠️ <strong>Active RPC Node Offline:</strong> Your transaction will be mathematically packed and signed locally with MAYO-3, then held for broadcast once the node reconnects.
+          ⚠️ <strong>RPC node unreachable:</strong> Transaction submission is disabled on this build. No transaction will be created or queued.
         </div>
 
         <div style="display: grid; grid-template-columns: 2fr 1fr; gap: 1rem;">
@@ -7993,9 +7993,9 @@
         const tip = await res.json();
         nodeOnline = true;
         pill.className = 'node-pill';
-        text.textContent = `HEIGHT #${tip.height} (${rtt} ms)`;
+        text.textContent = `RPC RESPONDING — STORED DATA UNVERIFIED (${rtt} ms)`;
         document.getElementById('tel-rtt').textContent = `RTT: ${rtt} ms`;
-        document.getElementById('tel-height').textContent = `#${tip.height}`;
+        document.getElementById('tel-height').textContent = `#${tip.height} (unverified)`;
         document.getElementById('tel-notes').textContent = Number(tip.note_count).toLocaleString();
         document.getElementById('tel-state-root').value = tip.state_root;
 
@@ -8007,7 +8007,7 @@
     } catch (e) {
       nodeOnline = false;
       pill.className = 'node-pill offline';
-      text.textContent = 'NODE OFFLINE';
+      text.textContent = 'RPC UNREACHABLE';
       document.getElementById('tel-rtt').textContent = 'RTT: — ms';
     }
 
