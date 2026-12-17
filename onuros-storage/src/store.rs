@@ -1054,7 +1054,7 @@ mod tests {
                 target_bits: 0x207fffff,
                 nonce: 0,
             },
-            public_inputs: vec![duplicated.clone(), duplicated],
+            public_inputs: vec![duplicated, duplicated],
             aggregate_proof: Vec::new(),
         };
         block.header.state_root = store.preview_state_root(&block.public_inputs, &block.header.coinbase_commitment).expect("preview post-block state root");
