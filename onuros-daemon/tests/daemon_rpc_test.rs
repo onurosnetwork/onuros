@@ -148,5 +148,20 @@ async fn test_daemon_rpc_endpoints_and_block_production() {
         .unwrap();
 
     assert_eq!(fuzzy_response.status(), StatusCode::SERVICE_UNAVAILABLE);
+
+    // Address-only scans must not disclose wallet note metadata or blinding material.
+    let scan_response = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/v1/wallet/notes/scan")
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"address":"ONRS_0000000000000000000000000000000000000000000000000000000000000000"}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(scan_response.status(), StatusCode::SERVICE_UNAVAILABLE);
 }
 
