@@ -16,7 +16,6 @@ pub struct PaymentReceipt {
     pub amount: u64,
     pub blinding_hex: String,
     pub output_commitment_hex: String,
-    pub memo_hex: String,
 }
 
 impl core::fmt::Debug for PaymentReceipt {
@@ -27,7 +26,6 @@ impl core::fmt::Debug for PaymentReceipt {
             .field("amount", &self.amount)
             .field("blinding_hex", &"[REDACTED]")
             .field("output_commitment_hex", &self.output_commitment_hex)
-            .field("memo_hex", &"[REDACTED]")
             .finish()
     }
 }
@@ -39,14 +37,11 @@ impl PaymentReceipt {
         recipient: MayoAddress,
         amount: u64,
         mut blinding: [u8; 32],
-        mut memo: [u8; 64],
     ) -> Self {
         let note = Note::new(recipient, amount, blinding);
         let cm = note.commitment();
         let blinding_hex = hex::encode(blinding);
-        let memo_hex = hex::encode(memo);
         blinding.zeroize();
-        memo.zeroize();
 
         Self {
             tx_hash_hex: hex::encode(tx_hash),
@@ -54,7 +49,6 @@ impl PaymentReceipt {
             amount,
             blinding_hex,
             output_commitment_hex: hex::encode(cm),
-            memo_hex,
         }
     }
 
@@ -194,7 +188,7 @@ mod tests {
         store.commit_block(&block).expect("commit");
 
         // Alice exports receipt
-        let receipt = PaymentReceipt::create(tx_hash, recip_addr, amount, blinding, [0; 64]);
+        let receipt = PaymentReceipt::create(tx_hash, recip_addr, amount, blinding);
 
         // Bob verifies receipt against store
         let valid = receipt.verify_against_store(recip_addr, &store).expect("verify");
@@ -211,7 +205,6 @@ mod tests {
 
         let debug_output = format!("{:?}", receipt);
         assert!(!debug_output.contains(&receipt.blinding_hex));
-        assert!(!debug_output.contains(&receipt.memo_hex));
 
         let mut tampered_receipt = receipt;
         tampered_receipt.amount = 500_000;
