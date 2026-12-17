@@ -31,6 +31,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 rand = { version = "0.10", default-features = false }
 
 [dev-dependencies]
+onuros-circuit = { path = "../onuros-circuit" }
 tempfile = "3.10"
 rand = "0.10"
 tower = { version = "0.5", features = ["util"] }
