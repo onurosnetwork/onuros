@@ -236,7 +236,7 @@ fn test_edge_case_double_spend_rejection() {
             nonce: 0,
             coinbase_commitment: [0u8; 32],
         },
-        public_inputs: vec![pi.clone()],
+        public_inputs: vec![pi],
         aggregate_proof: vec![0],
     };
     store.commit_block(&block1).expect("commit block 1");
