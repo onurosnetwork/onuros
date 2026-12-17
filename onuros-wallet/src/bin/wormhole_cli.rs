@@ -1,8 +1,9 @@
 //! Wormhole CLI: Hardened Terminal Interface with Stdin/Env Password & RPC Client
 
 use std::env;
-use std::fs;
+use std::fs::{self, OpenOptions};
 use std::io::{self, Read, Write};
+use std::process::{Command, Stdio};
 use std::net::TcpStream;
 use std::path::Path;
 use onuros_storage::WormholeStore;
@@ -13,10 +14,10 @@ fn print_usage() {
     println!("          WORMHOLE POST-QUANTUM SHIELDED CLI WALLET (MAYO-3)");
     println!("================================================================================");
     println!("Commands:");
-    println!("  new-vault <vault.json> [password|-]      Create an encrypted vault (pass '-' or set WORMHOLE_WALLET_PASSWORD)");
-    println!("  address <vault.json> [password|-]        Display your public MAYO-3 account address");
-    println!("  balance <vault.json> <db_path> [pass|-]  Query spendable balance from local storage");
-    println!("  history <vault.json> <db_path> [pass|-]  Display note history and unspent/spent status");
+    println!("  new-vault <vault.json>                   Create an encrypted vault (password entered privately)");
+    println!("  address <vault.json>                     Display your public MAYO-3 account address");
+    println!("  balance <vault.json> <db_path>           Query spendable balance from local storage");
+    println!("  history <vault.json> <db_path>           Display note history and unspent/spent status");
     println!("  receipt-export <receipt.json>            Format and display a selective payment receipt");
     println!("  receipt-verify <receipt.json> <recip_hex> <db_path>  Cryptographically verify a payment receipt");
     println!("  checkpoint-sync [daemon_url]             Fast light-client sync against verified checkpoint");
@@ -120,13 +121,13 @@ fn main() {
                 return;
             }
             let path = &args[2];
-            let password = resolve_password(args.get(3).map(|s| s.as_str()));
+            let password = resolve_password();
 
             let seed = MasterSeed::generate(&mut rng);
             let vault = EncryptedVault::encrypt(&seed, &password, &mut rng).expect("failed to encrypt vault");
             let json = vault.to_json().expect("failed to serialize vault");
 
-            fs::write(path, json).expect("failed to write vault file");
+            write_vault_file(Path::new(path), &json).expect("failed to create private vault file; it may already exist");
 
             let account = WalletAccount::from_seed(seed).expect("failed to derive account");
             println!("New encrypted vault created successfully at '{}'", path);
@@ -162,7 +163,7 @@ fn main() {
 
         "history" => {
             if args.len() < 4 {
-                println!("Usage: wormhole-cli history <vault.json> <db_path> [password|-]");
+                println!("Usage: wormhole-cli history <vault.json> <db_path>");
                 return;
             }
             // No authenticated wallet note-discovery/import path exists yet.
@@ -258,6 +259,30 @@ fn main() {
 
         _ => {
             print_usage();
+        }
+    }
+}
+
+
+#[cfg(test)]
+mod vault_file_tests {
+    use super::*;
+
+    #[test]
+    fn vault_file_creation_is_exclusive_and_private() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let path = directory.path().join("wallet.json");
+        write_vault_file(&path, r#"{"version":1}"#).expect("create vault");
+
+        let second_write = write_vault_file(&path, r#"{"version":2}"#)
+            .expect_err("existing vault must never be overwritten");
+        assert_eq!(second_write.kind(), io::ErrorKind::AlreadyExists);
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(&path).expect("vault metadata").permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600);
         }
     }
 }
