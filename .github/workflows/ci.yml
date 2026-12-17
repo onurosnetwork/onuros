@@ -27,7 +27,8 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: onurosnetwork/onuros-mayo
-          ref: fix/const-gf16-inversion
+          # Pin the audited MAYO wrapper revision; a moving branch makes builds non-reproducible.
+          ref: 84761ac4bef9baea04493c9760a0d499cbd4e851
           path: onuros-mayo
 
       - name: Install stable Rust
