@@ -27,6 +27,8 @@ pub enum VaultError {
     KdfError,
     #[error("Encryption failed")]
     EncryptionError,
+    #[error("Password must contain at least 12 characters")]
+    WeakPassword,
     #[error("Decryption failed: Incorrect password or corrupted vault")]
     DecryptionError,
     #[error("Serialization error: {0}")]
@@ -71,6 +73,10 @@ impl EncryptedVault {
         password: &str,
         rng: &mut R,
     ) -> Result<Self, VaultError> {
+        if password.chars().count() < 12 {
+            return Err(VaultError::WeakPassword);
+        }
+
         let mut salt = [0u8; SALT_BYTES];
         rng.fill(&mut salt);
 
@@ -184,6 +190,17 @@ mod tests {
             unknown_kdf.decrypt("correct horse battery staple"),
             Err(VaultError::DecryptionError)
         ));
+    }
+
+    #[test]
+    fn vault_rejects_passwords_shorter_than_twelve_characters() {
+        let mut rng = rand::rng();
+        let seed = MasterSeed::generate(&mut rng);
+        assert!(matches!(
+            EncryptedVault::encrypt(&seed, "short-pass", &mut rng),
+            Err(VaultError::WeakPassword)
+        ));
+        assert!(EncryptedVault::encrypt(&seed, "twelve-char!", &mut rng).is_ok());
     }
 
     #[test]
