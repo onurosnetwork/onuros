@@ -13,7 +13,6 @@ path = "src/main.rs"
 [dependencies]
 mayo-core = { path = "../../onuros-mayo/crates/mayo-core" }
 onuros-protocol = { path = "../onuros-protocol" }
-onuros-circuit = { path = "../onuros-circuit" }
 onuros-storage = { path = "../onuros-storage" }
 onuros-node = { path = "../onuros-node" }
 onuros-wallet = { path = "../onuros-wallet" }
@@ -29,7 +28,6 @@ blake3 = { version = "1.5", default-features = false }
 hex = { version = "0.4", default-features = false, features = ["alloc"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-futures = "0.3"
 rand = { version = "0.10", default-features = false }
 
 [dev-dependencies]
@@ -42,7 +40,6 @@ default = ["std"]
 std = [
     "mayo-core/std",
     "onuros-protocol/std",
-    "onuros-circuit/std",
     "onuros-storage/std",
     "onuros-node/std",
     "onuros-wallet/std",
