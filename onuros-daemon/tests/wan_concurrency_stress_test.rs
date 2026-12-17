@@ -59,14 +59,9 @@ async fn test_wan_high_concurrency_stress_and_soundness() {
     let db_path = dir.path().join("wan_node.redb");
     let store = WormholeStore::open(&db_path).expect("open store");
     let mempool = Arc::new(Mempool::new());
-    let (ws_sender, _) = broadcast::channel::<WsNotification>(100);
+    let (_ws_sender, _) = broadcast::channel::<WsNotification>(100);
 
-    let state = AppState {
-        store: store.clone(),
-        mempool,
-        ws_sender,
-        address_notes: Arc::new(parking_lot::RwLock::new(std::collections::HashMap::new())),
-    };
+    let state = AppState::new_test(store.clone(), mempool);
 
     let app = create_router(state);
     let wan = SimulatedWanChannel::new(5, 10, 5); // 5ms latency + 10ms jitter, 5% drop
@@ -90,7 +85,7 @@ async fn test_wan_high_concurrency_stress_and_soundness() {
     template_mgr.update_template(t0.clone());
 
     let (v0, work0) = template_mgr.get_active_work().unwrap();
-    let solved_old = work0.mine_solution(0, 10_000).unwrap();
+    let solved_old = work0.mine_solution([0; 32], 0, 10_000).unwrap();
 
     // Spawn 8 concurrent miner tasks
     let mut handles = Vec::new();
@@ -102,7 +97,7 @@ async fn test_wan_high_concurrency_stress_and_soundness() {
             t.height = 2 + i;
             mgr.update_template(t);
             let (v, work) = mgr.get_active_work().unwrap();
-            let _ = work.mine_solution(0, 1_000);
+            let _ = work.mine_solution([0; 32], 0, 1_000);
             v
         }));
     }
@@ -111,7 +106,8 @@ async fn test_wan_high_concurrency_stress_and_soundness() {
     }
 
     // Attempt submitting solution for superseded version 0: MUST be rejected
-    let stale_res = template_mgr.submit_solution(v0, solved_old.header.nonce);
+    let stale_note = Note::new(mayo_core::MayoAddress([0; 32]), 50, [0; 32]);
+    let stale_res = template_mgr.submit_solution(v0, solved_old.header.nonce, stale_note, [0; 32]);
     assert!(stale_res.is_err(), "Superseded template solution must be rejected under rapid turnover");
 
     // =========================================================================
@@ -136,6 +132,31 @@ async fn test_wan_high_concurrency_stress_and_soundness() {
         resp.status(),
         StatusCode::PAYLOAD_TOO_LARGE,
         "Over-4MB payload must be rejected with 413 Payload Too Large"
+    );
+
+    // Tiered submission must not claim acceptance until the complete
+    // private witness/proof is verified and the transaction is admitted.
+    let tiered_request = serde_json::json!({
+        "tiered_public_inputs_hex": "",
+        "sender_public_key_hex": "",
+        "signature_hex": ""
+    });
+    let tiered_response = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/v1/tx/tiered/submit")
+                .header("Content-Type", "application/json")
+                .body(Body::from(serde_json::to_vec(&tiered_request).unwrap()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        tiered_response.status(),
+        StatusCode::SERVICE_UNAVAILABLE,
+        "incomplete tiered transaction admission must fail closed"
     );
 
     // =========================================================================
@@ -168,7 +189,11 @@ async fn test_wan_high_concurrency_stress_and_soundness() {
 
     for h in scan_handles {
         if let Ok(Some(status)) = h.await {
-            assert_eq!(status, StatusCode::OK);
+            assert_eq!(
+                status,
+                StatusCode::SERVICE_UNAVAILABLE,
+                "fuzzy scanning must fail closed until authenticated address scan tags exist"
+            );
         }
     }
 
@@ -183,7 +208,7 @@ async fn test_wan_high_concurrency_stress_and_soundness() {
         fee: 50,
         flags: 0,
     };
-    let block1 = Block {
+    let mut block1 = Block {
         header: BlockHeader {
             previous_hash: [0; 32],
             height: 1,
@@ -191,12 +216,14 @@ async fn test_wan_high_concurrency_stress_and_soundness() {
             state_root: [1; 32],
             transactions_count: 1,
             aggregate_proof_hash: [1; 32],
+            coinbase_commitment: [0; 32],
             target_bits: INITIAL_TARGET_BITS,
             nonce: 10,
         },
         public_inputs: vec![pi1],
         aggregate_proof: vec![0],
     };
+    block1.header.state_root = store.preview_state_root(&block1.public_inputs, &block1.header.coinbase_commitment).expect("preview WAN block root");
 
     // Simulate WAN packet delivery with automatic retry on packet drop
     let mut delivered = false;
@@ -227,7 +254,7 @@ async fn test_wan_high_concurrency_stress_and_soundness() {
         let crash_store = WormholeStore::open(&crash_db_path).expect("open crash store");
         let mut prev = [0u8; 32];
         for h in 1..=5 {
-            let b = Block {
+            let mut b = Block {
                 header: BlockHeader {
                     previous_hash: prev,
                     height: h,
@@ -235,12 +262,14 @@ async fn test_wan_high_concurrency_stress_and_soundness() {
                     state_root: [(h as u8); 32],
                     transactions_count: 0,
                     aggregate_proof_hash: [(h as u8); 32],
+                    coinbase_commitment: [0; 32],
                     target_bits: INITIAL_TARGET_BITS,
                     nonce: h * 10,
                 },
                 public_inputs: Vec::new(),
                 aggregate_proof: vec![0],
             };
+            b.header.state_root = crash_store.preview_state_root(&b.public_inputs, &b.header.coinbase_commitment).expect("preview crash-recovery root");
             prev = b.header.hash();
             crash_store.commit_block(&b).expect("commit block");
         }
