@@ -90,7 +90,6 @@ mod tests {
     use onuros_protocol::{IncrementalMerkleTree, Note};
 
     #[test]
-    #[test]
     fn test_block_proof_verifier_fails_closed() {
         let block = Block {
             header: onuros_node::BlockHeader {
