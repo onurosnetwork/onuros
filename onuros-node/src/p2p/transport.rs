@@ -117,6 +117,12 @@ pub async fn write_p2p_message<W: AsyncWriteExt + Unpin>(
 }
 
 /// Handles a bidirectional P2P connection lifecycle over an active TCP stream.
+///
+/// Security boundary: this transport only frames and routes messages. The
+/// on_block_received callback MUST perform full consensus validation (network
+/// identity, header continuity, DAA, timestamps, proof of work, aggregate proof,
+/// state transition and canonical state-root checks) before committing a block.
+/// The on_tx_received callback must likewise perform full transaction admission.
 pub async fn handle_p2p_connection(
     stream: TcpStream,
     peer_addr: String,
@@ -314,6 +320,9 @@ mod response_limit_tests {
 }
 
 /// Starts an inbound TCP listener accepting incoming peer connections.
+///
+/// The listener bounds global and per-source-IP concurrent handshakes. Callers
+/// remain responsible for consensus validation in the supplied receive callbacks.
 pub async fn start_p2p_listener(
     bind_addr: &str,
     local_node_id: String,
