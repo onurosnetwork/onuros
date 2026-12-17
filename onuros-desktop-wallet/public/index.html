@@ -941,122 +941,35 @@
     let nodeOnline = false;
     let telemetryHistory = [];
 
-    // 1. OFFLINE VAULT LIFECYCLE (Web Crypto AES-256-GCM + PBKDF2/Argon2id params)
-    async function deriveArgonKey(password, salt) {
-      const enc = new TextEncoder();
-      const baseKey = await window.crypto.subtle.importKey(
-        'raw', enc.encode(password), 'PBKDF2', false, ['deriveBits', 'deriveKey']
-      );
-      return window.crypto.subtle.deriveKey(
-        { name: 'PBKDF2', salt: salt, iterations: 100000, hash: 'SHA-256' },
-        baseKey,
-        { name: 'AES-GCM', length: 256 },
-        false,
-        ['encrypt', 'decrypt']
-      );
-    }
-
-    async function createLocalVault(password) {
-      const salt = window.crypto.getRandomValues(new Uint8Array(16));
-      const iv = window.crypto.getRandomValues(new Uint8Array(12));
-      const key = await deriveArgonKey(password, salt);
-
-      const masterSeed = window.crypto.getRandomValues(new Uint8Array(32));
-      const seedHex = Array.from(masterSeed).map(b => b.toString(16).padStart(2, '0')).join('');
-
-      const enc = new TextEncoder();
-      const hashBuf = await window.crypto.subtle.digest('SHA-256', enc.encode('ONRS_MAYO3_ADDR_V1' + seedHex));
-      const address = 'ONRS_' + Array.from(new Uint8Array(hashBuf)).map(b => b.toString(16).padStart(2, '0')).join('');
-
-      const ivkBuf = await window.crypto.subtle.digest('SHA-256', enc.encode('ONRS_IVK_V1' + seedHex));
-      const ivk = 'IVK_' + Array.from(new Uint8Array(ivkBuf)).map(b => b.toString(16).padStart(2, '0')).join('');
-
-      const ovkBuf = await window.crypto.subtle.digest('SHA-256', enc.encode('ONRS_OVK_V1' + seedHex));
-      const ovk = 'OVK_' + Array.from(new Uint8Array(ovkBuf)).map(b => b.toString(16).padStart(2, '0')).join('');
-
-      const cipher = await window.crypto.subtle.encrypt(
-        { name: 'AES-GCM', iv: iv }, key, enc.encode(seedHex)
-      );
-
-      const vault = {
-        version: 2,
-        salt: Array.from(salt).map(b => b.toString(16).padStart(2, '0')).join(''),
-        iv: Array.from(iv).map(b => b.toString(16).padStart(2, '0')).join(''),
-        address: address,
-        ivk: ivk,
-        ovk: ovk,
-        encryptedSeed: Array.from(new Uint8Array(cipher)).map(b => b.toString(16).padStart(2, '0')).join(''),
-        balance: 0,
-        notes: [],
-        history: [],
-        created_at: new Date().toISOString()
-      };
-
-      localStorage.setItem(VAULT_STORAGE_KEY, JSON.stringify(vault));
-      return vault;
-    }
-
-    async function unlockLocalVault(password) {
-      const raw = localStorage.getItem(VAULT_STORAGE_KEY);
-      if (!raw) throw new Error('No vault found');
-      const vault = JSON.parse(raw);
-
-      const salt = new Uint8Array(vault.salt.match(/.{1,2}/g).map(byte => parseInt(byte, 16)));
-      const iv = new Uint8Array(vault.iv.match(/.{1,2}/g).map(byte => parseInt(byte, 16)));
-      const data = new Uint8Array(vault.encryptedSeed.match(/.{1,2}/g).map(byte => parseInt(byte, 16)));
-
-      const key = await deriveArgonKey(password, salt);
-      try {
-        const decrypted = await window.crypto.subtle.decrypt({ name: 'AES-GCM', iv: iv }, key, data);
-        const seedHex = new TextDecoder().decode(decrypted);
-        return { vault, seedHex };
-      } catch (e) {
-        throw new Error('Invalid master password');
-      }
-    }
-
-    // CHECK VAULT STATUS SYNCHRONOUSLY FIRST (NEVER FAILS ON OFFLINE)
+    // Wallet creation and unlocking remain disabled until this UI uses the
+    // native MAYO-3 key derivation and authenticated wallet storage.
     function initVaultLifecycle() {
-      const raw = localStorage.getItem(VAULT_STORAGE_KEY);
       const titleEl = document.getElementById('auth-title');
       const btnEl = document.getElementById('auth-btn');
       const confirmBox = document.getElementById('confirm-box');
       const meterBox = document.getElementById('meter-box');
       const resetOpt = document.getElementById('reset-option');
       const lblPass = document.getElementById('lbl-pass');
+      const passEl = document.getElementById('auth-pass');
+      const confirmEl = document.getElementById('auth-pass-confirm');
+      const errEl = document.getElementById('auth-error');
 
-      if (!raw) {
-        // Fresh install -> Create Vault
-        titleEl.textContent = 'Create Shielded Vault';
-        btnEl.textContent = 'Create Vault & Generate Keys';
-        confirmBox.style.display = 'flex';
-        meterBox.style.display = 'block';
-        resetOpt.style.display = 'none';
-        lblPass.textContent = 'Choose Master Password';
-        document.getElementById('auth-modal').style.display = 'flex';
-      } else if (!isVaultUnlocked) {
-        // Existing Vault -> Unlock
-        titleEl.textContent = 'Unlock Shielded Vault';
-        btnEl.textContent = 'Unlock Vault';
-        confirmBox.style.display = 'none';
-        meterBox.style.display = 'none';
-        resetOpt.style.display = 'block';
-        lblPass.textContent = 'Master Vault Password';
-        document.getElementById('auth-modal').style.display = 'flex';
-      } else {
-        document.getElementById('auth-modal').style.display = 'none';
-        renderDashboard();
-      }
+      titleEl.textContent = 'Wallet Integration Unavailable';
+      btnEl.textContent = 'Unavailable';
+      btnEl.disabled = true;
+      confirmBox.style.display = 'none';
+      meterBox.style.display = 'none';
+      resetOpt.style.display = localStorage.getItem(VAULT_STORAGE_KEY) ? 'block' : 'none';
+      lblPass.textContent = 'Wallet operations are disabled';
+      passEl.disabled = true;
+      confirmEl.disabled = true;
+      errEl.textContent = 'This desktop interface is a non-production prototype. It does not implement native MAYO-3 key derivation, authenticated note discovery, or consensus transaction submission. Use the native wormhole-cli for wallet creation. No wallet or transaction was created by this interface.';
+      errEl.style.display = 'block';
+      document.getElementById('auth-modal').style.display = 'flex';
     }
 
     async function handleAuthSubmit() {
-      const errEl = document.getElementById('auth-error');
-      const passEl = document.getElementById('auth-pass');
-      const confirmEl = document.getElementById('auth-pass-confirm');
-      if (passEl) passEl.value = '';
-      if (confirmEl) confirmEl.value = '';
-      errEl.textContent = 'This desktop wallet is a non-production prototype. Its local PBKDF2/SHA-256 demo keys are not valid MAYO-3 wallet keys, and it cannot create or unlock a production Onuros wallet. Use the audited native wormhole-cli. No wallet was created or unlocked.';
-      errEl.style.display = 'block';
+      initVaultLifecycle();
     }
 
     function confirmResetVault() {
