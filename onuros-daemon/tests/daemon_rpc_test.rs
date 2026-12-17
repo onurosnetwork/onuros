@@ -10,7 +10,7 @@ use onuros_protocol::{IncrementalMerkleTree, Note, WormholeTransaction};
 use onuros_storage::WormholeStore;
 
 #[tokio::test]
-async fn test_daemon_rpc_endpoints_and_block_production() {
+async fn test_daemon_rpc_endpoints_and_block_production_disabled() {
     let mut rng = rand::rng();
     let store = WormholeStore::open_ephemeral().expect("store");
     let mempool = Arc::new(Mempool::new());
@@ -143,9 +143,9 @@ async fn test_daemon_rpc_endpoints_and_block_production() {
         .await
         .unwrap();
 
-    assert_eq!(block_response.status(), StatusCode::OK);
+    assert_eq!(block_response.status(), StatusCode::NOT_FOUND);
 
-    // 7. Re-submitting the same tx now that it's on-chain -> must be rejected by O(1) nullifier check
+    // 7. Re-submitting the same pending tx must still be rejected by the mempool
     let spent_response = app
         .clone()
         .oneshot(
