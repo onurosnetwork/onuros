@@ -155,6 +155,8 @@ pub fn build_tiered_transfer<R: CryptoRng + Rng>(
 
     // 6. Preflight integrity verification
     tx.verify_integrity()?;
+    // Keep the transaction digest for local pending-input reservation.
+    let tx_hash = tx.public_inputs.signing_digest();
 
     // A tiered transaction expands to canonical public action rows in the
     // block: each row pairs one real nullifier with one real output commitment,
