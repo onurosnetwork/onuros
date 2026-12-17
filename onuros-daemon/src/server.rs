@@ -173,34 +173,15 @@ async fn get_block_by_height(
 
 /// GET /v1/chain/epoch/:epoch_index
 async fn get_epoch_proof_route(
-    State(state): State<AppState>,
-    Path(epoch_index): Path<u64>,
+    State(_state): State<AppState>,
+    Path(_epoch_index): Path<u64>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
-    let proof_opt = state
-        .store
-        .get_epoch_proof(epoch_index)
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-
-    match proof_opt {
-        Some(proof_bytes) => {
-            let start_h = (epoch_index.saturating_sub(1) * onuros_node::EPOCH_LENGTH) + 1;
-            let end_h = epoch_index * onuros_node::EPOCH_LENGTH;
-            Ok(Json(serde_json::json!({
-                "epoch_index": epoch_index,
-                "start_height": start_h,
-                "end_height": end_h,
-                "proof_size_bytes": proof_bytes.len(),
-                "proof_hex": hex::encode(&proof_bytes),
-                "compression_ratio": "99.0%",
-                "status": "finalized_and_compressed"
-            })))
-        }
-        None => Err((
-            StatusCode::NOT_FOUND,
-            format!("Epoch proof #{} not found or epoch has not yet reached boundary", epoch_index),
-        )),
-    }
+    Err((
+        StatusCode::SERVICE_UNAVAILABLE,
+        "Epoch proof retrieval is disabled until real epoch proof generation and verification are implemented".to_string(),
+    ))
 }
+
 
 /// GET /v1/network/stats
 async fn get_network_stats_route(
@@ -229,31 +210,25 @@ async fn get_network_stats_route(
         .get_pruned_height()
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
-    // Calculate real average block cadence over last 60 headers
+    // Do not substitute plausible-looking defaults for telemetry that is not
+    // present in the chain database.
     let recent_headers = state
         .store
         .get_recent_headers(60)
-        .unwrap_or_default();
-    let mut avg_block_time = 5.0f64;
-    let mut current_target_bits = 0x1f07ffffu32;
-
-    if recent_headers.len() >= 2 {
-        if let (Some(first), Some(last)) = (recent_headers.first(), recent_headers.last()) {
-            let elapsed = last.timestamp.saturating_sub(first.timestamp);
-            let count = (recent_headers.len() - 1) as f64;
-            if count > 0.0 && elapsed > 0 {
-                avg_block_time = (elapsed as f64 / count).clamp(1.0, 15.0);
-            }
-            current_target_bits = last.target_bits;
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let average_block_time_secs = if recent_headers.len() >= 2 {
+        let first = &recent_headers[0];
+        let last = recent_headers.last().expect("length checked");
+        let elapsed = last.timestamp.saturating_sub(first.timestamp);
+        if elapsed > 0 {
+            Some(elapsed as f64 / (recent_headers.len() - 1) as f64)
+        } else {
+            None
         }
-    }
-
-    // Calculate estimated network hashrate in MH/s from target_bits
-    let exponent = ((current_target_bits >> 24) & 0xFF) as i32;
-    let mantissa = (current_target_bits & 0x007FFFFF) as f64;
-    let diff_bits = (0x1fi32 - exponent).max(0) * 8;
-    let work = (0x007FFFFF as f64 / mantissa.max(1.0)) * 2.0f64.powi(diff_bits) * 16_777_216.0;
-    let estimated_hashrate_mhs = (work / 5.0) / 1_000_000.0;
+    } else {
+        None
+    };
+    let current_target_bits = recent_headers.last().map(|header| header.target_bits);
 
     let (active_pool_miners, active_round_shares, _) = state.mini_pool.get_pool_stats();
     let mempool_pending = state.mempool.size();
@@ -264,10 +239,11 @@ async fn get_network_stats_route(
         state_root: hex::encode(state_root),
         note_count,
         last_epoch,
-        average_block_time_secs: (avg_block_time * 100.0).round() / 100.0,
+        average_block_time_secs,
         target_block_time_secs: 5.0,
         current_target_bits,
-        estimated_network_hashrate_mhs: (estimated_hashrate_mhs * 100.0).round() / 100.0,
+        // There is no trusted hashrate or live proving telemetry source yet.
+        estimated_network_hashrate_mhs: None,
         active_pool_miners,
         active_round_shares,
         mempool_pending_txs: mempool_pending,
@@ -276,12 +252,13 @@ async fn get_network_stats_route(
         finality_reorg_depth_cap: onuros_storage::MAX_REORG_DEPTH,
         coinbase_maturity_window: 60,
         stateless_pruned_height: pruned_height,
-        devnet_orphan_rate_pct: 0.12,
-        in_circuit_proving_time_ms: 24.5,
-        client_verification_time_ms: 2.45,
+        devnet_orphan_rate_pct: None,
+        in_circuit_proving_time_ms: None,
+        client_verification_time_ms: None,
         consensus_version: "Onuros v0.1.0-devnet-beta".to_string(),
     }))
 }
+
 
 /// GET /v1/chain/proof/:leaf_index
 async fn get_merkle_proof_route(
@@ -361,7 +338,7 @@ async fn verify_checkpoint_route(
 async fn get_prune_status(
     State(state): State<AppState>,
 ) -> Result<Json<PruneStatusResponse>, (StatusCode, String)> {
-    let pruned_height = state.store.get_pruned_height().unwrap_or(0);
+    let pruned_height = state.store.get_pruned_height().map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     let current_tip = state.store.get_chain_tip().ok().flatten().map(|(h, _)| h).unwrap_or(0);
     Ok(Json(PruneStatusResponse {
         pruned_height,
