@@ -199,8 +199,15 @@ pub extern "C" fn mine_pow_chunk(
         return 0;
     }
 
+    // SAFETY: caller must provide a writable WASM-memory region of at least 160 bytes.
     let header = unsafe { std::slice::from_raw_parts_mut(header_ptr, 160) };
     if !is_valid_compact_target(target_bits) {
+        return 0;
+    }
+    let header_target_bits = u32::from_le_bytes([
+        header[148], header[149], header[150], header[151],
+    ]);
+    if header_target_bits != target_bits {
         return 0;
     }
     let target = bits_to_target(target_bits);
@@ -319,139 +326,19 @@ pub extern "C" fn wasm_wallet_restore_account(entropy_ptr: *const u8) -> *mut u8
     string_to_ptr(serde_json::to_string(&result).unwrap_or_default())
 }
 
-/// Creates, signs, and packages a shielded transfer inside WebAssembly.
+/// Shielded transfer construction is disabled until client-side proving can
+/// keep note openings and blinding secrets out of the daemon submission payload.
 #[no_mangle]
-pub extern "C" fn wasm_wallet_create_transfer(json_ptr: *const u8, json_len: usize) -> *mut u8 {
-    if json_ptr.is_null() || json_len == 0 || json_len > MAX_WASM_JSON_BYTES {
-        return string_to_ptr("{\"error\":\"Invalid or oversized payload\"}".to_string());
-    }
-    // SAFETY: caller must provide a readable WASM-memory region of the validated length.
-    let slice = unsafe { std::slice::from_raw_parts(json_ptr, json_len) };
-    let json_str = match std::str::from_utf8(slice) {
-        Ok(s) => s,
-        Err(_) => return string_to_ptr("{\"error\":\"Invalid UTF-8\"}".to_string()),
-    };
-
-    let req: WasmTransferRequestDto = match serde_json::from_str(json_str) {
-        Ok(r) => r,
-        Err(e) => return string_to_ptr(format!("{{\"error\":\"JSON parse error: {}\"}}", e)),
-    };
-
-    let entropy_bytes = match hex::decode(&req.entropy_hex) {
-        Ok(b) if b.len() == 32 => b,
-        _ => return string_to_ptr("{\"error\":\"Invalid entropy hex\"}".to_string()),
-    };
-    let mut entropy = [0u8; 32];
-    entropy.copy_from_slice(&entropy_bytes);
-
-    let keypair = match mayo_core::MayoKeyPair::from_seed(&entropy) {
-        Ok(kp) => kp,
-        Err(_) => return string_to_ptr("{\"error\":\"Key derivation failed\"}".to_string()),
-    };
-
-    let in_blinding_b = match hex::decode(&req.input_blinding_hex) {
-        Ok(b) if b.len() == 32 => b,
-        _ => return string_to_ptr("{\"error\":\"Invalid input blinding\"}".to_string()),
-    };
-    let mut in_blinding = [0u8; 32];
-    in_blinding.copy_from_slice(&in_blinding_b);
-
-    let in_secret_b = match hex::decode(&req.spending_secret_hex) {
-        Ok(b) if b.len() == 32 => b,
-        _ => return string_to_ptr("{\"error\":\"Invalid spending secret\"}".to_string()),
-    };
-    let mut spending_secret = [0u8; 32];
-    spending_secret.copy_from_slice(&in_secret_b);
-
-    let input_note = onuros_protocol::Note::new(keypair.public_key.address(), req.input_value, in_blinding);
-
-    let recip_hex = if req.recipient_address.starts_with("ONRS_") && req.recipient_address.len() == 69 {
-        &req.recipient_address[5..]
-    } else {
-        &req.recipient_address
-    };
-    let recip_bytes = match hex::decode(recip_hex) {
-        Ok(b) if b.len() == 32 => b,
-        _ => return string_to_ptr("{\"error\":\"Invalid recipient address hex\"}".to_string()),
-    };
-    let mut recip_arr = [0u8; 32];
-    recip_arr.copy_from_slice(&recip_bytes);
-    let recip_addr = mayo_core::MayoAddress(recip_arr);
-
-    let mut out_blinding = [0u8; 32];
-    rand::fill(&mut out_blinding);
-    let output_note = onuros_protocol::Note::new(recip_addr, req.amount, out_blinding);
-
-    let anchor_b = match hex::decode(&req.anchor_hex) {
-        Ok(b) if b.len() == 32 => b,
-        _ => return string_to_ptr("{\"error\":\"Invalid anchor hex\"}".to_string()),
-    };
-    let mut anchor = [0u8; 32];
-    anchor.copy_from_slice(&anchor_b);
-
-    if req.merkle_siblings_hex.len() != onuros_protocol::MERKLE_DEPTH {
-        return string_to_ptr(format!("{{\"error\":\"Merkle proof must contain exactly {} siblings\"}}", onuros_protocol::MERKLE_DEPTH));
-    }
-    let mut siblings = [[0u8; 32]; onuros_protocol::MERKLE_DEPTH];
-    for (i, sib_hex) in req.merkle_siblings_hex.iter().enumerate().take(onuros_protocol::MERKLE_DEPTH) {
-        let b = match hex::decode(sib_hex) {
-            Ok(b) if b.len() == 32 => b,
-            _ => return string_to_ptr("{\"error\":\"Invalid sibling hex\"}".to_string()),
-        };
-        siblings[i].copy_from_slice(&b);
-    }
-    let merkle_proof = onuros_protocol::MerkleProof {
-        leaf_index: req.merkle_leaf_index,
-        siblings,
-    };
-
-    let fee = onuros_protocol::MINIMUM_TX_FEE; // 100,000 atomic units = 0.001 ONRS mandatory anti-DDoS fee
-    let required_input = match req.amount.checked_add(fee) {
-        Some(sum) => sum,
-        None => return string_to_ptr("{\"error\":\"Amount overflow\"}".to_string()),
-    };
-    if req.input_value < required_input {
-        return string_to_ptr(format!(
-            "{{\"error\":\"Insufficient input note balance (have {} ONRS, need {} ONRS + 0.001 ONRS network fee)\"}}",
-            req.input_value as f64 / 100_000_000.0,
-            req.amount as f64 / 100_000_000.0
-        ));
-    }
-
-    let mut rng = rand::rng();
-
-    let tx = match onuros_protocol::WormholeTransaction::create(
-        &keypair,
-        spending_secret,
-        input_note,
-        merkle_proof,
-        anchor,
-        output_note.clone(),
-        fee,
-        &mut rng,
-    ) {
-        Ok(t) => t,
-        Err(e) => return string_to_ptr(format!("{{\"error\":\"Transfer error: {}\"}}", e)),
-    };
-
-    let submit_payload = serde_json::json!({
-        "public_inputs_hex": hex::encode(tx.public_inputs.to_bytes()),
-        "signature_hex": hex::encode(tx.signature.as_bytes()),
-        "public_key_hex": hex::encode(tx.sender_public_key.as_bytes()),
-        "input_value": req.input_value,
-        "input_blinding_hex": req.input_blinding_hex,
-        "spending_secret_hex": req.spending_secret_hex,
-        "output_owner": hex::encode(output_note.owner.0),
-        "output_value": output_note.value,
-        "output_blinding_hex": hex::encode(out_blinding),
-        "merkle_leaf_index": req.merkle_leaf_index,
-        "merkle_siblings_hex": req.merkle_siblings_hex,
-    });
-
-    string_to_ptr(submit_payload.to_string())
+pub extern "C" fn wasm_wallet_create_transfer(
+    _json_ptr: *const u8,
+    _json_len: usize,
+) -> *mut u8 {
+    string_to_ptr(
+        "{\"error\":\"Shielded transfer creation is disabled until private witness data remains client-side and a real proof verifier is available\"}".to_string(),
+    )
 }
 
-/// Tests if a 32-byte compact block filter contains a specific note commitment (BIP 157/158 local check).
+/// Tests whether the custom 32-byte Onuros compact filter matches a note commitment.
 /// Returns 1 if matched, 0 if definitely not in the block.
 #[no_mangle]
 pub extern "C" fn wasm_wallet_filter_matches(filter_ptr: *const u8, cm_ptr: *const u8) -> u32 {
