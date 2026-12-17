@@ -1219,10 +1219,8 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "blake3",
- "futures",
  "hex",
  "mayo-core",
- "onuros-circuit",
  "onuros-node",
  "onuros-protocol",
  "onuros-storage",
@@ -1246,7 +1244,6 @@ version = "0.1.0"
 dependencies = [
  "blake3",
  "hex",
- "indicatif",
  "num_cpus",
  "reqwest",
  "serde",
@@ -1304,7 +1301,6 @@ dependencies = [
  "blake3",
  "hex",
  "mayo-core",
- "onuros-protocol",
  "rand 0.10.5",
  "reqwest",
  "serde",
