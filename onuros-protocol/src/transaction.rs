@@ -300,7 +300,7 @@ mod tests {
             MINIMUM_TX_FEE, &mut rng,
         ).expect("ordinary fee-paying transaction");
         tx.public_inputs.flags = 0x02;
-        assert_eq!(tx.verify_integrity(), Err("Unsupported transaction flags"));
+        assert_eq!(tx.verify_integrity(), Err("Transaction contains unsupported flag bits"));
     }
 
 
