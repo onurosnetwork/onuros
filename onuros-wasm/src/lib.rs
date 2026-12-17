@@ -5,6 +5,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::alloc::{alloc_zeroed, dealloc, Layout};
+use zeroize::Zeroize;
 use onuros_protocol::CheckpointProof;
 
 #[derive(Serialize, Deserialize)]
@@ -64,7 +65,10 @@ pub extern "C" fn free_memory(ptr: *mut u8, len: usize) {
     }
     if let Ok(layout) = Layout::array::<u8>(len) {
         // SAFETY: caller must pass the pointer and exact length returned by alloc_memory.
-        unsafe { dealloc(ptr, layout) };
+        unsafe {
+            std::ptr::write_bytes(ptr, 0, len);
+            dealloc(ptr, layout);
+        }
     }
 }
 
@@ -273,8 +277,11 @@ fn string_to_ptr(s: String) -> *mut u8 {
 #[no_mangle]
 pub extern "C" fn free_string(ptr: *mut u8) {
     if !ptr.is_null() {
+        // SAFETY: caller must pass a pointer returned by string_to_ptr.
         unsafe {
-            let _ = std::ffi::CString::from_raw(ptr as *mut std::ffi::c_char);
+            let mut bytes = std::ffi::CString::from_raw(ptr as *mut std::ffi::c_char)
+                .into_bytes_with_nul();
+            bytes.zeroize();
         }
     }
 }
@@ -285,14 +292,17 @@ pub extern "C" fn wasm_wallet_create_account() -> *mut u8 {
     let mut entropy = [0u8; 32];
     rand::fill(&mut entropy);
 
-    let keypair = match mayo_core::MayoKeyPair::from_seed(&entropy) {
+    let keypair_result = mayo_core::MayoKeyPair::from_seed(&entropy);
+    let entropy_hex = hex::encode(entropy);
+    entropy.zeroize();
+    let keypair = match keypair_result {
         Ok(kp) => kp,
         Err(_) => return string_to_ptr("{\"error\":\"Key derivation failed\"}".to_string()),
     };
 
     let addr = format!("ONRS_{}", hex::encode(keypair.public_key.address().0));
     let result = WasmAccountDto {
-        entropy_hex: hex::encode(entropy),
+        entropy_hex,
         address: addr,
         public_key_hex: hex::encode(keypair.public_key.as_bytes()),
     };
@@ -307,18 +317,22 @@ pub extern "C" fn wasm_wallet_restore_account(entropy_ptr: *const u8) -> *mut u8
         return string_to_ptr("{\"error\":\"Null entropy pointer\"}".to_string());
     }
     let mut entropy = [0u8; 32];
+    // SAFETY: caller must provide a readable 32-byte WASM-memory region.
     unsafe {
         std::ptr::copy_nonoverlapping(entropy_ptr, entropy.as_mut_ptr(), 32);
     }
 
-    let keypair = match mayo_core::MayoKeyPair::from_seed(&entropy) {
+    let keypair_result = mayo_core::MayoKeyPair::from_seed(&entropy);
+    let entropy_hex = hex::encode(entropy);
+    entropy.zeroize();
+    let keypair = match keypair_result {
         Ok(kp) => kp,
         Err(_) => return string_to_ptr("{\"error\":\"Key derivation failed\"}".to_string()),
     };
 
     let addr = format!("ONRS_{}", hex::encode(keypair.public_key.address().0));
     let result = WasmAccountDto {
-        entropy_hex: hex::encode(entropy),
+        entropy_hex,
         address: addr,
         public_key_hex: hex::encode(keypair.public_key.as_bytes()),
     };
