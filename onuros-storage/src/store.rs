@@ -15,6 +15,8 @@ use onuros_protocol::MerkleProof;
 /// Maximum consensus reorganization depth (100 blocks = ~8.3 minutes).
 /// Blocks older than 100 blocks are considered finalized and cannot be rolled back.
 pub const MAX_REORG_DEPTH: u64 = 100;
+/// Maximum number of compact filters returned by one storage query.
+pub const MAX_FILTER_BATCH: u64 = 10_000;
 
 #[derive(Error, Debug)]
 pub enum StorageError {
@@ -36,6 +38,8 @@ pub enum StorageError {
     InconsistentState(&'static str),
     #[error("Invalid chain extension: {0}")]
     InvalidChainExtension(&'static str),
+    #[error("Invalid storage range: {0}")]
+    InvalidRange(&'static str),
     #[error("Rollback error: {0}")]
     Rollback(&'static str),
     #[error("Proof lifecycle disabled: {0}")]
@@ -435,11 +439,13 @@ impl WormholeStore {
             None => return Ok(Vec::new()),
         };
 
-        if current_height == 0 {
+        if current_height == 0 || count == 0 {
             return Ok(Vec::new());
         }
 
-        let start_height = current_height.saturating_sub(count as u64 - 1).max(1);
+        let count_u64 = u64::try_from(count)
+            .map_err(|_| StorageError::InvalidRange("header count does not fit u64"))?;
+        let start_height = current_height.saturating_sub(count_u64 - 1).max(1);
         let mut headers = Vec::with_capacity(count);
 
         for h in start_height..=current_height {
@@ -471,7 +477,9 @@ impl WormholeStore {
         let coinbase_tab = read_tx.open_table(COINBASE_TABLE)?;
         if let Some(entry) = coinbase_tab.get(commitment)? {
             let mined_height = entry.value();
-            let mature_at = mined_height + maturity_window;
+            let mature_at = mined_height
+                .checked_add(maturity_window)
+                .ok_or(StorageError::InvalidRange("coinbase maturity height overflow"))?;
             if current_height < mature_at {
                 return Ok(Some(mature_at));
             }
@@ -634,11 +642,23 @@ impl WormholeStore {
     /// Fetches a batch of 32-byte compact block filters starting at `start_height`.
     /// Enables oblivious sub-second wallet synchronization without leaking addresses to the node.
     pub fn get_block_filters(&self, start_height: u64, count: u64) -> Result<Vec<(u64, [u8; 32])>, StorageError> {
+        if count == 0 {
+            return Ok(Vec::new());
+        }
+        if count > MAX_FILTER_BATCH {
+            return Err(StorageError::InvalidRange("compact filter batch exceeds maximum"));
+        }
+        let end_height = start_height
+            .checked_add(count)
+            .ok_or(StorageError::InvalidRange("compact filter height range overflow"))?;
+        let capacity = usize::try_from(count)
+            .map_err(|_| StorageError::InvalidRange("compact filter count does not fit usize"))?;
+
         let read_tx = self.db.begin_read()?;
         let filters_tab = read_tx.open_table(COMPACT_FILTERS_TABLE)?;
-        let mut result = Vec::with_capacity(count as usize);
+        let mut result = Vec::with_capacity(capacity);
 
-        for h in start_height..(start_height + count) {
+        for h in start_height..end_height {
             if let Some(entry) = filters_tab.get(h)? {
                 let mut filter_bytes = [0u8; 32];
                 filter_bytes.copy_from_slice(entry.value());
@@ -843,6 +863,64 @@ mod tests {
         let valid_second = make_block(2, first.header.hash());
         store.commit_block(&valid_second).expect("valid extension");
         assert_eq!(store.get_chain_tip().unwrap().unwrap().0, 2);
+    }
+
+    #[test]
+    fn storage_range_queries_reject_overflow_and_zero_count_safely() {
+        let store = WormholeStore::open_ephemeral().expect("open store");
+        let block = Block {
+            header: BlockHeader {
+                previous_hash: [0; 32],
+                height: 1,
+                timestamp: 1_700_000_005,
+                state_root: [0; 32],
+                transactions_count: 0,
+                aggregate_proof_hash: [0; 32],
+                coinbase_commitment: [0; 32],
+                target_bits: 0x1f07ffff,
+                nonce: 1,
+            },
+            public_inputs: vec![],
+            aggregate_proof: vec![],
+        };
+        store.commit_block(&block).unwrap();
+
+        assert!(store.get_recent_headers(0).unwrap().is_empty());
+        assert!(store.get_block_filters(1, 0).unwrap().is_empty());
+        assert!(matches!(
+            store.get_block_filters(u64::MAX - 1, 4),
+            Err(StorageError::InvalidRange(_))
+        ));
+        assert!(matches!(
+            store.get_block_filters(1, MAX_FILTER_BATCH + 1),
+            Err(StorageError::InvalidRange(_))
+        ));
+    }
+
+    #[test]
+    fn coinbase_maturity_height_overflow_is_rejected() {
+        let store = WormholeStore::open_ephemeral().expect("open store");
+        let coinbase = [0xB7; 32];
+        let block = Block {
+            header: BlockHeader {
+                previous_hash: [0; 32],
+                height: 1,
+                timestamp: 1_700_000_005,
+                state_root: [0; 32],
+                transactions_count: 0,
+                aggregate_proof_hash: [0; 32],
+                coinbase_commitment: coinbase,
+                target_bits: 0x1f07ffff,
+                nonce: 1,
+            },
+            public_inputs: vec![],
+            aggregate_proof: vec![],
+        };
+        store.commit_block(&block).unwrap();
+        assert!(matches!(
+            store.is_coinbase_immature(&coinbase, 1, u64::MAX),
+            Err(StorageError::InvalidRange(_))
+        ));
     }
 
     #[test]
