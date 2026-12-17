@@ -11,7 +11,7 @@ use onuros_daemon::{create_router, AppState, BlockAssemblerService, BlockRespons
 use onuros_node::{
     spawn_outbound_peer_worker, start_p2p_listener, Mempool, NetworkService,
 };
-use onuros_storage::{decode_block, encode_block, WormholeStore};
+use onuros_storage::{encode_block, WormholeStore};
 
 struct DaemonConfig {
     rpc_port: u16,
@@ -171,43 +171,10 @@ async fn main() {
             .unwrap_or((0, [0u8; 32]))
     });
 
-    // Block received callback
-    let store_for_rx = store.clone();
-    let ws_for_rx = ws_sender.clone();
-    let on_block_received = Arc::new(move |block_bytes: Vec<u8>| -> bool {
-        if let Ok(block) = decode_block(&block_bytes) {
-            let tip = store_for_rx.get_chain_tip().ok().flatten().map(|(h, _)| h).unwrap_or(0);
-            if block.header.height > tip {
-                if let Ok(()) = store_for_rx.commit_block(&block) {
-                    info!("Committed Block #{} via P2P sync ({} txs)", block.header.height, block.header.transactions_count);
-
-                    // Automatic Epoch-Level Recursive STARK Rollup (every 100 blocks)
-                    let h = block.header.height;
-                    if h > 0 && h % onuros_node::EPOCH_LENGTH == 0 {
-                        let epoch_idx = h / onuros_node::EPOCH_LENGTH;
-                        let start_h = h.saturating_sub(onuros_node::EPOCH_LENGTH);
-                        let init_root = store_for_rx.get_block_by_height(start_h)
-                            .ok()
-                            .flatten()
-                            .map(|b| b.header.state_root)
-                            .unwrap_or([0u8; 32]);
-                        let final_root = block.header.state_root;
-                        let mut proof_bytes = Vec::with_capacity(128);
-                        proof_bytes.extend_from_slice(b"ONRS_EPOCH_STARK_V1");
-                        proof_bytes.extend_from_slice(&epoch_idx.to_le_bytes());
-                        proof_bytes.extend_from_slice(&init_root);
-                        proof_bytes.extend_from_slice(&final_root);
-
-                        let _ = store_for_rx.commit_epoch_proof(epoch_idx, &proof_bytes);
-                        let _ = store_for_rx.compress_epoch_intermediate_proofs(start_h + 1, h);
-                        info!("Epoch #{} finalized via recursive STARK rollup (~99% proof compression)", epoch_idx);
-                    }
-
-                    let _ = ws_for_rx.send(WsNotification::NewBlock(onuros_daemon::BlockResponse::from(&block)));
-                    return true;
-                }
-            }
-        }
+    // Block import is disabled until complete consensus validation and a genuine
+    // aggregate-proof verifier are available. Storage invariants are not consensus.
+    let on_block_received = Arc::new(move |_block_bytes: Vec<u8>| -> bool {
+        error!("Rejected peer block: consensus and aggregate-proof verification are unavailable");
         false
     });
 
@@ -225,9 +192,11 @@ async fn main() {
         list
     });
 
-    // Tx received callback
+    // Transaction relay admission is disabled until canonical validation is wired
+    // into the mempool. Never acknowledge an unvalidated peer transaction.
     let on_tx_received = Arc::new(move |_tx_bytes: Vec<u8>| -> bool {
-        true
+        error!("Rejected peer transaction: canonical transaction validation is unavailable");
+        false
     });
 
     // Start P2P TCP Listener
@@ -323,7 +292,9 @@ async fn main() {
                         if template.height > tip {
                             if let Some(solved_block) = template.mine_solution(0, 50_000_000) {
                                 let current_tip = store_for_mine.get_chain_tip().ok().flatten().map(|(h, _)| h).unwrap_or(0);
-                                if solved_block.header.height > current_tip {
+                                if solved_block.header.height > current_tip
+                                    && onuros_daemon::CircuitProver::verify_block_stark_proof(&solved_block).is_ok()
+                                {
                                     if let Ok(()) = store_for_mine.commit_block(&solved_block) {
                                         info!(
                                             "Consensus block #{} mined ({} txs, PoW nonce: {}, pool distributions: {})",
