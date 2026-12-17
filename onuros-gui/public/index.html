@@ -1013,21 +1013,21 @@
 
         <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 1rem;">
           <div class="preflight-card">
-            <span style="font-size: 0.7rem; color: var(--text-muted);">CANONICAL TIP HEIGHT</span>
+            <span style="font-size: 0.7rem; color: var(--text-muted);">STORED TIP HEIGHT (UNVERIFIED)</span>
             <span style="font-size: 1.4rem; font-weight: 800; font-family: var(--mono);" id="tel-height">—</span>
           </div>
           <div class="preflight-card">
-            <span style="font-size: 0.7rem; color: var(--text-muted);">SHIELDED STATE NOTES</span>
+            <span style="font-size: 0.7rem; color: var(--text-muted);">LOCAL NOTE COUNT (UNVERIFIED)</span>
             <span style="font-size: 1.4rem; font-weight: 800; font-family: var(--mono);" id="tel-notes">—</span>
           </div>
           <div class="preflight-card">
-            <span style="font-size: 0.7rem; color: var(--text-muted);">PUBLIC P2P SEED</span>
-            <span style="font-size: 0.88rem; font-weight: 700; font-family: var(--mono); color: #CBD5E1;">15.235.81.241:9000</span>
+            <span style="font-size: 0.7rem; color: var(--text-muted);">P2P STATUS</span>
+            <span style="font-size: 0.88rem; font-weight: 700; font-family: var(--mono); color: #CBD5E1;">Disabled on audit branch</span>
           </div>
         </div>
 
         <div>
-          <div style="font-size: 0.78rem; color: var(--text-muted); font-weight: 700; margin-bottom: 0.4rem;">STATE MERKLE ROOT</div>
+          <div style="font-size: 0.78rem; color: var(--text-muted); font-weight: 700; margin-bottom: 0.4rem;">STORED STATE ROOT (UNVERIFIED)</div>
           <input type="text" id="tel-state-root" class="input-box" style="font-size: 0.76rem;" readonly value="—">
         </div>
 
@@ -7996,7 +7996,7 @@
         text.textContent = `RPC RESPONDING — STORED DATA UNVERIFIED (${rtt} ms)`;
         document.getElementById('tel-rtt').textContent = `RTT: ${rtt} ms`;
         document.getElementById('tel-height').textContent = `#${tip.height} (unverified)`;
-        document.getElementById('tel-notes').textContent = Number(tip.note_count).toLocaleString();
+        document.getElementById('tel-notes').textContent = `${Number(tip.note_count).toLocaleString()} (unverified)`;
         document.getElementById('tel-state-root').value = tip.state_root;
 
         recordTelemetryLog(tip, rtt);
