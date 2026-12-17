@@ -180,10 +180,23 @@ async fn main() {
     let store_for_get = store.clone();
     let on_get_blocks = Arc::new(move |start_h: u64, max_cnt: u32| -> Vec<Vec<u8>> {
         let mut list = Vec::new();
+        let pruned_height = match store_for_get.get_pruned_height() {
+            Ok(height) => height,
+            Err(error) => {
+                error!(%error, "Refusing to serve block range: cannot read pruning horizon");
+                return list;
+            }
+        };
         let Some(end_height) = start_h.checked_add(u64::from(max_cnt)) else {
             return list;
         };
         for h in start_h..end_height {
+            // Pruned records contain only canonical headers, not the transaction
+            // payload required by the P2P block codec. Never serialize them as full
+            // blocks; a peer needing older history must use a verified snapshot path.
+            if h <= pruned_height {
+                break;
+            }
             if let Ok(Some(b)) = store_for_get.get_block_by_height(h) {
                 list.push(encode_block(&b));
             } else {
