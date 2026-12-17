@@ -52,10 +52,10 @@ impl PaymentReceipt {
         }
     }
 
-    /// Cryptographically verifies this receipt against blockchain state:
-    /// 1. Re-computes note commitment: `BLAKE3(recipient || amount || blinding)`
-    /// 2. Verifies commitment matches `output_commitment_hex`
-    /// 3. Confirms commitment exists in the blockchain's state tree.
+    /// Cryptographically verifies this receipt against canonical blockchain state:
+    /// 1. Re-computes the note commitment from recipient, amount and blinding.
+    /// 2. Confirms the transaction digest created this exact output commitment.
+    /// 3. Verifies the commitment's Merkle inclusion against the current state root.
     pub fn verify_against_store(
         &self,
         recipient_addr: MayoAddress,
