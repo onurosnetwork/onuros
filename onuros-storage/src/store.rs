@@ -649,23 +649,23 @@ impl WormholeStore {
     pub fn get_chain_tip(&self) -> Result<Option<(u64, [u8; 32])>, StorageError> {
         let read_tx = self.db.begin_read()?;
         let meta_tab = read_tx.open_table(METADATA_TABLE)?;
-        let tip = if let (Some(h_entry), Some(hash_entry)) = (meta_tab.get(META_TIP_HEIGHT)?, meta_tab.get(META_TIP_HASH)?) {
-            let h_slice: &[u8] = h_entry.value();
-            let mut h_bytes = [0u8; 8];
-            h_bytes.copy_from_slice(h_slice);
-
-            let hash_slice: &[u8] = hash_entry.value();
-            let mut hash = [0u8; 32];
-            hash.copy_from_slice(hash_slice);
-
-            let height = u64::from_le_bytes(h_bytes);
-            if height == 0 && hash == [0u8; 32] {
-                None
-            } else {
-                Some((height, hash))
+        let tip_height = meta_tab.get(META_TIP_HEIGHT)?;
+        let tip_hash = meta_tab.get(META_TIP_HASH)?;
+        let tip = match (tip_height, tip_hash) {
+            (Some(height_entry), Some(hash_entry)) => {
+                let height_bytes: [u8; 8] = height_entry.value().try_into()
+                    .map_err(|_| StorageError::InconsistentState("invalid tip height metadata"))?;
+                let hash: [u8; 32] = hash_entry.value().try_into()
+                    .map_err(|_| StorageError::InconsistentState("invalid tip hash metadata"))?;
+                let height = u64::from_le_bytes(height_bytes);
+                if height == 0 && hash == [0u8; 32] {
+                    None
+                } else {
+                    Some((height, hash))
+                }
             }
-        } else {
-            None
+            (None, None) => None,
+            _ => return Err(StorageError::InconsistentState("tip height/hash metadata is incomplete")),
         };
         Ok(tip)
     }
@@ -675,10 +675,8 @@ impl WormholeStore {
         let read_tx = self.db.begin_read()?;
         let meta_tab = read_tx.open_table(METADATA_TABLE)?;
         let root = if let Some(entry) = meta_tab.get(META_STATE_ROOT)? {
-            let slice: &[u8] = entry.value();
-            let mut root = [0u8; 32];
-            root.copy_from_slice(slice);
-            root
+            entry.value().try_into()
+                .map_err(|_| StorageError::InconsistentState("invalid state root metadata"))?
         } else {
             self.state_tree.zero_root()
         };
@@ -690,10 +688,9 @@ impl WormholeStore {
         let read_tx = self.db.begin_read()?;
         let meta_tab = read_tx.open_table(METADATA_TABLE)?;
         let count = if let Some(entry) = meta_tab.get(META_NOTE_COUNT)? {
-            let slice: &[u8] = entry.value();
-            let mut b = [0u8; 8];
-            b.copy_from_slice(slice);
-            u64::from_le_bytes(b)
+            let bytes: [u8; 8] = entry.value().try_into()
+                .map_err(|_| StorageError::InconsistentState("invalid note count metadata"))?;
+            u64::from_le_bytes(bytes)
         } else {
             0
         };
@@ -705,9 +702,9 @@ impl WormholeStore {
         let read_tx = self.db.begin_read()?;
         let meta_tab = read_tx.open_table(METADATA_TABLE)?;
         let height = if let Some(entry) = meta_tab.get(META_PRUNED_HEIGHT)? {
-            let mut b = [0u8; 8];
-            b.copy_from_slice(entry.value());
-            u64::from_le_bytes(b)
+            let bytes: [u8; 8] = entry.value().try_into()
+                .map_err(|_| StorageError::InconsistentState("invalid pruned height metadata"))?;
+            u64::from_le_bytes(bytes)
         } else {
             0
         };
@@ -755,9 +752,9 @@ impl WormholeStore {
         let meta_tab = read_tx.open_table(METADATA_TABLE)?;
         let val = match meta_tab.get(META_LAST_EPOCH)? {
             Some(entry) => {
-                let mut b = [0u8; 8];
-                b.copy_from_slice(entry.value());
-                u64::from_le_bytes(b)
+                let bytes: [u8; 8] = entry.value().try_into()
+                    .map_err(|_| StorageError::InconsistentState("invalid epoch metadata"))?;
+                u64::from_le_bytes(bytes)
             }
             None => 0,
         };
