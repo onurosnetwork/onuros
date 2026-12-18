@@ -421,13 +421,13 @@ mod tests {
         let sender = MayoKeyPair::generate(&mut rng).expect("sender");
         let recip = MayoKeyPair::generate(&mut rng).expect("recip");
 
-        let in_note = Note::new(sender.public_key.address(), 100_000, [0x01; 32]);
+        let in_note = Note::new(sender.public_key.address(), 200_000, [0x01; 32]);
         let leaf = tree.append(in_note.commitment());
         let root = tree.root();
         let proof = tree.prove(leaf).expect("proof");
 
         let out_note = Note::new(recip.public_key.address(), 70_000, [0x02; 32]);
-        let change_note = Note::new(sender.public_key.address(), 20_000, [0x03; 32]);
+        let change_note = Note::new(sender.public_key.address(), 30_000, [0x03; 32]);
 
         let tx = onuros_protocol::TieredTransaction::create(
             onuros_protocol::TransactionTier::Standard2x2,
@@ -435,7 +435,7 @@ mod tests {
             vec![(in_note, [0x77; 32], proof)],
             vec![(out_note, [0u8; 64]), (change_note, [0u8; 64])],
             root,
-            10_000,
+            onuros_protocol::MINIMUM_TX_FEE,
             &mut rng,
         )
         .expect("create tx");
