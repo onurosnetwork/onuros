@@ -27,7 +27,7 @@ pub fn select_coins(
     let mut accumulated = 0u64;
 
     for note in unspent {
-        accumulated += note.value;
+        accumulated = accumulated.checked_add(note.value).ok_or("Selected input value overflow")?;
         selected.push(note);
         if accumulated >= needed {
             break;
@@ -65,7 +65,9 @@ pub fn build_tiered_transfer<R: CryptoRng + Rng>(
         TransactionTier::Batch4x8 // 4 in / 8 out
     };
 
-    let total_send: u64 = recipients.iter().map(|(_, val, _)| *val).sum();
+    let total_send = recipients.iter().try_fold(0u64, |sum, (_, value, _)| {
+        sum.checked_add(*value).ok_or("Recipient total overflow")
+    })?;
 
     // 2. Coin selection
     let (selected_notes, change) = select_coins(
