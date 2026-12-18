@@ -103,6 +103,15 @@ impl BlockTemplate {
         if !is_valid_compact_target(self.target_bits) {
             return None;
         }
+        // Refuse to mine a template whose advertised aggregate-proof digest or
+        // coinbase amount does not match its payload. Otherwise miners could
+        // produce a header committing to inconsistent template metadata.
+        if blake3::hash(&self.aggregate_proof).as_bytes() != &self.aggregate_proof_hash {
+            return None;
+        }
+        if self.shielded_coinbase_note.value != self.coinbase_reward {
+            return None;
+        }
         let transactions_count = u32::try_from(self.public_inputs.len()).ok()?;
         let mut header = BlockHeader {
             previous_hash: self.previous_hash,
@@ -194,8 +203,18 @@ mod tests {
             shielded_coinbase_note: coinbase_note,
         };
 
-        let mined_block = template.mine_solution([0x55; 32], 0, 100_000).expect("should find valid nonce");
+        let mut valid_template = template.clone();
+        valid_template.aggregate_proof_hash = *blake3::hash(&valid_template.aggregate_proof).as_bytes();
+        let mined_block = valid_template.mine_solution([0x55; 32], 0, 100_000).expect("should find valid nonce");
         assert!(check_pow(&mined_block.header));
+
+        let mut bad_proof_commitment = valid_template.clone();
+        bad_proof_commitment.aggregate_proof_hash = [0x99; 32];
+        assert!(bad_proof_commitment.mine_solution([0x55; 32], 0, 100_000).is_none());
+
+        let mut bad_coinbase_amount = valid_template;
+        bad_coinbase_amount.coinbase_reward += 1;
+        assert!(bad_coinbase_amount.mine_solution([0x55; 32], 0, 100_000).is_none());
     }
 }
 
