@@ -103,6 +103,11 @@ impl BlockTemplate {
         if !is_valid_compact_target(self.target_bits) {
             return None;
         }
+        // Match the canonical block payload limits enforced by storage/decoding.
+        // Reject oversized templates before hashing the proof or searching nonces.
+        if self.public_inputs.len() > 50_000 || self.aggregate_proof.len() > 10_000_000 {
+            return None;
+        }
         // Refuse to mine a template whose advertised aggregate-proof digest or
         // coinbase amount does not match its payload. Otherwise miners could
         // produce a header committing to inconsistent template metadata.
@@ -183,6 +188,36 @@ mod tests {
         let target = bits_to_target(bits);
         assert_ne!(target, [0u8; 32]);
         assert_ne!(target, [0xFF; 32]);
+    }
+
+    #[test]
+    fn mining_rejects_payloads_over_canonical_block_limits() {
+        let coinbase_note = Note::new(MayoAddress([0xCC; 32]), 1, [0x01; 32]);
+        let mut oversized_proof = BlockTemplate {
+            height: 1,
+            previous_hash: [0; 32],
+            timestamp: 1_700_000_000,
+            target_bits: 0x207fffff,
+            state_root: [0; 32],
+            public_inputs: Vec::new(),
+            aggregate_proof: vec![0; 10_000_001],
+            aggregate_proof_hash: *blake3::hash(&vec![0; 10_000_001]).as_bytes(),
+            coinbase_reward: 1,
+            shielded_coinbase_note: coinbase_note.clone(),
+        };
+        assert!(oversized_proof.mine_solution([0; 32], 0, 1).is_none());
+
+        oversized_proof.aggregate_proof.clear();
+        oversized_proof.aggregate_proof_hash =
+            *blake3::hash(&oversized_proof.aggregate_proof).as_bytes();
+        oversized_proof.public_inputs = vec![WormholePublicInputs {
+            anchor: [0; 32],
+            nullifier: [1; 32],
+            output_commitment: [2; 32],
+            fee: 1,
+            flags: 0,
+        }; 50_001];
+        assert!(oversized_proof.mine_solution([0; 32], 0, 1).is_none());
     }
 
     #[test]
