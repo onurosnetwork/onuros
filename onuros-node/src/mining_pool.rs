@@ -327,7 +327,7 @@ mod tests {
             state_root: [1; 32],
             public_inputs: Vec::new(),
             aggregate_proof: vec![0xFF],
-            aggregate_proof_hash: [2; 32],
+            aggregate_proof_hash: *blake3::hash(&[0xFF]).as_bytes(),
             coinbase_reward: 50_000_000_000,
             shielded_coinbase_note: note.clone(),
         };
