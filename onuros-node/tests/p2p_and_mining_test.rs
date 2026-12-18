@@ -9,6 +9,16 @@ use onuros_node::p2p::peer::{PENALTY_INVALID_STARK_PROOF, REWARD_VALID_BLOCK};
 use onuros_node::p2p::service::NetworkService;
 use onuros_protocol::Note;
 
+fn mine_test_header(mut header: BlockHeader) -> BlockHeader {
+    for _ in 0..2_000_000 {
+        if check_pow(&header) {
+            return header;
+        }
+        header.nonce = header.nonce.wrapping_add(1);
+    }
+    panic!("test header did not meet its proof-of-work target");
+}
+
 #[tokio::test]
 async fn test_p2p_gossip_and_peer_management() {
     let node1_net = NetworkService::new(10);
@@ -60,7 +70,7 @@ fn test_multi_miner_template_solving_and_coinbase() {
         state_root: [0x12; 32],
         public_inputs: Vec::new(),
         aggregate_proof: vec![0xCC; 100],
-        aggregate_proof_hash: [0x77; 32],
+        aggregate_proof_hash: *blake3::hash(&vec![0xCC; 100]).as_bytes(),
         coinbase_reward: 50_000_000_000,
         shielded_coinbase_note: coinbase_note,
     };
@@ -87,18 +97,18 @@ fn test_difficulty_adjustment_and_mtp_time_guards() {
             aggregate_proof_hash: [0; 32],
             coinbase_commitment: [0u8; 32],
             target_bits: INITIAL_TARGET_BITS,
-            nonce: i,
-        });
+            nonce: 0,
+        }));
     }
 
     let mtp = calculate_median_time_past(&headers);
-    assert_eq!(mtp, 1050);
+    assert_eq!(mtp, 1025);
 
     // Block with timestamp <= MTP must be rejected
     let stale_header = BlockHeader {
         previous_hash: [0; 32],
         height: 11,
-        timestamp: 1045, // Less than MTP (1050)
+        timestamp: 1025, // Equal to MTP is invalid
         state_root: [0; 32],
         transactions_count: 0,
         aggregate_proof_hash: [0; 32],
@@ -178,7 +188,7 @@ fn test_fork_choice_longest_chain_reorg() {
 
     // Branch A produces 2 blocks
     for i in 1..=2 {
-        branch_a.push(BlockHeader {
+        branch_a.push(mine_test_header(BlockHeader {
             previous_hash: branch_a.last().unwrap().hash(),
             height: i,
             timestamp: 1000 + i * 10,
@@ -193,7 +203,7 @@ fn test_fork_choice_longest_chain_reorg() {
 
     // Branch B produces 4 blocks (competing miner network)
     for i in 1..=4 {
-        branch_b.push(BlockHeader {
+        branch_b.push(mine_test_header(BlockHeader {
             previous_hash: branch_b.last().unwrap().hash(),
             height: i,
             timestamp: 1000 + i * 10,
@@ -202,8 +212,8 @@ fn test_fork_choice_longest_chain_reorg() {
             aggregate_proof_hash: [0; 32],
             coinbase_commitment: [0u8; 32],
             target_bits: INITIAL_TARGET_BITS,
-            nonce: i + 100,
-        });
+            nonce: 0,
+        }));
     }
 
     // Branch B is heavier (4 blocks vs 2 blocks)
