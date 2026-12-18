@@ -10,7 +10,7 @@ use std::path::Path;
 use std::sync::Arc;
 use thiserror::Error;
 use onuros_node::{Block, BlockHeader};
-use onuros_protocol::MerkleProof;
+use onuros_protocol::{MerkleProof, MERKLE_DEPTH};
 
 /// Maximum consensus reorganization depth (100 blocks = ~8.3 minutes).
 /// Blocks older than 100 blocks are considered finalized and cannot be rolled back.
@@ -328,6 +328,57 @@ impl WormholeStore {
 
             if target_height >= current_height {
                 return Ok(0);
+            }
+
+            if current_height > 0 {
+                let current_tip_hash = meta_tab
+                    .get(META_TIP_HASH)?
+                    .ok_or(StorageError::Rollback("Missing current tip hash metadata"))?;
+                let mut expected_tip_hash = [0u8; 32];
+                expected_tip_hash.copy_from_slice(current_tip_hash.value());
+                let tip_bytes = blocks_tab
+                    .get(current_height)?
+                    .ok_or(StorageError::Rollback("Missing block payload at current tip"))?
+                    .value()
+                    .to_vec();
+                let tip_block = decode_block(&tip_bytes).map_err(StorageError::Codec)?;
+                if tip_block.header.height != current_height
+                    || tip_block.header.hash() != expected_tip_hash
+                {
+                    return Err(StorageError::Rollback(
+                        "Current tip metadata does not match stored tip block",
+                    ));
+                }
+
+                let metadata_root = meta_tab
+                    .get(META_STATE_ROOT)?
+                    .ok_or(StorageError::Rollback("Missing current state root metadata"))?;
+                let mut expected_root = [0u8; 32];
+                expected_root.copy_from_slice(metadata_root.value());
+                let stored_tree_root = nodes_tab
+                    .get(encode_node_key(MERKLE_DEPTH as u8, 0))?
+                    .map(|entry| *entry.value())
+                    .unwrap_or_else(|| self.state_tree.zero_root());
+                if expected_root != stored_tree_root {
+                    return Err(StorageError::Rollback(
+                        "Current state root metadata does not match Merkle tree",
+                    ));
+                }
+
+                let note_count = meta_tab
+                    .get(META_NOTE_COUNT)?
+                    .ok_or(StorageError::Rollback("Missing current note count metadata"))?;
+                let note_count = u64::from_le_bytes(
+                    note_count.value().try_into().map_err(|_| {
+                        StorageError::Rollback("Invalid current note count metadata")
+                    })?,
+                );
+                if note_count > MAX_NOTE_COUNT {
+                    return Err(StorageError::Rollback("Current note count exceeds Merkle capacity"));
+                }
+                if note_count > 0 && leaves_tab.get(note_count - 1)?.is_none() {
+                    return Err(StorageError::Rollback("Missing final note leaf at current tip"));
+                }
             }
 
             let count_to_revert = current_height - target_height;
