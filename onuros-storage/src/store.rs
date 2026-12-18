@@ -10,7 +10,7 @@ use std::path::Path;
 use std::sync::Arc;
 use thiserror::Error;
 use onuros_node::{Block, BlockHeader};
-use onuros_protocol::{MerkleProof, MERKLE_DEPTH};
+use onuros_protocol::{hash_nodes, MerkleProof, MERKLE_DEPTH};
 
 /// Maximum consensus reorganization depth (100 blocks = ~8.3 minutes).
 /// Blocks older than 100 blocks are considered finalized and cannot be rolled back.
@@ -599,6 +599,36 @@ impl WormholeStore {
                     return Err(StorageError::Rollback(
                         "Restored Merkle root does not match undo journal prior root",
                     ));
+                }
+
+                // Validate every restored node, not only the root. A corrupt
+                // internal node can be hidden by a correct root entry in a tampered journal.
+                for (key, _) in &undo.node_deltas {
+                    let (level, index) = decode_node_key(*key);
+                    let level = level as usize;
+                    let stored = nodes_tab.get(*key)?.map(|entry| *entry.value());
+                    let expected = if level == 0 {
+                        leaves_tab.get(index)?.map(|entry| *entry.value())
+                            .unwrap_or(self.state_tree.zero_hash(0)
+                                .ok_or(StorageError::Rollback("Invalid Merkle node level"))?)
+                    } else {
+                        let left_key = encode_node_key((level - 1) as u8, index * 2);
+                        let right_key = encode_node_key((level - 1) as u8, index * 2 + 1);
+                        let empty = self.state_tree.zero_hash(level - 1)
+                            .ok_or(StorageError::Rollback("Invalid Merkle node level"))?;
+                        let left = nodes_tab.get(left_key)?.map(|entry| *entry.value()).unwrap_or(empty);
+                        let right = nodes_tab.get(right_key)?.map(|entry| *entry.value()).unwrap_or(empty);
+                        hash_nodes(&left, &right)
+                    };
+                    let actual = stored.unwrap_or(
+                        self.state_tree.zero_hash(level)
+                            .ok_or(StorageError::Rollback("Invalid Merkle node level"))?
+                    );
+                    if actual != expected {
+                        return Err(StorageError::Rollback(
+                            "Restored Merkle node does not match its children",
+                        ));
+                    }
                 }
 
                 // 4. Remove block and all height-/coinbase-derived indices.
@@ -1557,6 +1587,62 @@ mod tests {
         let read_tx = store.db.begin_read().unwrap();
         let filters = read_tx.open_table(COMPACT_FILTERS_TABLE).unwrap();
         assert_eq!(*filters.get(1).unwrap().unwrap().value(), [0xFF; 32]);
+    }
+
+    #[test]
+    fn rollback_rejects_corrupted_internal_merkle_delta_atomically() {
+        let store = WormholeStore::open_ephemeral().expect("open store");
+        let pi = WormholePublicInputs {
+            anchor: store.get_state_root().unwrap(),
+            nullifier: [0xD4; 32],
+            output_commitment: [0xD5; 32],
+            fee: 1,
+            flags: 0,
+        };
+        let block = Block {
+            header: BlockHeader {
+                previous_hash: [0; 32],
+                height: 1,
+                timestamp: 1_700_000_007,
+                state_root: [0; 32],
+                transactions_count: 1,
+                aggregate_proof_hash: [0; 32],
+                coinbase_commitment: [0; 32],
+                target_bits: 0x1f07ffff,
+                nonce: 1,
+            },
+            public_inputs: vec![pi],
+            aggregate_proof: vec![],
+        };
+        store.commit_block(&block).unwrap();
+        let original_tip = store.get_chain_tip().unwrap();
+        let original_root = store.get_state_root().unwrap();
+
+        let write_tx = store.db.begin_write().unwrap();
+        {
+            let mut undo_table = write_tx.open_table(UNDO_TABLE).unwrap();
+            let bytes = undo_table.get(1).unwrap().unwrap().value().to_vec();
+            let mut undo = BlockUndo::decode(&bytes).unwrap();
+            let internal_key = encode_node_key(1, 0);
+            let delta = undo.node_deltas.iter_mut()
+                .find(|(key, _)| *key == internal_key)
+                .expect("internal node delta");
+            delta.1 = Some([0xD6; 32]);
+            let tampered = undo.encode();
+            undo_table.insert(1, tampered.as_slice()).unwrap();
+        }
+        write_tx.commit().unwrap();
+
+        assert!(matches!(
+            store.rollback_to_height(0),
+            Err(StorageError::Rollback(
+                "Restored Merkle node does not match its children"
+            ))
+        ));
+        assert_eq!(store.get_chain_tip().unwrap(), original_tip);
+        assert_eq!(store.get_state_root().unwrap(), original_root);
+        assert!(store.is_nullifier_spent(&[0xD4; 32]).unwrap());
+        assert!(store.get_block_by_height(1).unwrap().is_some());
     }
 
     #[test]
