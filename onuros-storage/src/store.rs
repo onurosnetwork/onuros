@@ -1498,7 +1498,7 @@ mod tests {
         let write_tx = store.db.begin_write().unwrap();
         {
             let mut meta = write_tx.open_table(METADATA_TABLE).unwrap();
-            meta.insert(META_TIP_HASH, &[0xFF; 32] as &[u8]).unwrap();
+            meta.insert(META_TIP_HASH, &[0xFFu8; 32] as &[u8]).unwrap();
         }
         write_tx.commit().unwrap();
 
@@ -1534,7 +1534,7 @@ mod tests {
         let write_tx = store.db.begin_write().unwrap();
         {
             let mut meta = write_tx.open_table(METADATA_TABLE).unwrap();
-            meta.insert(META_STATE_ROOT, &[0xFF; 32] as &[u8]).unwrap();
+            meta.insert(META_STATE_ROOT, &[0xFFu8; 32] as &[u8]).unwrap();
         }
         write_tx.commit().unwrap();
 
