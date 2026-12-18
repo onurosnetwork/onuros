@@ -1301,7 +1301,7 @@ mod tests {
             aggregate_proof: vec![],
         };
         store.commit_block(&block).unwrap();
-        let original_block = store.get_block_by_height(1).unwrap();
+        let original_hash = store.get_block_by_height(1).unwrap().unwrap().header.hash();
 
         let write_tx = store.db.begin_write().unwrap();
         {
@@ -1314,7 +1314,7 @@ mod tests {
             store.rollback_to_height(0),
             Err(StorageError::Rollback("Invalid current tip height metadata"))
         ));
-        assert_eq!(store.get_block_by_height(1).unwrap(), original_block);
+        assert_eq!(store.get_block_by_height(1).unwrap().unwrap().header.hash(), original_hash);
     }
 
     #[test]
