@@ -107,7 +107,7 @@ async fn test_four_node_live_tcp_testbed_and_deep_nested_reorg() {
             coinbase_commitment: [0; 32],
             target_bits: INITIAL_TARGET_BITS,
             nonce: 10,
-        },
+        }),
         public_inputs: vec![pi_a1],
         aggregate_proof: vec![0x1A; 50],
     };
@@ -117,7 +117,7 @@ async fn test_four_node_live_tcp_testbed_and_deep_nested_reorg() {
 
     for h in 2..=3 {
         let b = Block {
-            header: BlockHeader {
+            header: mine_test_header(BlockHeader {
                 previous_hash: prev_a,
                 height: h,
                 timestamp: 1000 + h * 10,
@@ -127,7 +127,7 @@ async fn test_four_node_live_tcp_testbed_and_deep_nested_reorg() {
             coinbase_commitment: [0; 32],
                 target_bits: INITIAL_TARGET_BITS,
                 nonce: h * 10,
-            },
+            }),
             public_inputs: Vec::new(),
             aggregate_proof: vec![0x2A; 50],
         };
@@ -143,7 +143,7 @@ async fn test_four_node_live_tcp_testbed_and_deep_nested_reorg() {
     let mut branch_b_blocks = Vec::new();
     for h in 1..=5 {
         let b = Block {
-            header: BlockHeader {
+            header: mine_test_header(BlockHeader {
                 previous_hash: prev_b,
                 height: h,
                 timestamp: 1000 + h * 10,
@@ -153,7 +153,7 @@ async fn test_four_node_live_tcp_testbed_and_deep_nested_reorg() {
             coinbase_commitment: [0; 32],
                 target_bits: INITIAL_TARGET_BITS,
                 nonce: h * 100,
-            },
+            }),
             public_inputs: Vec::new(),
             aggregate_proof: vec![0x2B; 50],
         };
