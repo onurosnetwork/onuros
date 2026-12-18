@@ -197,8 +197,8 @@ fn test_fork_choice_longest_chain_reorg() {
             aggregate_proof_hash: [0; 32],
             coinbase_commitment: [0u8; 32],
             target_bits: INITIAL_TARGET_BITS,
-            nonce: i,
-        });
+            nonce: 0,
+        }));
     }
 
     // Branch B produces 4 blocks (competing miner network)
