@@ -110,8 +110,23 @@ impl WormholeStore {
         })
     }
 
-    /// Low-level atomic storage commit only. This enforces database/index consistency and updates the local Merkle tree; it does NOT compare the resulting root with the block header's claimed state root, nor validate proof of work, difficulty adjustment, timestamps, transaction proofs/signatures, reward rules, or any other consensus rule. Callers MUST complete canonical consensus validation, including post-state-root validation, before invoking this method. Never use this method as a peer/block-import admission check.
+    /// Low-level atomic storage commit for trusted internal fixtures and maintenance.
+    /// This does not validate consensus or compare the resulting state root with the header.
+    /// Never use this method as a peer/block-import admission check.
     pub fn commit_block(&self, block: &Block) -> Result<(), StorageError> {
+        self.commit_block_inner(block, false)
+    }
+
+    /// Commits a block only if its claimed post-state root matches the root computed
+    /// from the current persisted state and this block's outputs, in the same atomic
+    /// database transaction as the write. This closes the validation/commit race.
+    /// Other consensus rules (PoW, DAA, timestamps, transaction semantics and proofs,
+    /// rewards, network/genesis) must still be validated by the canonical validator.
+    pub fn commit_block_validated(&self, block: &Block) -> Result<(), StorageError> {
+        self.commit_block_inner(block, true)
+    }
+
+    fn commit_block_inner(&self, block: &Block, validate_state_root: bool) -> Result<(), StorageError> {
         // Keep direct in-process callers under the same canonical payload limits as
         // the decoder. encode_block uses u32 lengths, so reject before any casts/writes.
         if block.public_inputs.len() > MAX_BLOCK_TRANSACTIONS {
@@ -246,6 +261,15 @@ impl WormholeStore {
                     block.header.coinbase_commitment,
                 )?;
                 note_count += 1;
+            }
+
+            // Consensus-facing commits must bind the header to the exact post-state
+            // root computed above. Returning before the redb transaction commits makes
+            // this rejection atomic: no block, index, nullifier, or Merkle write escapes.
+            if validate_state_root && block.header.state_root != new_root {
+                return Err(StorageError::InvalidChainExtension(
+                    "claimed state root does not match computed post-state root",
+                ));
             }
 
             // 5. Store serialized block payload
