@@ -339,7 +339,12 @@ async fn get_prune_status(
     State(state): State<AppState>,
 ) -> Result<Json<PruneStatusResponse>, (StatusCode, String)> {
     let pruned_height = state.store.get_pruned_height().map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    let current_tip = state.store.get_chain_tip().ok().flatten().map(|(h, _)| h).unwrap_or(0);
+    let current_tip = state
+        .store
+        .get_chain_tip()
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .map(|(height, _)| height)
+        .unwrap_or(0);
     Ok(Json(PruneStatusResponse {
         pruned_height,
         current_tip,
