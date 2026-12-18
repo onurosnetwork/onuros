@@ -179,10 +179,10 @@ mod tests {
     #[test]
     fn coin_selection_rejects_zero_input_capacity() {
         let note = TrackedNote::new(100, [0x01; 32], [0x02; 32], 0);
-        assert_eq!(
+        assert!(matches!(
             select_coins(&[note], 1, 0, 0),
             Err("Maximum input slots must be greater than zero")
-        );
+        ));
     }
 
     #[test]
