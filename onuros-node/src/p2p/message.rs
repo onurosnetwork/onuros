@@ -47,9 +47,18 @@ impl P2pMessage {
     }
 
     /// Serializes message into length-prefixed bytes for TCP streaming.
-    pub fn encode_frame(&self) -> Result<Vec<u8>, serde_json::Error> {
-        let payload = serde_json::to_vec(self)?;
-        let len = payload.len() as u32;
+    pub fn encode_frame(&self) -> Result<Vec<u8>, std::io::Error> {
+        let payload = serde_json::to_vec(self)
+            .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
+        if payload.len() > MAX_P2P_FRAME_SIZE {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "P2P frame exceeded max allowable size",
+            ));
+        }
+        let len = u32::try_from(payload.len()).map_err(|_| {
+            std::io::Error::new(std::io::ErrorKind::InvalidData, "P2P frame length overflow")
+        })?;
         let mut frame = Vec::with_capacity(4 + payload.len());
         frame.extend_from_slice(&len.to_be_bytes());
         frame.extend_from_slice(&payload);
@@ -59,5 +68,29 @@ impl P2pMessage {
     /// Deserializes a message from JSON slice.
     pub fn decode_payload(bytes: &[u8]) -> Result<Self, serde_json::Error> {
         serde_json::from_slice(bytes)
+    }
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn encode_frame_rejects_payloads_above_protocol_limit() {
+        let message = P2pMessage::BroadcastTx {
+            tx_bytes: vec![0u8; MAX_P2P_FRAME_SIZE],
+        };
+        let error = message.encode_frame().expect_err("oversized frame must be rejected");
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
+    }
+
+    #[test]
+    fn encode_frame_emits_length_prefix_matching_payload() {
+        let message = P2pMessage::new_hello("node-a".to_string(), 1, [7u8; 32]);
+        let frame = message.encode_frame().expect("encode hello");
+        let declared_len = u32::from_be_bytes(frame[..4].try_into().expect("length prefix")) as usize;
+        assert_eq!(declared_len, frame.len() - 4);
+        assert!(declared_len <= MAX_P2P_FRAME_SIZE);
     }
 }
