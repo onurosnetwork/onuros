@@ -98,7 +98,7 @@ fn test_difficulty_adjustment_and_mtp_time_guards() {
             coinbase_commitment: [0u8; 32],
             target_bits: INITIAL_TARGET_BITS,
             nonce: 0,
-        }));
+        });
     }
 
     let mtp = calculate_median_time_past(&headers);
