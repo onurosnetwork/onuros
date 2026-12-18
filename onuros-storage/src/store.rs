@@ -1241,6 +1241,56 @@ mod tests {
     }
 
     #[test]
+    fn rollback_rejects_corrupted_note_leaf_atomically() {
+        let store = WormholeStore::open_ephemeral().expect("open store");
+        let pi = WormholePublicInputs {
+            anchor: store.get_state_root().unwrap(),
+            nullifier: [0xA1; 32],
+            output_commitment: [0xA2; 32],
+            fee: 1,
+            flags: 0,
+        };
+        let block = Block {
+            header: BlockHeader {
+                previous_hash: [0; 32],
+                height: 1,
+                timestamp: 1_700_000_005,
+                state_root: [0; 32],
+                transactions_count: 1,
+                aggregate_proof_hash: [0; 32],
+                coinbase_commitment: [0; 32],
+                target_bits: 0x1f07ffff,
+                nonce: 1,
+            },
+            public_inputs: vec![pi],
+            aggregate_proof: vec![],
+        };
+        store.commit_block(&block).expect("commit block");
+        let original_tip = store.get_chain_tip().unwrap();
+        let original_root = store.get_state_root().unwrap();
+
+        let write_tx = store.db.begin_write().unwrap();
+        {
+            let mut leaves = write_tx.open_table(NOTE_LEAVES_TABLE).unwrap();
+            leaves.insert(0, &[0xFF; 32]).unwrap();
+        }
+        write_tx.commit().unwrap();
+
+        assert!(matches!(
+            store.rollback_to_height(0),
+            Err(StorageError::Rollback("Stored note leaf does not match block commitment"))
+        ));
+        assert_eq!(store.get_chain_tip().unwrap(), original_tip);
+        assert_eq!(store.get_state_root().unwrap(), original_root);
+        assert!(store.is_nullifier_spent(&[0xA1; 32]).unwrap());
+        assert!(store.get_block_by_height(1).unwrap().is_some());
+
+        let read_tx = store.db.begin_read().unwrap();
+        let leaves = read_tx.open_table(NOTE_LEAVES_TABLE).unwrap();
+        assert_eq!(*leaves.get(0).unwrap().unwrap().value(), [0xFF; 32]);
+    }
+
+    #[test]
     fn rollback_rejects_undo_journal_that_does_not_match_block() {
         let store = WormholeStore::open_ephemeral().expect("open store");
         let root = store.get_state_root().unwrap();
