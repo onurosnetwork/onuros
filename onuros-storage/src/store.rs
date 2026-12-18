@@ -1277,6 +1277,80 @@ mod tests {
     }
 
     #[test]
+    fn rollback_rejects_corrupted_tip_hash_metadata_atomically() {
+        let store = WormholeStore::open_ephemeral().expect("open store");
+        let block = Block {
+            header: BlockHeader {
+                previous_hash: [0; 32],
+                height: 1,
+                timestamp: 1_700_000_006,
+                state_root: [0; 32],
+                transactions_count: 0,
+                aggregate_proof_hash: [0; 32],
+                coinbase_commitment: [0; 32],
+                target_bits: 0x1f07ffff,
+                nonce: 1,
+            },
+            public_inputs: vec![],
+            aggregate_proof: vec![],
+        };
+        store.commit_block(&block).unwrap();
+        let original_tip = store.get_chain_tip().unwrap();
+        let original_root = store.get_state_root().unwrap();
+
+        let write_tx = store.db.begin_write().unwrap();
+        {
+            let mut meta = write_tx.open_table(METADATA_TABLE).unwrap();
+            meta.insert(META_TIP_HASH, &[0xFF; 32] as &[u8]).unwrap();
+        }
+        write_tx.commit().unwrap();
+
+        assert!(matches!(
+            store.rollback_to_height(0),
+            Err(StorageError::Rollback("Current tip metadata does not match stored tip block"))
+        ));
+        assert_eq!(store.get_chain_tip().unwrap().unwrap().0, original_tip.unwrap().0);
+        assert_eq!(store.get_state_root().unwrap(), original_root);
+        assert!(store.get_block_by_height(1).unwrap().is_some());
+    }
+
+    #[test]
+    fn rollback_rejects_corrupted_state_root_metadata_atomically() {
+        let store = WormholeStore::open_ephemeral().expect("open store");
+        let block = Block {
+            header: BlockHeader {
+                previous_hash: [0; 32],
+                height: 1,
+                timestamp: 1_700_000_006,
+                state_root: [0; 32],
+                transactions_count: 0,
+                aggregate_proof_hash: [0; 32],
+                coinbase_commitment: [0; 32],
+                target_bits: 0x1f07ffff,
+                nonce: 1,
+            },
+            public_inputs: vec![],
+            aggregate_proof: vec![],
+        };
+        store.commit_block(&block).unwrap();
+        let original_tip = store.get_chain_tip().unwrap();
+        let write_tx = store.db.begin_write().unwrap();
+        {
+            let mut meta = write_tx.open_table(METADATA_TABLE).unwrap();
+            meta.insert(META_STATE_ROOT, &[0xFF; 32] as &[u8]).unwrap();
+        }
+        write_tx.commit().unwrap();
+
+        assert!(matches!(
+            store.rollback_to_height(0),
+            Err(StorageError::Rollback("Current state root metadata does not match Merkle tree"))
+        ));
+        assert_eq!(store.get_chain_tip().unwrap(), original_tip);
+        assert_eq!(store.get_state_root().unwrap(), [0xFF; 32]);
+        assert!(store.get_block_by_height(1).unwrap().is_some());
+    }
+
+    #[test]
     fn rollback_rejects_corrupted_compact_filter_atomically() {
         let store = WormholeStore::open_ephemeral().expect("open store");
         let block = Block {
