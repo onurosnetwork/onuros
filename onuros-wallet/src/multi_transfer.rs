@@ -18,6 +18,9 @@ pub fn select_coins(
     max_slots: usize,
 ) -> Result<(Vec<TrackedNote>, u64), &'static str> {
     let needed = target_amount.checked_add(fee).ok_or("Amount + fee overflow")?;
+    if max_slots == 0 {
+        return Err("Maximum input slots must be greater than zero");
+    }
 
     let mut unspent: Vec<_> = notes.iter().filter(|n| !n.is_spent).cloned().collect();
     // Sort descending by note value to minimize number of inputs
@@ -172,6 +175,15 @@ mod tests {
     use mayo_core::MayoKeyPair;
     use onuros_node::{Block, BlockHeader};
     use onuros_protocol::WormholePublicInputs;
+
+    #[test]
+    fn coin_selection_rejects_zero_input_capacity() {
+        let note = TrackedNote::new(100, [0x01; 32], [0x02; 32], 0);
+        assert_eq!(
+            select_coins(&[note], 1, 0, 0),
+            Err("Maximum input slots must be greater than zero")
+        );
+    }
 
     #[test]
     fn test_multi_transfer_with_coin_selection_and_change() {
