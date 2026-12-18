@@ -14,7 +14,7 @@ use rand::{CryptoRng, Rng, RngExt};
 use serde::{Deserialize, Serialize};
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
-pub const TIERED_TX_MAGIC: [u8; 4] = [0x57, 0x4D, 0x49, 0x4F]; // "WMIO" (Wormhole Multi In-Out)
+pub const TIERED_TX_MAGIC: [u8; 4] = [0x57, 0x4D, 0x49, 0x32]; // "WMI2": v2 adds a signed padding nonce
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(u8)]
@@ -74,7 +74,7 @@ impl TieredPublicInputs {
     /// Computes the unique digest of this tiered transition for MAYO-3 signing.
     pub fn signing_digest(&self) -> [u8; 32] {
         let mut hasher = blake3::Hasher::new();
-        hasher.update(b"ONRS_TIERED_TX_STATEMENT_V1");
+        hasher.update(b"ONRS_TIERED_TX_STATEMENT_V2");
         hasher.update(&[self.tier as u8]);
         hasher.update(&self.anchor);
         hasher.update(&self.padding_nonce);
@@ -118,7 +118,7 @@ impl TieredPublicInputs {
             return Err("Buffer too short for tiered public inputs");
         }
         if &bytes[0..4] != TIERED_TX_MAGIC {
-            return Err("Invalid tiered magic header");
+            return Err("Invalid tiered v2 magic header");
         }
 
         let tier = match bytes[4] {
@@ -562,6 +562,12 @@ mod tests {
 
         // Test wire encoding/decoding roundtrip
         let bytes = tx.public_inputs.encode();
+        let mut legacy_v1 = bytes.clone();
+        legacy_v1[..4].copy_from_slice(b"WMIO");
+        assert_eq!(
+            TieredPublicInputs::decode(&legacy_v1),
+            Err("Invalid tiered v2 magic header")
+        );
         let decoded_pi = TieredPublicInputs::decode(&bytes).expect("decode pi");
         assert_eq!(tx.public_inputs, decoded_pi);
         let missing_commitment_count = bytes[..4 + 1 + 32 + 32 + 1 + 2 * 32].to_vec();
