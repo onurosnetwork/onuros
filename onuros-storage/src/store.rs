@@ -410,6 +410,19 @@ impl WormholeStore {
                     ));
                 }
 
+                // Validate secondary indices before deleting anything. A corrupted
+                // coinbase/hash index must never make rollback erase another entry.
+                match hash_tab.get(&undo.block_hash)? {
+                    Some(entry) if entry.value() == h => {}
+                    _ => return Err(StorageError::Rollback("Block hash index does not match stored block")),
+                }
+                if reverted_block.header.coinbase_commitment != [0u8; 32] {
+                    match coinbase_tab.get(&reverted_block.header.coinbase_commitment)? {
+                        Some(entry) if entry.value() == h => {}
+                        _ => return Err(StorageError::Rollback("Coinbase maturity index does not match stored block")),
+                    }
+                }
+
                 // 1. Remove spent nullifiers from this block
                 for nf in &undo.spent_nullifiers {
                     nullifiers_tab.remove(nf)?;
@@ -1122,6 +1135,80 @@ mod tests {
             store.is_coinbase_immature(&coinbase, 1, u64::MAX),
             Err(StorageError::InvalidRange(_))
         ));
+    }
+
+    #[test]
+    fn rollback_rejects_corrupted_coinbase_maturity_index_atomically() {
+        let store = WormholeStore::open_ephemeral().expect("open store");
+        let commitment = [0xD3; 32];
+        let block = Block {
+            header: BlockHeader {
+                previous_hash: [0; 32],
+                height: 1,
+                timestamp: 1_700_000_006,
+                state_root: [0; 32],
+                transactions_count: 0,
+                aggregate_proof_hash: [0; 32],
+                coinbase_commitment: commitment,
+                target_bits: 0x1f07ffff,
+                nonce: 1,
+            },
+            public_inputs: vec![],
+            aggregate_proof: vec![],
+        };
+        store.commit_block(&block).unwrap();
+        let original_tip = store.get_chain_tip().unwrap();
+        let original_root = store.get_state_root().unwrap();
+        let write_tx = store.db.begin_write().unwrap();
+        {
+            let mut coinbase = write_tx.open_table(COINBASE_TABLE).unwrap();
+            coinbase.insert(&commitment, 999u64).unwrap();
+        }
+        write_tx.commit().unwrap();
+
+        assert!(matches!(
+            store.rollback_to_height(0),
+            Err(StorageError::Rollback("Coinbase maturity index does not match stored block"))
+        ));
+        assert_eq!(store.get_chain_tip().unwrap(), original_tip);
+        assert_eq!(store.get_state_root().unwrap(), original_root);
+        assert_eq!(store.get_block_by_height(1).unwrap().unwrap().header.hash(), block.header.hash());
+        assert_eq!(store.is_coinbase_immature(&commitment, 1, 60).unwrap(), Some(999 + 60));
+    }
+
+    #[test]
+    fn rollback_rejects_corrupted_block_hash_index_atomically() {
+        let store = WormholeStore::open_ephemeral().expect("open store");
+        let block = Block {
+            header: BlockHeader {
+                previous_hash: [0; 32],
+                height: 1,
+                timestamp: 1_700_000_006,
+                state_root: [0; 32],
+                transactions_count: 0,
+                aggregate_proof_hash: [0; 32],
+                coinbase_commitment: [0; 32],
+                target_bits: 0x1f07ffff,
+                nonce: 1,
+            },
+            public_inputs: vec![],
+            aggregate_proof: vec![],
+        };
+        store.commit_block(&block).unwrap();
+        let original_tip = store.get_chain_tip().unwrap();
+        let write_tx = store.db.begin_write().unwrap();
+        {
+            let mut hashes = write_tx.open_table(BLOCK_HASH_INDEX).unwrap();
+            hashes.insert(&block.header.hash(), 77u64).unwrap();
+        }
+        write_tx.commit().unwrap();
+
+        assert!(matches!(
+            store.rollback_to_height(0),
+            Err(StorageError::Rollback("Block hash index does not match stored block"))
+        ));
+        assert_eq!(store.get_chain_tip().unwrap(), original_tip);
+        assert!(store.get_block_by_height(1).unwrap().is_some());
     }
 
     #[test]
