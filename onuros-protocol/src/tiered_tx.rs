@@ -143,6 +143,9 @@ impl TieredPublicInputs {
             cursor += 32;
         }
 
+        if cursor >= bytes.len() {
+            return Err("Missing output commitment count");
+        }
         let cm_count = bytes[cursor] as usize;
         cursor += 1;
         if cm_count != tier.output_slots() {
@@ -522,6 +525,12 @@ mod tests {
         let bytes = tx.public_inputs.encode();
         let decoded_pi = TieredPublicInputs::decode(&bytes).expect("decode pi");
         assert_eq!(tx.public_inputs, decoded_pi);
+        let missing_commitment_count = bytes[..4 + 1 + 32 + 1 + 2 * 32].to_vec();
+        assert_eq!(
+            TieredPublicInputs::decode(&missing_commitment_count),
+            Err("Missing output commitment count")
+        );
+
         let mut trailing = bytes;
         trailing.push(0);
         assert_eq!(
