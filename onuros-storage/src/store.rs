@@ -1283,6 +1283,41 @@ mod tests {
     }
 
     #[test]
+    fn rollback_rejects_malformed_tip_height_metadata_without_panicking() {
+        let store = WormholeStore::open_ephemeral().expect("open store");
+        let block = Block {
+            header: BlockHeader {
+                previous_hash: [0; 32],
+                height: 1,
+                timestamp: 1_700_000_006,
+                state_root: [0; 32],
+                transactions_count: 0,
+                aggregate_proof_hash: [0; 32],
+                coinbase_commitment: [0; 32],
+                target_bits: 0x1f07ffff,
+                nonce: 1,
+            },
+            public_inputs: vec![],
+            aggregate_proof: vec![],
+        };
+        store.commit_block(&block).unwrap();
+        let original_block = store.get_block_by_height(1).unwrap();
+
+        let write_tx = store.db.begin_write().unwrap();
+        {
+            let mut meta = write_tx.open_table(METADATA_TABLE).unwrap();
+            meta.insert(META_TIP_HEIGHT, &[1u8] as &[u8]).unwrap();
+        }
+        write_tx.commit().unwrap();
+
+        assert!(matches!(
+            store.rollback_to_height(0),
+            Err(StorageError::Rollback("Invalid current tip height metadata"))
+        ));
+        assert_eq!(store.get_block_by_height(1).unwrap(), original_block);
+    }
+
+    #[test]
     fn rollback_rejects_corrupted_tip_hash_metadata_atomically() {
         let store = WormholeStore::open_ephemeral().expect("open store");
         let block = Block {
