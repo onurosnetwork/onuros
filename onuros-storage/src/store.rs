@@ -319,9 +319,11 @@ impl WormholeStore {
             // Read current tip height
             let current_height = match meta_tab.get(META_TIP_HEIGHT)? {
                 Some(entry) => {
-                    let mut b = [0u8; 8];
-                    b.copy_from_slice(entry.value());
-                    u64::from_le_bytes(b)
+                    let bytes: [u8; 8] = entry
+                        .value()
+                        .try_into()
+                        .map_err(|_| StorageError::Rollback("Invalid current tip height metadata"))?;
+                    u64::from_le_bytes(bytes)
                 }
                 None => 0u64,
             };
@@ -334,8 +336,10 @@ impl WormholeStore {
                 let current_tip_hash = meta_tab
                     .get(META_TIP_HASH)?
                     .ok_or(StorageError::Rollback("Missing current tip hash metadata"))?;
-                let mut expected_tip_hash = [0u8; 32];
-                expected_tip_hash.copy_from_slice(current_tip_hash.value());
+                let expected_tip_hash: [u8; 32] = current_tip_hash
+                    .value()
+                    .try_into()
+                    .map_err(|_| StorageError::Rollback("Invalid current tip hash metadata"))?;
                 let tip_bytes = blocks_tab
                     .get(current_height)?
                     .ok_or(StorageError::Rollback("Missing block payload at current tip"))?
@@ -353,8 +357,10 @@ impl WormholeStore {
                 let metadata_root = meta_tab
                     .get(META_STATE_ROOT)?
                     .ok_or(StorageError::Rollback("Missing current state root metadata"))?;
-                let mut expected_root = [0u8; 32];
-                expected_root.copy_from_slice(metadata_root.value());
+                let expected_root: [u8; 32] = metadata_root
+                    .value()
+                    .try_into()
+                    .map_err(|_| StorageError::Rollback("Invalid current state root metadata"))?;
                 let stored_tree_root = nodes_tab
                     .get(encode_node_key(MERKLE_DEPTH as u8, 0))?
                     .map(|entry| *entry.value())
