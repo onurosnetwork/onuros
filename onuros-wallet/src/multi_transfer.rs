@@ -143,28 +143,11 @@ pub fn build_tiered_transfer<R: CryptoRng + Rng>(
         receipts.push(PaymentReceipt::create(tx_hash, addr, val, blinding, memo));
     }
 
-    // Resolve the storage-derived change index before mutating wallet state.
-    // A database error must not silently assign leaf index zero or leave the
-    // selected inputs marked spent after this builder returns an error.
-    let change_note_index = if change_tracked.is_some() {
-        Some(store.get_note_count().map_err(|_| "Failed to query note count")?)
-    } else {
-        None
-    };
-
-    // 8. Update local wallet state only after all fallible storage reads have
-    // succeeded. The change leaf index is provisional until block inclusion.
-    for note in &mut wallet_state.notes {
-        if spent_leaf_indices.contains(&note.leaf_index) {
-            note.is_spent = true;
-        }
-    }
-
-    if let (Some((ch_val, ch_blind, ch_secret)), Some(next_idx)) =
-        (change_tracked, change_note_index)
-    {
-        wallet_state.add_note(TrackedNote::new(ch_val, ch_blind, ch_secret, next_idx));
-    }
+    // Building a transaction is not confirmation that it was admitted to the
+    // mempool or included in a block. Keep wallet notes untouched here:
+    // marking inputs spent or adding provisional change would strand funds if
+    // broadcast/admission fails. Wallet sync applies spend state from canonical
+    // nullifiers after block inclusion.
 
     Ok((tx, receipts))
 }
@@ -255,8 +238,10 @@ mod tests {
         assert_eq!(receipts.len(), 2);
         assert!(tx.verify_integrity().is_ok());
 
-        // Change should be 70,000 - 55,000 = 15,000
-        assert_eq!(wallet_state.spendable_balance(), 15_000);
+        // Construction alone must not mutate confirmed wallet balance. Inputs
+        // remain available until canonical chain sync observes their nullifiers.
+        assert_eq!(wallet_state.spendable_balance(), 70_000);
+        assert!(wallet_state.notes.iter().all(|note| !note.is_spent));
     }
 }
 
