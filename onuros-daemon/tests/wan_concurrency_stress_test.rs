@@ -163,7 +163,11 @@ async fn test_wan_high_concurrency_stress_and_soundness() {
 
     for h in scan_handles {
         if let Ok(Some(status)) = h.await {
-            assert_eq!(status, StatusCode::OK);
+            assert_eq!(
+                status,
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Fuzzy note scanning must fail closed until authenticated scan tags are committed by consensus"
+            );
         }
     }
 
