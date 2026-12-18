@@ -104,8 +104,9 @@ fn test_tiered_multi_in_multi_out_is_rejected_by_legacy_block_format() {
     assert_eq!(receipts.len(), 3);
     assert!(tiered_tx.verify_integrity().is_ok());
 
-    // Remaining balance in wallet must be Note 1 (300,000)
-    assert_eq!(wallet_state.spendable_balance(), 300_000);
+    // Building a transfer must not mark confirmed notes spent. The wallet
+    // remains at its confirmed balance until the chain records the nullifiers.
+    assert_eq!(wallet_state.spendable_balance(), 1_200_000);
 
     // The legacy block format stores one nullifier and one output commitment
     // per record. Flattening this 4x8 statement would repeat nullifiers and is
