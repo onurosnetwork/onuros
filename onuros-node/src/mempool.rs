@@ -95,17 +95,33 @@ impl Mempool {
         // 2. Cryptographic and semantic verification
         tx.verify_integrity()?;
 
+        // Recheck admission while holding the write lock. The earlier fast
+        // preflight is intentionally lock-light, so concurrent submissions can
+        // both pass it; only this serialized check can reserve a nullifier.
         let mut nullifiers = self.spent_nullifiers.write();
+        if nullifiers.contains(&nullifier) {
+            return Err("Double spend rejected: Nullifier already reserved in mempool");
+        }
         let mut pending = self.pending.write();
         let mut by_fee = self.by_fee.write();
 
-        // 3. Evict lowest fee if capacity reached
+        // Recheck capacity and fee priority under the same locks used for insert.
+        // A zero-capacity mempool must reject rather than silently overfill.
         if pending.len() >= self.max_capacity {
-            if let Some((&_lowest_fee, hashes)) = by_fee.iter_mut().next() {
+            let Some((&lowest_fee, _)) = by_fee.iter().next() else {
+                return Err("Mempool full: no transaction can be admitted");
+            };
+            if fee <= lowest_fee {
+                return Err("Mempool full: Fee too low for priority admission");
+            }
+            if let Some(hashes) = by_fee.get_mut(&lowest_fee) {
                 if let Some(evict_hash) = hashes.pop() {
                     if let Some(evicted_tx) = pending.remove(&evict_hash) {
                         nullifiers.remove(&evicted_tx.public_inputs.nullifier);
                     }
+                }
+                if hashes.is_empty() {
+                    by_fee.remove(&lowest_fee);
                 }
             }
         }
@@ -157,6 +173,10 @@ impl Mempool {
 
     /// Fetches a batch of up to `max_count` transactions ordered by fee priority.
     pub fn drain_batch(&self, max_count: usize) -> Vec<WormholeTransaction> {
+        if max_count == 0 {
+            return Vec::new();
+        }
+
         let mut pending = self.pending.write();
         let mut nullifiers = self.spent_nullifiers.write();
         let mut by_fee = self.by_fee.write();
@@ -213,6 +233,49 @@ mod tests {
         let proof = tree.prove(leaf).unwrap();
         let out = Note::new(kp.public_key.address(), val - fee, [2; 32]);
         WormholeTransaction::create(&kp, [3; 32], note, proof, tree.root(), out, fee, &mut rng).unwrap()
+    }
+
+    #[test]
+    fn test_concurrent_duplicate_nullifier_submission_is_serialized() {
+        use std::sync::{Arc, Barrier};
+        use std::thread;
+
+        let mempool = Arc::new(Mempool::new());
+        let tx = dummy_tx(1_000_000, MIN_FEE_ATOMIC_ONRS);
+        let barrier = Arc::new(Barrier::new(3));
+
+        let mut workers = Vec::new();
+        for _ in 0..2 {
+            let pool = Arc::clone(&mempool);
+            let tx = tx.clone();
+            let barrier = Arc::clone(&barrier);
+            workers.push(thread::spawn(move || {
+                barrier.wait();
+                pool.submit(tx).is_ok()
+            }));
+        }
+
+        barrier.wait();
+        let accepted = workers.into_iter().filter(|worker| worker.join().unwrap()).count();
+        assert_eq!(accepted, 1, "only one concurrent submission may reserve a nullifier");
+        assert_eq!(mempool.size(), 1);
+    }
+
+    #[test]
+    fn test_zero_sized_drain_does_not_remove_transactions() {
+        let mempool = Mempool::new();
+        let tx = dummy_tx(1_000_000, MIN_FEE_ATOMIC_ONRS);
+        mempool.submit(tx).expect("submit");
+        assert!(mempool.drain_batch(0).is_empty());
+        assert_eq!(mempool.size(), 1);
+    }
+
+    #[test]
+    fn test_zero_capacity_mempool_rejects_submission() {
+        let mempool = Mempool::new_with_capacity(0);
+        let tx = dummy_tx(1_000_000, MIN_FEE_ATOMIC_ONRS);
+        assert!(mempool.submit(tx).is_err());
+        assert!(mempool.is_empty());
     }
 
     #[test]
