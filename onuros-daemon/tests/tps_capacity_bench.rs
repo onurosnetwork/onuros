@@ -60,7 +60,7 @@ fn bench_two_node_5s_block_capacity_and_tps() {
 
             let mut unique_blinding = [0u8; 32];
             unique_blinding[0..8].copy_from_slice(&((i + 1) as u64).to_le_bytes());
-            let out_note = Note::new(recip.public_key.address(), 950_000, unique_blinding);
+            let out_note = Note::new(recip.public_key.address(), 900_000, unique_blinding);
 
             let tx = WormholeTransaction::create(
                 &sender,
@@ -69,7 +69,7 @@ fn bench_two_node_5s_block_capacity_and_tps() {
                 proof.clone(),
                 root,
                 out_note,
-                50_000,
+                onuros_protocol::MINIMUM_TX_FEE,
                 &mut rng,
             )
             .expect("tx creation");
