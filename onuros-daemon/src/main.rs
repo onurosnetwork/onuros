@@ -5,7 +5,7 @@ use std::net::SocketAddr;
 use std::path::Path;
 use std::sync::Arc;
 use tokio::sync::broadcast;
-use tracing::{error, info, warn};
+use tracing::{info, warn};
 use onuros_daemon::{create_router, AppState, WsNotification};
 use onuros_node::Mempool;
 use onuros_storage::WormholeStore;
