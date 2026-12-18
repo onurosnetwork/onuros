@@ -43,7 +43,17 @@ impl BlockAggregator {
             return Err("Cannot aggregate empty block: No pending transactions in mempool");
         }
 
-        self.build_block_from_transactions(&transactions, timestamp)
+        match self.build_block_from_transactions(&transactions, timestamp) {
+            Ok(block) => Ok(block),
+            Err(error) => {
+                // A failed build must not silently discard transactions drained
+                // from the mempool. Re-admission re-runs all transaction checks.
+                for tx in transactions {
+                    mempool.reinsert_orphaned(tx);
+                }
+                Err(error)
+            }
+        }
     }
 
     /// Builds a canonical block directly from a vector of validated transactions.
