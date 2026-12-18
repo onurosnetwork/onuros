@@ -942,6 +942,44 @@ mod tests {
     use onuros_protocol::WormholePublicInputs;
 
     #[test]
+    fn validated_commit_rejects_wrong_post_state_root_atomically() {
+        let store = WormholeStore::open_ephemeral().expect("open store");
+        let correct_root = store.get_state_root().expect("initial root");
+        let make_block = |state_root| Block {
+            header: BlockHeader {
+                previous_hash: [0; 32],
+                height: 1,
+                timestamp: 1_700_000_000,
+                state_root,
+                transactions_count: 0,
+                aggregate_proof_hash: [0; 32],
+                coinbase_commitment: [0; 32],
+                target_bits: 0x1f07ffff,
+                nonce: 1,
+            },
+            public_inputs: vec![],
+            aggregate_proof: vec![],
+        };
+
+        let invalid = make_block([0xA5; 32]);
+        assert!(matches!(
+            store.commit_block_validated(&invalid),
+            Err(StorageError::InvalidChainExtension(
+                "claimed state root does not match computed post-state root"
+            ))
+        ));
+        assert_eq!(store.get_chain_tip().unwrap(), None);
+        assert_eq!(store.get_state_root().unwrap(), correct_root);
+        assert_eq!(store.get_note_count().unwrap(), 0);
+        assert!(store.get_block_by_height(1).unwrap().is_none());
+
+        let valid = make_block(correct_root);
+        store.commit_block_validated(&valid).expect("valid post-state root");
+        assert_eq!(store.get_chain_tip().unwrap().unwrap().0, 1);
+        assert_eq!(store.get_state_root().unwrap(), correct_root);
+    }
+
+    #[test]
     fn commit_rejects_malformed_chain_metadata_without_panicking() {
         let malformed_keys = [
             META_TIP_HEIGHT,
