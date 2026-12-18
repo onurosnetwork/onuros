@@ -586,6 +586,21 @@ impl WormholeStore {
                     }
                 }
 
+                // The undo journal is untrusted persisted data. After restoring
+                // its prior node values, verify that the reconstructed Merkle root is
+                // exactly the root recorded before this block was committed. A corrupt
+                // delta must abort the enclosing ACID transaction before any rollback
+                // becomes durable.
+                let restored_root = nodes_tab
+                    .get(encode_node_key(MERKLE_DEPTH as u8, 0))?
+                    .map(|entry| *entry.value())
+                    .unwrap_or_else(|| self.state_tree.zero_root());
+                if restored_root != undo.prior_state_root {
+                    return Err(StorageError::Rollback(
+                        "Restored Merkle root does not match undo journal prior root",
+                    ));
+                }
+
                 // 4. Remove block and all height-/coinbase-derived indices.
                 blocks_tab.remove(h)?;
                 hash_tab.remove(&undo.block_hash)?;
@@ -1542,6 +1557,62 @@ mod tests {
         let read_tx = store.db.begin_read().unwrap();
         let filters = read_tx.open_table(COMPACT_FILTERS_TABLE).unwrap();
         assert_eq!(*filters.get(1).unwrap().unwrap().value(), [0xFF; 32]);
+    }
+
+    #[test]
+    fn rollback_rejects_corrupted_merkle_node_delta_value_atomically() {
+        let store = WormholeStore::open_ephemeral().expect("open store");
+        let pi = WormholePublicInputs {
+            anchor: store.get_state_root().unwrap(),
+            nullifier: [0xD1; 32],
+            output_commitment: [0xD2; 32],
+            fee: 1,
+            flags: 0,
+        };
+        let block = Block {
+            header: BlockHeader {
+                previous_hash: [0; 32],
+                height: 1,
+                timestamp: 1_700_000_006,
+                state_root: [0; 32],
+                transactions_count: 1,
+                aggregate_proof_hash: [0; 32],
+                coinbase_commitment: [0; 32],
+                target_bits: 0x1f07ffff,
+                nonce: 1,
+            },
+            public_inputs: vec![pi],
+            aggregate_proof: vec![],
+        };
+        store.commit_block(&block).unwrap();
+        let original_tip = store.get_chain_tip().unwrap();
+        let original_root = store.get_state_root().unwrap();
+
+        let write_tx = store.db.begin_write().unwrap();
+        {
+            let mut undo_table = write_tx.open_table(UNDO_TABLE).unwrap();
+            let bytes = undo_table.get(1).unwrap().unwrap().value().to_vec();
+            let mut undo = BlockUndo::decode(&bytes).unwrap();
+            let root_key = encode_node_key(MERKLE_DEPTH as u8, 0);
+            let root_delta = undo.node_deltas.iter_mut()
+                .find(|(key, _)| *key == root_key)
+                .expect("root node delta");
+            root_delta.1 = Some([0xD3; 32]);
+            let tampered = undo.encode();
+            undo_table.insert(1, tampered.as_slice()).unwrap();
+        }
+        write_tx.commit().unwrap();
+
+        assert!(matches!(
+            store.rollback_to_height(0),
+            Err(StorageError::Rollback(
+                "Restored Merkle root does not match undo journal prior root"
+            ))
+        ));
+        assert_eq!(store.get_chain_tip().unwrap(), original_tip);
+        assert_eq!(store.get_state_root().unwrap(), original_root);
+        assert!(store.is_nullifier_spent(&[0xD1; 32]).unwrap());
+        assert!(store.get_block_by_height(1).unwrap().is_some());
     }
 
     #[test]
