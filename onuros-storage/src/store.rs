@@ -468,7 +468,7 @@ impl WormholeStore {
                     &reverted_block.header.coinbase_commitment,
                 );
                 match filters_tab.get(h)? {
-                    Some(entry) if entry.value() == expected_filter.bytes => {}
+                    Some(entry) if *entry.value() == expected_filter.bytes => {}
                     _ => {
                         return Err(StorageError::Rollback(
                             "Compact filter does not match stored block",
