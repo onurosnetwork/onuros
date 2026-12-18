@@ -40,6 +40,9 @@ impl Mempool {
         if fee < MIN_FEE_ATOMIC_ONRS {
             return Err("Transaction fee below minimum network threshold");
         }
+        if self.max_capacity == 0 {
+            return Err("Mempool capacity is zero");
+        }
 
         let pending_nullifiers = self.spent_nullifiers.read();
         for nf in nullifiers {
@@ -283,6 +286,11 @@ mod tests {
     #[test]
     fn test_zero_capacity_mempool_rejects_submission() {
         let mempool = Mempool::new_with_capacity(0);
+        assert_eq!(
+            mempool.fast_preflight_check(&[[0x42; 32]], MIN_FEE_ATOMIC_ONRS),
+            Err("Mempool capacity is zero"),
+            "zero-capacity pools should reject before expensive transaction verification"
+        );
         let tx = dummy_tx(1_000_000, MIN_FEE_ATOMIC_ONRS);
         assert!(mempool.submit(tx).is_err());
         assert!(mempool.is_empty());
