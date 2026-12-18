@@ -140,16 +140,26 @@ pub fn build_tiered_transfer<R: CryptoRng + Rng>(
         receipts.push(PaymentReceipt::create(tx_hash, addr, val, blinding, memo));
     }
 
-    // 8. Update local wallet state: mark selected notes as spent
+    // Resolve the storage-derived change index before mutating wallet state.
+    // A database error must not silently assign leaf index zero or leave the
+    // selected inputs marked spent after this builder returns an error.
+    let change_note_index = if change_tracked.is_some() {
+        Some(store.get_note_count().map_err(|_| "Failed to query note count")?)
+    } else {
+        None
+    };
+
+    // 8. Update local wallet state only after all fallible storage reads have
+    // succeeded. The change leaf index is provisional until block inclusion.
     for note in &mut wallet_state.notes {
         if spent_leaf_indices.contains(&note.leaf_index) {
             note.is_spent = true;
         }
     }
 
-    // Add change note to tracked notes (leaf_index will be confirmed upon block inclusion)
-    if let Some((ch_val, ch_blind, ch_secret)) = change_tracked {
-        let next_idx = store.get_note_count().unwrap_or(0);
+    if let (Some((ch_val, ch_blind, ch_secret)), Some(next_idx)) =
+        (change_tracked, change_note_index)
+    {
         wallet_state.add_note(TrackedNote::new(ch_val, ch_blind, ch_secret, next_idx));
     }
 
