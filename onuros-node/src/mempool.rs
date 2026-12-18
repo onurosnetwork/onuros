@@ -180,8 +180,11 @@ impl Mempool {
             return Vec::new();
         }
 
-        let mut pending = self.pending.write();
+        // Keep the global lock order consistent with submit/remove_committed:
+        // nullifiers -> pending -> fee index. Reversing the first two can
+        // deadlock a submitter holding a nullifier read lock against this drain.
         let mut nullifiers = self.spent_nullifiers.write();
+        let mut pending = self.pending.write();
         let mut by_fee = self.by_fee.write();
 
         let mut batch = Vec::with_capacity(max_count);
