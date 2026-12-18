@@ -89,7 +89,7 @@ fn test_difficulty_adjustment_and_mtp_time_guards() {
     // 1. Build initial window of 11 blocks with steady 10s intervals
     for i in 0..11 {
         headers.push(BlockHeader {
-            previous_hash: [0; 32],
+            previous_hash: headers.last().map(BlockHeader::hash).unwrap_or([0; 32]),
             height: i,
             timestamp: 1000 + i * TARGET_BLOCK_INTERVAL_SECS,
             state_root: [0; 32],
@@ -150,7 +150,7 @@ fn test_difficulty_adjustment_and_mtp_time_guards() {
     let mut fast_headers = Vec::new();
     for i in 0..11 {
         fast_headers.push(BlockHeader {
-            previous_hash: [0; 32],
+            previous_hash: fast_headers.last().map(BlockHeader::hash).unwrap_or([0; 32]),
             height: i,
             timestamp: 1000 + i * 2, // 2s intervals instead of 10s!
             state_root: [0; 32],
@@ -183,6 +183,7 @@ fn test_fork_choice_longest_chain_reorg() {
         target_bits: INITIAL_TARGET_BITS,
         nonce: 0,
     };
+    let genesis = mine_test_header(genesis);
     branch_a.push(genesis.clone());
     branch_b.push(genesis);
 
