@@ -21,24 +21,24 @@ fn test_tiered_multi_in_multi_out_is_rejected_by_legacy_block_format() {
 
     // =========================================================================
     // 1. FUND WALLET WITH 3 SMALL NOTES (Consolidation scenario)
-    // Note 1: 30,000 ONRS
-    // Note 2: 40,000 ONRS
-    // Note 3: 50,000 ONRS (Total balance: 120,000 ONRS)
+    // Note 1: 300,000 ONRS
+    // Note 2: 400,000 ONRS
+    // Note 3: 500,000 ONRS (Total balance: 1,200,000 ONRS)
     // =========================================================================
     let mut tree = IncrementalMerkleTree::new();
     let mut funding_pis = Vec::new();
 
     let blind1 = account.derive_blinding(1);
     let secret1 = account.derive_spending_secret(1);
-    let n1 = Note::new(my_addr, 30_000, blind1);
+    let n1 = Note::new(my_addr, 300_000, blind1);
 
     let blind2 = account.derive_blinding(2);
     let secret2 = account.derive_spending_secret(2);
-    let n2 = Note::new(my_addr, 40_000, blind2);
+    let n2 = Note::new(my_addr, 400_000, blind2);
 
     let blind3 = account.derive_blinding(3);
     let secret3 = account.derive_spending_secret(3);
-    let n3 = Note::new(my_addr, 50_000, blind3);
+    let n3 = Note::new(my_addr, 500_000, blind3);
 
     for (i, note) in [&n1, &n2, &n3].iter().enumerate() {
         let cm = note.commitment();
@@ -70,24 +70,24 @@ fn test_tiered_multi_in_multi_out_is_rejected_by_legacy_block_format() {
     store.commit_block(&genesis_block).expect("commit genesis");
 
     let mut wallet_state = WalletState::new();
-    wallet_state.add_note(TrackedNote::new(30_000, blind1, secret1, 0));
-    wallet_state.add_note(TrackedNote::new(40_000, blind2, secret2, 1));
-    wallet_state.add_note(TrackedNote::new(50_000, blind3, secret3, 2));
+    wallet_state.add_note(TrackedNote::new(300_000, blind1, secret1, 0));
+    wallet_state.add_note(TrackedNote::new(400_000, blind2, secret2, 1));
+    wallet_state.add_note(TrackedNote::new(500_000, blind3, secret3, 2));
 
-    assert_eq!(wallet_state.spendable_balance(), 120_000);
+    assert_eq!(wallet_state.spendable_balance(), 1_200_000);
 
     // =========================================================================
     // 2. SEND-MANY MULTI-RECIPIENT TRANSFER (Batch 4-in / 8-out Tier)
-    // Pay Recip1: 25,000
-    // Pay Recip2: 35,000
-    // Pay Recip3: 20,000
-    // Fee:        10,000
-    // Total Send: 90,000 (Requires spending Note 3 [50k] + Note 2 [40k] = 90k, change = 0)
+    // Pay Recip1: 250,000
+    // Pay Recip2: 350,000
+    // Pay Recip3: 200,000
+    // Fee:        100,000 (the current mandatory protocol minimum)
+    // Total Send: 900,000 (Requires Note 3 [500k] + Note 2 [400k], change = 0)
     // =========================================================================
     let recipients = vec![
-        (recip1.public_key.address(), 25_000, [0xAA; 64]),
-        (recip2.public_key.address(), 35_000, [0xBB; 64]),
-        (recip3.public_key.address(), 20_000, [0xCC; 64]),
+        (recip1.public_key.address(), 250_000, [0xAA; 64]),
+        (recip2.public_key.address(), 350_000, [0xBB; 64]),
+        (recip3.public_key.address(), 200_000, [0xCC; 64]),
     ];
 
     let (tiered_tx, receipts) = build_tiered_transfer(
@@ -95,7 +95,7 @@ fn test_tiered_multi_in_multi_out_is_rejected_by_legacy_block_format() {
         &mut wallet_state,
         &store,
         &recipients,
-        10_000,
+        100_000,
         &mut rng,
     )
     .expect("build send-many");
@@ -104,8 +104,8 @@ fn test_tiered_multi_in_multi_out_is_rejected_by_legacy_block_format() {
     assert_eq!(receipts.len(), 3);
     assert!(tiered_tx.verify_integrity().is_ok());
 
-    // Remaining balance in wallet must be Note 1 (30,000)
-    assert_eq!(wallet_state.spendable_balance(), 30_000);
+    // Remaining balance in wallet must be Note 1 (300,000)
+    assert_eq!(wallet_state.spendable_balance(), 300_000);
 
     // The legacy block format stores one nullifier and one output commitment
     // per record. Flattening this 4x8 statement would repeat nullifiers and is
@@ -117,7 +117,7 @@ fn test_tiered_multi_in_multi_out_is_rejected_by_legacy_block_format() {
             nullifier: tiered_tx.public_inputs.nullifiers
                 [i.min(tiered_tx.public_inputs.nullifiers.len() - 1)],
             output_commitment: *cm,
-            fee: if i == 0 { 10_000 } else { 0 },
+            fee: if i == 0 { 100_000 } else { 0 },
             flags: 0,
         });
     }
