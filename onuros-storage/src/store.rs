@@ -534,6 +534,36 @@ impl WormholeStore {
                     }
                 }
 
+                // The journal must contain exactly one original-value entry for
+                // every Merkle node touched by these appended leaves. Reject malformed,
+                // duplicate, missing, or unrelated node keys before restoring any state.
+                let mut expected_node_keys = HashSet::new();
+                for leaf_index in undo.start_leaf_index..leaf_range_end {
+                    for level in 0..=MERKLE_DEPTH {
+                        expected_node_keys.insert(encode_node_key(
+                            level as u8,
+                            leaf_index >> level,
+                        ));
+                    }
+                }
+                let mut journal_node_keys = HashSet::with_capacity(undo.node_deltas.len());
+                for (key, _) in &undo.node_deltas {
+                    let (level, index) = decode_node_key(*key);
+                    if level as usize > MERKLE_DEPTH
+                        || index >= (1u64 << (MERKLE_DEPTH - level as usize))
+                        || !journal_node_keys.insert(*key)
+                    {
+                        return Err(StorageError::Rollback(
+                            "Undo journal contains invalid or duplicate Merkle node key",
+                        ));
+                    }
+                }
+                if journal_node_keys != expected_node_keys {
+                    return Err(StorageError::Rollback(
+                        "Undo journal Merkle node keys do not match appended leaf range",
+                    ));
+                }
+
                 // 1. Remove spent nullifiers from this block
                 for nf in &undo.spent_nullifiers {
                     nullifiers_tab.remove(nf)?;
@@ -1512,6 +1542,58 @@ mod tests {
         let read_tx = store.db.begin_read().unwrap();
         let filters = read_tx.open_table(COMPACT_FILTERS_TABLE).unwrap();
         assert_eq!(*filters.get(1).unwrap().unwrap().value(), [0xFF; 32]);
+    }
+
+    #[test]
+    fn rollback_rejects_incomplete_merkle_node_delta_journal_atomically() {
+        let store = WormholeStore::open_ephemeral().expect("open store");
+        let pi = WormholePublicInputs {
+            anchor: store.get_state_root().unwrap(),
+            nullifier: [0xC1; 32],
+            output_commitment: [0xC2; 32],
+            fee: 1,
+            flags: 0,
+        };
+        let block = Block {
+            header: BlockHeader {
+                previous_hash: [0; 32],
+                height: 1,
+                timestamp: 1_700_000_006,
+                state_root: [0; 32],
+                transactions_count: 1,
+                aggregate_proof_hash: [0; 32],
+                coinbase_commitment: [0; 32],
+                target_bits: 0x1f07ffff,
+                nonce: 1,
+            },
+            public_inputs: vec![pi],
+            aggregate_proof: vec![],
+        };
+        store.commit_block(&block).unwrap();
+        let original_tip = store.get_chain_tip().unwrap();
+        let original_root = store.get_state_root().unwrap();
+
+        let write_tx = store.db.begin_write().unwrap();
+        {
+            let mut undo_table = write_tx.open_table(UNDO_TABLE).unwrap();
+            let bytes = undo_table.get(1).unwrap().unwrap().value().to_vec();
+            let mut undo = BlockUndo::decode(&bytes).unwrap();
+            undo.node_deltas.pop();
+            let tampered = undo.encode();
+            undo_table.insert(1, tampered.as_slice()).unwrap();
+        }
+        write_tx.commit().unwrap();
+
+        assert!(matches!(
+            store.rollback_to_height(0),
+            Err(StorageError::Rollback(
+                "Undo journal Merkle node keys do not match appended leaf range"
+            ))
+        ));
+        assert_eq!(store.get_chain_tip().unwrap(), original_tip);
+        assert_eq!(store.get_state_root().unwrap(), original_root);
+        assert!(store.is_nullifier_spent(&[0xC1; 32]).unwrap());
+        assert!(store.get_block_by_height(1).unwrap().is_some());
     }
 
     #[test]
