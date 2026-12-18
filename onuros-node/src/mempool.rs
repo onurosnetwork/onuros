@@ -114,15 +114,18 @@ impl Mempool {
             if fee <= lowest_fee {
                 return Err("Mempool full: Fee too low for priority admission");
             }
-            if let Some(hashes) = by_fee.get_mut(&lowest_fee) {
+            let remove_fee_bucket = if let Some(hashes) = by_fee.get_mut(&lowest_fee) {
                 if let Some(evict_hash) = hashes.pop() {
                     if let Some(evicted_tx) = pending.remove(&evict_hash) {
                         nullifiers.remove(&evicted_tx.public_inputs.nullifier);
                     }
                 }
-                if hashes.is_empty() {
-                    by_fee.remove(&lowest_fee);
-                }
+                hashes.is_empty()
+            } else {
+                false
+            };
+            if remove_fee_bucket {
+                by_fee.remove(&lowest_fee);
             }
         }
 
@@ -256,7 +259,11 @@ mod tests {
         }
 
         barrier.wait();
-        let accepted = workers.into_iter().filter(|worker| worker.join().unwrap()).count();
+        let accepted = workers
+            .into_iter()
+            .map(|worker| worker.join().unwrap())
+            .filter(|accepted| *accepted)
+            .count();
         assert_eq!(accepted, 1, "only one concurrent submission may reserve a nullifier");
         assert_eq!(mempool.size(), 1);
     }
