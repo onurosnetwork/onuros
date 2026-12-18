@@ -139,19 +139,16 @@ impl WormholeStore {
             // 1. Capture prior state metadata for undo journal
             let prior_tip_height = match meta_tab.get(META_TIP_HEIGHT)? {
                 Some(entry) => {
-                    let mut b = [0u8; 8];
-                    b.copy_from_slice(entry.value());
+                    let b: [u8; 8] = entry.value().try_into()
+                        .map_err(|_| StorageError::InconsistentState("invalid tip height metadata"))?;
                     u64::from_le_bytes(b)
                 }
                 None => 0u64,
             };
 
             let prior_tip_hash = match meta_tab.get(META_TIP_HASH)? {
-                Some(entry) => {
-                    let mut b = [0u8; 32];
-                    b.copy_from_slice(entry.value());
-                    b
-                }
+                Some(entry) => entry.value().try_into()
+                    .map_err(|_| StorageError::InconsistentState("invalid tip hash metadata"))?,
                 None => [0u8; 32],
             };
 
@@ -172,18 +169,15 @@ impl WormholeStore {
             }
 
             let prior_state_root = match meta_tab.get(META_STATE_ROOT)? {
-                Some(entry) => {
-                    let mut b = [0u8; 32];
-                    b.copy_from_slice(entry.value());
-                    b
-                }
+                Some(entry) => entry.value().try_into()
+                    .map_err(|_| StorageError::InconsistentState("invalid state root metadata"))?,
                 None => self.state_tree.zero_root(),
             };
 
             let prior_note_count = match meta_tab.get(META_NOTE_COUNT)? {
                 Some(entry) => {
-                    let mut b = [0u8; 8];
-                    b.copy_from_slice(entry.value());
+                    let b: [u8; 8] = entry.value().try_into()
+                        .map_err(|_| StorageError::InconsistentState("invalid note count metadata"))?;
                     u64::from_le_bytes(b)
                 }
                 None => 0u64,
@@ -399,8 +393,8 @@ impl WormholeStore {
             // Enforce stateless pruning horizon limit
             let last_pruned = match meta_tab.get(META_PRUNED_HEIGHT)? {
                 Some(entry) => {
-                    let mut b = [0u8; 8];
-                    b.copy_from_slice(entry.value());
+                    let b: [u8; 8] = entry.value().try_into()
+                        .map_err(|_| StorageError::Rollback("Invalid pruned height metadata"))?;
                     u64::from_le_bytes(b)
                 }
                 None => 0u64,
@@ -502,7 +496,9 @@ impl WormholeStore {
 
                 // Validate the exact leaf range against the stored block before deleting it.
                 // This prevents a corrupted leaf table from being silently rolled back.
-                let mut expected_commitments = Vec::with_capacity(expected_notes_added as usize);
+                let expected_notes_added_usize = usize::try_from(expected_notes_added)
+                    .map_err(|_| StorageError::Rollback("Undo note count does not fit platform size"))?;
+                let mut expected_commitments = Vec::with_capacity(expected_notes_added_usize);
                 expected_commitments.extend(
                     reverted_block
                         .public_inputs
