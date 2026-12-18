@@ -170,6 +170,10 @@ impl TieredPublicInputs {
         let mut flags_b = [0u8; 8];
         flags_b.copy_from_slice(&bytes[cursor..cursor + 8]);
         let flags = u64::from_le_bytes(flags_b);
+        cursor += 8;
+        if cursor != bytes.len() {
+            return Err("Trailing bytes in tiered public inputs");
+        }
 
         Ok(Self {
             tier,
@@ -306,9 +310,14 @@ impl TieredTransaction {
             });
         }
 
-        // 3. Balance conservation check across all slots
-        let total_in: u64 = input_slots.iter().map(|s| s.note.value).sum();
-        let total_out: u64 = output_slots.iter().map(|s| s.note.value).sum();
+        // 3. Balance conservation check across all slots. Never allow a
+        // wrapped sum to make an over-issued transaction appear balanced.
+        let total_in = input_slots.iter().try_fold(0u64, |sum, slot| {
+            sum.checked_add(slot.note.value).ok_or("Input value overflow")
+        })?;
+        let total_out = output_slots.iter().try_fold(0u64, |sum, slot| {
+            sum.checked_add(slot.note.value).ok_or("Output value overflow")
+        })?;
         let expected_in = total_out.checked_add(fee).ok_or("Balance overflow")?;
 
         if total_in != expected_in {
@@ -350,15 +359,28 @@ impl TieredTransaction {
             return Err("Output slot count mismatch");
         }
 
-        // Rule 2: Balance conservation
-        let total_in: u64 = self.input_slots.iter().map(|s| s.note.value).sum();
-        let total_out: u64 = self.output_slots.iter().map(|s| s.note.value).sum();
+        // Rule 2: Public statement vectors must have the tier's exact shape
+        // before indexing them against witness slots.
+        if self.public_inputs.nullifiers.len() != self.public_inputs.tier.input_slots() {
+            return Err("Public nullifier count mismatch");
+        }
+        if self.public_inputs.output_commitments.len() != self.public_inputs.tier.output_slots() {
+            return Err("Public output commitment count mismatch");
+        }
+
+        // Rule 3: Balance conservation with checked arithmetic.
+        let total_in = self.input_slots.iter().try_fold(0u64, |sum, slot| {
+            sum.checked_add(slot.note.value).ok_or("Input value overflow")
+        })?;
+        let total_out = self.output_slots.iter().try_fold(0u64, |sum, slot| {
+            sum.checked_add(slot.note.value).ok_or("Output value overflow")
+        })?;
         let expected_in = total_out.checked_add(self.public_inputs.fee).ok_or("Fee overflow")?;
         if total_in != expected_in {
             return Err("Multi-slot balance conservation violation");
         }
 
-        // Rule 3: Distinct nullifiers across slots
+        // Rule 4: Distinct nullifiers across slots
         let mut seen_nf = std::collections::HashSet::new();
         for nf in &self.public_inputs.nullifiers {
             if !seen_nf.insert(*nf) {
@@ -366,7 +388,7 @@ impl TieredTransaction {
             }
         }
 
-        // Rule 4: Verify non-dummy input ownership & Merkle inclusion
+        // Rule 5: Verify non-dummy input ownership & Merkle inclusion
         for (i, slot) in self.input_slots.iter().enumerate() {
             if !slot.is_dummy {
                 if slot.note.owner != self.sender_public_key.address() {
@@ -387,7 +409,7 @@ impl TieredTransaction {
             }
         }
 
-        // Rule 5: Verify non-dummy output commitments
+        // Rule 6: Verify non-dummy output commitments
         for (j, slot) in self.output_slots.iter().enumerate() {
             if !slot.is_dummy {
                 let cm = slot.note.commitment();
@@ -401,7 +423,7 @@ impl TieredTransaction {
             }
         }
 
-        // Rule 6: MAYO-3 signature verification
+        // Rule 7: MAYO-3 signature verification
         let digest = self.public_inputs.signing_digest();
         if !self.sender_public_key.verify(&digest, &self.signature) {
             return Err("Invalid MAYO-3 signature for tiered transaction");
@@ -455,9 +477,29 @@ mod tests {
         assert!(tx.input_slots[1].is_dummy, "Unused input slot 1 must be padded with dummy");
         assert!(tx.verify_integrity().is_ok());
 
+        let mut missing_nullifier = tx.clone();
+        missing_nullifier.public_inputs.nullifiers.pop();
+        assert_eq!(
+            missing_nullifier.verify_integrity(),
+            Err("Public nullifier count mismatch")
+        );
+
+        let mut missing_commitment = tx.clone();
+        missing_commitment.public_inputs.output_commitments.pop();
+        assert_eq!(
+            missing_commitment.verify_integrity(),
+            Err("Public output commitment count mismatch")
+        );
+
         // Test wire encoding/decoding roundtrip
         let bytes = tx.public_inputs.encode();
         let decoded_pi = TieredPublicInputs::decode(&bytes).expect("decode pi");
         assert_eq!(tx.public_inputs, decoded_pi);
+        let mut trailing = bytes;
+        trailing.push(0);
+        assert_eq!(
+            TieredPublicInputs::decode(&trailing),
+            Err("Trailing bytes in tiered public inputs")
+        );
     }
 }
