@@ -231,6 +231,10 @@ impl TieredTransaction {
         fee: u64,
         rng: &mut R,
     ) -> Result<Self, &'static str> {
+        if fee < crate::transaction::MINIMUM_TX_FEE {
+            return Err("Tiered transaction fee below mandatory protocol minimum");
+        }
+
         let max_in = tier.input_slots();
         let max_out = tier.output_slots();
 
@@ -351,6 +355,15 @@ impl TieredTransaction {
 
     /// Verifies all semantic rules, balance conservation, and MAYO-3 signature.
     pub fn verify_integrity(&self) -> Result<(), &'static str> {
+        // Tiered transactions use the same anti-spam floor as legacy transfers.
+        // No special issuance or alternate fee mode is defined for this format.
+        if self.public_inputs.fee < crate::transaction::MINIMUM_TX_FEE {
+            return Err("Tiered transaction fee below mandatory protocol minimum");
+        }
+        if self.public_inputs.flags != 0 {
+            return Err("Tiered transaction contains unsupported flag bits");
+        }
+
         // Rule 1: Slot count matches tier
         if self.input_slots.len() != self.public_inputs.tier.input_slots() {
             return Err("Input slot count mismatch");
@@ -446,15 +459,15 @@ mod tests {
         let sender = MayoKeyPair::generate(&mut rng).expect("sender");
         let recip = MayoKeyPair::generate(&mut rng).expect("recip");
 
-        // Input note: 100,000 ONRS
-        let in_note = Note::new(sender.public_key.address(), 100_000, [0x01; 32]);
+        // Input note: 200,000 ONRS
+        let in_note = Note::new(sender.public_key.address(), 200_000, [0x01; 32]);
         let leaf = tree.append(in_note.commitment());
         let anchor = tree.root();
         let proof = tree.prove(leaf).expect("proof");
 
-        // Outputs: 70,000 to recipient, 20,000 change to sender, 10,000 fee
+        // Outputs: 70,000 to recipient, 30,000 change to sender, 100,000 fee
         let out_note = Note::new(recip.public_key.address(), 70_000, [0x02; 32]);
-        let change_note = Note::new(sender.public_key.address(), 20_000, [0x03; 32]);
+        let change_note = Note::new(sender.public_key.address(), 30_000, [0x03; 32]);
 
         // Real inputs: 1 note (1 slot padded with dummy)
         let inputs = vec![(in_note, [0x77; 32], proof)];
@@ -467,7 +480,7 @@ mod tests {
             inputs,
             outputs,
             anchor,
-            10_000,
+            crate::transaction::MINIMUM_TX_FEE,
             &mut rng,
         )
         .expect("create tx");
@@ -476,6 +489,20 @@ mod tests {
         assert_eq!(tx.output_slots.len(), 2);
         assert!(tx.input_slots[1].is_dummy, "Unused input slot 1 must be padded with dummy");
         assert!(tx.verify_integrity().is_ok());
+
+        let mut underfunded = tx.clone();
+        underfunded.public_inputs.fee = crate::transaction::MINIMUM_TX_FEE - 1;
+        assert_eq!(
+            underfunded.verify_integrity(),
+            Err("Tiered transaction fee below mandatory protocol minimum")
+        );
+
+        let mut unsupported_flags = tx.clone();
+        unsupported_flags.public_inputs.flags = 1;
+        assert_eq!(
+            unsupported_flags.verify_integrity(),
+            Err("Tiered transaction contains unsupported flag bits")
+        );
 
         let mut missing_nullifier = tx.clone();
         missing_nullifier.public_inputs.nullifiers.pop();
