@@ -62,6 +62,8 @@ pub fn derive_dummy_commitment(tx_nonce: &[u8; 32], slot: usize) -> [u8; 32] {
 pub struct TieredPublicInputs {
     pub tier: TransactionTier,
     pub anchor: [u8; 32],
+    /// Per-transaction salt used to make and verify canonical dummy slots.
+    pub padding_nonce: [u8; 32],
     pub nullifiers: Vec<[u8; 32]>,
     pub output_commitments: Vec<[u8; 32]>,
     pub fee: u64,
@@ -75,6 +77,7 @@ impl TieredPublicInputs {
         hasher.update(b"ONRS_TIERED_TX_STATEMENT_V1");
         hasher.update(&[self.tier as u8]);
         hasher.update(&self.anchor);
+        hasher.update(&self.padding_nonce);
         for nf in &self.nullifiers {
             hasher.update(nf);
         }
@@ -92,6 +95,7 @@ impl TieredPublicInputs {
         buf.extend_from_slice(&TIERED_TX_MAGIC);
         buf.push(self.tier as u8);
         buf.extend_from_slice(&self.anchor);
+        buf.extend_from_slice(&self.padding_nonce);
 
         buf.push(self.nullifiers.len() as u8);
         for nf in &self.nullifiers {
@@ -110,7 +114,7 @@ impl TieredPublicInputs {
 
     /// Deserializes tiered public inputs from canonical binary format.
     pub fn decode(bytes: &[u8]) -> Result<Self, &'static str> {
-        if bytes.len() < 4 + 1 + 32 + 1 + 1 + 16 {
+        if bytes.len() < 4 + 1 + 32 + 32 + 1 + 1 + 16 {
             return Err("Buffer too short for tiered public inputs");
         }
         if &bytes[0..4] != TIERED_TX_MAGIC {
@@ -125,7 +129,9 @@ impl TieredPublicInputs {
 
         let mut anchor = [0u8; 32];
         anchor.copy_from_slice(&bytes[5..37]);
-        let mut cursor = 37;
+        let mut padding_nonce = [0u8; 32];
+        padding_nonce.copy_from_slice(&bytes[37..69]);
+        let mut cursor = 69;
 
         let nf_count = bytes[cursor] as usize;
         cursor += 1;
@@ -181,6 +187,7 @@ impl TieredPublicInputs {
         Ok(Self {
             tier,
             anchor,
+            padding_nonce,
             nullifiers,
             output_commitments,
             fee,
@@ -335,6 +342,7 @@ impl TieredTransaction {
         let public_inputs = TieredPublicInputs {
             tier,
             anchor,
+            padding_nonce: tx_nonce,
             nullifiers,
             output_commitments: commitments,
             fee,
@@ -422,6 +430,11 @@ impl TieredTransaction {
                 if slot.note.value != 0 {
                     return Err("Dummy input slot must have zero value");
                 }
+                if self.public_inputs.nullifiers[i]
+                    != derive_dummy_nullifier(&self.public_inputs.padding_nonce, i)
+                {
+                    return Err("Dummy input nullifier mismatch");
+                }
             }
         }
 
@@ -435,6 +448,11 @@ impl TieredTransaction {
             } else {
                 if slot.note.value != 0 {
                     return Err("Dummy output slot must have zero value");
+                }
+                if self.public_inputs.output_commitments[j]
+                    != derive_dummy_commitment(&self.public_inputs.padding_nonce, j)
+                {
+                    return Err("Dummy output commitment mismatch");
                 }
             }
         }
@@ -498,6 +516,20 @@ mod tests {
         assert_eq!(
             underfunded.verify_integrity(),
             Err("Tiered transaction fee below mandatory protocol minimum")
+        );
+
+        let mut bad_dummy_nullifier = tx.clone();
+        bad_dummy_nullifier.public_inputs.nullifiers[1][0] ^= 1;
+        assert_eq!(
+            bad_dummy_nullifier.verify_integrity(),
+            Err("Dummy input nullifier mismatch")
+        );
+
+        let mut bad_dummy_commitment = tx.clone();
+        bad_dummy_commitment.public_inputs.output_commitments[1][0] ^= 1;
+        assert_eq!(
+            bad_dummy_commitment.verify_integrity(),
+            Err("Dummy output commitment mismatch")
         );
 
         let mut unsupported_flags = tx.clone();
