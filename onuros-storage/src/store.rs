@@ -110,7 +110,7 @@ impl WormholeStore {
         })
     }
 
-    /// Low-level atomic storage commit only. This enforces database consistency and state-root invariants; it does NOT validate proof of work, difficulty adjustment, timestamps, transaction proofs/signatures, reward rules, or any other consensus rule. Callers MUST complete canonical consensus validation before invoking this method. Never use this method as a peer/block-import admission check.
+    /// Low-level atomic storage commit only. This enforces database/index consistency and updates the local Merkle tree; it does NOT compare the resulting root with the block header's claimed state root, nor validate proof of work, difficulty adjustment, timestamps, transaction proofs/signatures, reward rules, or any other consensus rule. Callers MUST complete canonical consensus validation, including post-state-root validation, before invoking this method. Never use this method as a peer/block-import admission check.
     pub fn commit_block(&self, block: &Block) -> Result<(), StorageError> {
         // Keep direct in-process callers under the same canonical payload limits as
         // the decoder. encode_block uses u32 lengths, so reject before any casts/writes.
@@ -835,6 +835,85 @@ mod tests {
     use super::*;
     use onuros_node::BlockHeader;
     use onuros_protocol::WormholePublicInputs;
+
+    #[test]
+    fn commit_rejects_malformed_chain_metadata_without_panicking() {
+        let malformed_keys = [
+            META_TIP_HEIGHT,
+            META_TIP_HASH,
+            META_STATE_ROOT,
+            META_NOTE_COUNT,
+        ];
+
+        for key in malformed_keys {
+            let store = WormholeStore::open_ephemeral().expect("open store");
+            let write_tx = store.db.begin_write().unwrap();
+            {
+                let mut meta = write_tx.open_table(METADATA_TABLE).unwrap();
+                meta.insert(key, &[0xFF, 0xEE][..]).unwrap();
+            }
+            write_tx.commit().unwrap();
+
+            let block = Block {
+                header: BlockHeader {
+                    previous_hash: [0; 32],
+                    height: 1,
+                    timestamp: 1_700_000_000,
+                    state_root: [0; 32],
+                    transactions_count: 0,
+                    aggregate_proof_hash: [0; 32],
+                    coinbase_commitment: [0; 32],
+                    target_bits: 0x1f07ffff,
+                    nonce: 1,
+                },
+                public_inputs: vec![],
+                aggregate_proof: vec![],
+            };
+
+            assert!(matches!(
+                store.commit_block(&block),
+                Err(StorageError::InconsistentState(_))
+            ), "malformed metadata key should be rejected: {key}");
+            assert_eq!(store.get_chain_tip().unwrap(), None);
+            assert_eq!(store.get_note_count().unwrap(), 0);
+        }
+    }
+
+    #[test]
+    fn rollback_rejects_malformed_pruned_height_metadata_without_panicking() {
+        let store = WormholeStore::open_ephemeral().expect("open store");
+        let block = Block {
+            header: BlockHeader {
+                previous_hash: [0; 32],
+                height: 1,
+                timestamp: 1_700_000_000,
+                state_root: [0; 32],
+                transactions_count: 0,
+                aggregate_proof_hash: [0; 32],
+                coinbase_commitment: [0; 32],
+                target_bits: 0x1f07ffff,
+                nonce: 1,
+            },
+            public_inputs: vec![],
+            aggregate_proof: vec![],
+        };
+        store.commit_block(&block).unwrap();
+
+        let write_tx = store.db.begin_write().unwrap();
+        {
+            let mut meta = write_tx.open_table(METADATA_TABLE).unwrap();
+            meta.insert(META_PRUNED_HEIGHT, &[0xFF, 0xEE][..]).unwrap();
+        }
+        write_tx.commit().unwrap();
+
+        let original_tip = store.get_chain_tip().unwrap();
+        assert!(matches!(
+            store.rollback_to_height(0),
+            Err(StorageError::Rollback("Invalid pruned height metadata"))
+        ));
+        assert_eq!(store.get_chain_tip().unwrap(), original_tip);
+        assert!(store.get_block_by_height(1).unwrap().is_some());
+    }
 
     #[test]
     fn test_store_lifecycle() {
