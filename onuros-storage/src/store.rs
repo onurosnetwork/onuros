@@ -456,6 +456,20 @@ impl WormholeStore {
                     ));
                 }
 
+                // Verify every spent-nullifier index still points to this exact block.
+                // Without this preflight, a corrupt index could make rollback erase a
+                // spend record belonging to another height.
+                for nullifier in &expected_nullifiers {
+                    match nullifiers_tab.get(nullifier)? {
+                        Some(entry) if entry.value() == h => {}
+                        _ => {
+                            return Err(StorageError::Rollback(
+                                "Nullifier index does not match stored block",
+                            ));
+                        }
+                    }
+                }
+
                 // Validate the compact filter before deleting it. A missing or
                 // corrupted filter is evidence that the block's derived index is inconsistent.
                 let expected_filter_commitments: Vec<[u8; 32]> = reverted_block
@@ -1498,6 +1512,58 @@ mod tests {
         let read_tx = store.db.begin_read().unwrap();
         let filters = read_tx.open_table(COMPACT_FILTERS_TABLE).unwrap();
         assert_eq!(*filters.get(1).unwrap().unwrap().value(), [0xFF; 32]);
+    }
+
+    #[test]
+    fn rollback_rejects_corrupted_nullifier_index_atomically() {
+        let store = WormholeStore::open_ephemeral().expect("open store");
+        let root = store.get_state_root().unwrap();
+        let nullifier = [0xB1; 32];
+        let pi = WormholePublicInputs {
+            anchor: root,
+            nullifier,
+            output_commitment: [0xB2; 32],
+            fee: 1,
+            flags: 0,
+        };
+        let block = Block {
+            header: BlockHeader {
+                previous_hash: [0; 32],
+                height: 1,
+                timestamp: 1_700_000_006,
+                state_root: [0; 32],
+                transactions_count: 1,
+                aggregate_proof_hash: [0; 32],
+                coinbase_commitment: [0; 32],
+                target_bits: 0x1f07ffff,
+                nonce: 1,
+            },
+            public_inputs: vec![pi],
+            aggregate_proof: vec![],
+        };
+        store.commit_block(&block).unwrap();
+        let original_tip = store.get_chain_tip().unwrap();
+        let original_root = store.get_state_root().unwrap();
+
+        let write_tx = store.db.begin_write().unwrap();
+        {
+            let mut nullifiers = write_tx.open_table(NULLIFIERS_TABLE).unwrap();
+            nullifiers.insert(&nullifier, 99u64).unwrap();
+        }
+        write_tx.commit().unwrap();
+
+        assert!(matches!(
+            store.rollback_to_height(0),
+            Err(StorageError::Rollback("Nullifier index does not match stored block"))
+        ));
+        assert_eq!(store.get_chain_tip().unwrap(), original_tip);
+        assert_eq!(store.get_state_root().unwrap(), original_root);
+        assert!(store.is_nullifier_spent(&nullifier).unwrap());
+        assert!(store.get_block_by_height(1).unwrap().is_some());
+
+        let read_tx = store.db.begin_read().unwrap();
+        let nullifiers = read_tx.open_table(NULLIFIERS_TABLE).unwrap();
+        assert_eq!(nullifiers.get(&nullifier).unwrap().unwrap().value(), 99);
     }
 
     #[test]
