@@ -209,7 +209,12 @@ async fn test_four_node_live_tcp_testbed_and_deep_nested_reorg() {
         state_root: [0; 32],
         public_inputs: Vec::new(),
         aggregate_proof: vec![0],
-        aggregate_proof_hash: [0; 32],
+        aggregate_proof_hash: [
+            0xaf, 0x13, 0x49, 0xb9, 0xf5, 0xf9, 0xa1, 0xa6,
+            0xa0, 0x40, 0x4d, 0xea, 0x36, 0xdc, 0xc9, 0x49,
+            0x9b, 0xcb, 0x25, 0xc9, 0xad, 0xc1, 0x12, 0xb7,
+            0xcc, 0x9a, 0x93, 0xca, 0xe4, 0x1f, 0x32, 0x62,
+        ], // BLAKE3 hash of the empty aggregate-proof payload
         coinbase_reward: 50,
         shielded_coinbase_note: onuros_protocol::Note::new(mayo_core::MayoAddress([0; 32]), 50, [0; 32]),
     };
