@@ -77,8 +77,8 @@ async fn test_wan_high_concurrency_stress_and_soundness() {
         target_bits: 0x207fffff,
         state_root: [0; 32],
         public_inputs: Vec::new(),
-        aggregate_proof: vec![0],
-        aggregate_proof_hash: [0; 32],
+        aggregate_proof: Vec::new(),
+        aggregate_proof_hash: *blake3::hash(&[]).as_bytes(),
         coinbase_reward: 50,
         shielded_coinbase_note: Note::new(mayo_core::MayoAddress([0; 32]), 50, [0; 32]),
     };
