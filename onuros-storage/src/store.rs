@@ -410,6 +410,26 @@ impl WormholeStore {
                     ));
                 }
 
+                // Validate the compact filter before deleting it. A missing or
+                // corrupted filter is evidence that the block's derived index is inconsistent.
+                let expected_filter_commitments: Vec<[u8; 32]> = reverted_block
+                    .public_inputs
+                    .iter()
+                    .map(|input| input.output_commitment)
+                    .collect();
+                let expected_filter = onuros_protocol::CompactBlockFilter::build(
+                    &expected_filter_commitments,
+                    &reverted_block.header.coinbase_commitment,
+                );
+                match filters_tab.get(h)? {
+                    Some(entry) if entry.value() == expected_filter.bytes => {}
+                    _ => {
+                        return Err(StorageError::Rollback(
+                            "Compact filter does not match stored block",
+                        ));
+                    }
+                }
+
                 // Validate secondary indices before deleting anything. A corrupted
                 // coinbase/hash index must never make rollback erase another entry.
                 match hash_tab.get(&undo.block_hash)? {
