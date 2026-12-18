@@ -266,7 +266,7 @@ impl StratumServer {
                                 continue;
                             }
 
-                            if let Err(error) = self.store.commit_block(&solved_block) {
+                            if let Err(error) = self.store.commit_block_validated(&solved_block) {
                                 error!("Rejected Stratum block: storage commit failed: {}", error);
                                 let res = StratumResponse {
                                     id: req.id,
