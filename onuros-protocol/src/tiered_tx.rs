@@ -518,6 +518,13 @@ mod tests {
             Err("Tiered transaction fee below mandatory protocol minimum")
         );
 
+        let mut changed_padding_nonce = tx.clone();
+        changed_padding_nonce.public_inputs.padding_nonce[0] ^= 1;
+        assert_eq!(
+            changed_padding_nonce.verify_integrity(),
+            Err("Dummy input nullifier mismatch")
+        );
+
         let mut bad_dummy_nullifier = tx.clone();
         bad_dummy_nullifier.public_inputs.nullifiers[1][0] ^= 1;
         assert_eq!(
@@ -557,7 +564,7 @@ mod tests {
         let bytes = tx.public_inputs.encode();
         let decoded_pi = TieredPublicInputs::decode(&bytes).expect("decode pi");
         assert_eq!(tx.public_inputs, decoded_pi);
-        let missing_commitment_count = bytes[..4 + 1 + 32 + 1 + 2 * 32].to_vec();
+        let missing_commitment_count = bytes[..4 + 1 + 32 + 32 + 1 + 2 * 32].to_vec();
         assert_eq!(
             TieredPublicInputs::decode(&missing_commitment_count),
             Err("Missing output commitment count")
