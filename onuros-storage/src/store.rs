@@ -137,19 +137,18 @@ impl WormholeStore {
             let mut meta_tab = write_tx.open_table(METADATA_TABLE)?;
 
             // 1. Capture prior state metadata for undo journal
-            let prior_tip_height = match meta_tab.get(META_TIP_HEIGHT)? {
-                Some(entry) => {
-                    let b: [u8; 8] = entry.value().try_into()
+            let tip_height_entry = meta_tab.get(META_TIP_HEIGHT)?;
+            let tip_hash_entry = meta_tab.get(META_TIP_HASH)?;
+            let (prior_tip_height, prior_tip_hash) = match (tip_height_entry, tip_hash_entry) {
+                (Some(height_entry), Some(hash_entry)) => {
+                    let height_bytes: [u8; 8] = height_entry.value().try_into()
                         .map_err(|_| StorageError::InconsistentState("invalid tip height metadata"))?;
-                    u64::from_le_bytes(b)
+                    let hash: [u8; 32] = hash_entry.value().try_into()
+                        .map_err(|_| StorageError::InconsistentState("invalid tip hash metadata"))?;
+                    (u64::from_le_bytes(height_bytes), hash)
                 }
-                None => 0u64,
-            };
-
-            let prior_tip_hash = match meta_tab.get(META_TIP_HASH)? {
-                Some(entry) => entry.value().try_into()
-                    .map_err(|_| StorageError::InconsistentState("invalid tip hash metadata"))?,
-                None => [0u8; 32],
+                (None, None) => (0u64, [0u8; 32]),
+                _ => return Err(StorageError::InconsistentState("tip height/hash metadata is incomplete")),
             };
 
             // Storage must never overwrite a height or append onto a different parent.
@@ -168,20 +167,16 @@ impl WormholeStore {
                 ));
             }
 
-            let prior_state_root = match meta_tab.get(META_STATE_ROOT)? {
-                Some(entry) => entry.value().try_into()
-                    .map_err(|_| StorageError::InconsistentState("invalid state root metadata"))?,
-                None => self.state_tree.zero_root(),
-            };
+            let prior_state_root: [u8; 32] = meta_tab.get(META_STATE_ROOT)?
+                .ok_or(StorageError::InconsistentState("missing state root metadata"))?
+                .value().try_into()
+                .map_err(|_| StorageError::InconsistentState("invalid state root metadata"))?;
 
-            let prior_note_count = match meta_tab.get(META_NOTE_COUNT)? {
-                Some(entry) => {
-                    let b: [u8; 8] = entry.value().try_into()
-                        .map_err(|_| StorageError::InconsistentState("invalid note count metadata"))?;
-                    u64::from_le_bytes(b)
-                }
-                None => 0u64,
-            };
+            let prior_note_count_bytes: [u8; 8] = meta_tab.get(META_NOTE_COUNT)?
+                .ok_or(StorageError::InconsistentState("missing note count metadata"))?
+                .value().try_into()
+                .map_err(|_| StorageError::InconsistentState("invalid note count metadata"))?;
+            let prior_note_count = u64::from_le_bytes(prior_note_count_bytes);
 
             // The tree has 2^32 leaves. Reject overflow/capacity exhaustion before
             // writing nullifiers or any other index into the transaction.
