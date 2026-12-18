@@ -423,6 +423,35 @@ impl WormholeStore {
                     }
                 }
 
+                // Validate the exact leaf range against the stored block before deleting it.
+                // This prevents a corrupted leaf table from being silently rolled back.
+                let mut expected_commitments = Vec::with_capacity(expected_notes_added as usize);
+                expected_commitments.extend(
+                    reverted_block
+                        .public_inputs
+                        .iter()
+                        .map(|input| input.output_commitment),
+                );
+                if reverted_block.header.coinbase_commitment != [0u8; 32] {
+                    expected_commitments.push(reverted_block.header.coinbase_commitment);
+                }
+                for (offset, expected_commitment) in expected_commitments.iter().enumerate() {
+                    let offset = u64::try_from(offset)
+                        .map_err(|_| StorageError::Rollback("Undo leaf offset overflow"))?;
+                    let leaf_index = undo
+                        .start_leaf_index
+                        .checked_add(offset)
+                        .ok_or(StorageError::Rollback("Undo leaf index overflow"))?;
+                    match leaves_tab.get(leaf_index)? {
+                        Some(entry) if entry.value() == expected_commitment => {}
+                        _ => {
+                            return Err(StorageError::Rollback(
+                                "Stored note leaf does not match block commitment",
+                            ));
+                        }
+                    }
+                }
+
                 // 1. Remove spent nullifiers from this block
                 for nf in &undo.spent_nullifiers {
                     nullifiers_tab.remove(nf)?;
