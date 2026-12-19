@@ -64,6 +64,22 @@ pub fn validate_header_context(
     current_time: u64,
 ) -> Result<(), &'static str> {
     let tip = recent_headers.last().ok_or("Missing canonical predecessor context")?;
+    if recent_headers.len() > MTP_WINDOW {
+        return Err("Predecessor context exceeds the canonical MTP window");
+    }
+    if recent_headers.windows(2).any(|pair| {
+        pair[0].height.checked_add(1) != Some(pair[1].height)
+            || pair[1].previous_hash != pair[0].hash()
+    }) {
+        return Err("Canonical predecessor context is not contiguous");
+    }
+    if recent_headers.iter().any(|historical| {
+        !is_valid_compact_target(historical.target_bits)
+            || !crate::mining::check_pow(historical)
+    }) {
+        return Err("Canonical predecessor context contains an invalid header");
+    }
+
     let expected_height = tip.height.checked_add(1)
         .ok_or("Canonical chain height overflow")?;
     if header.height != expected_height {
@@ -75,12 +91,6 @@ pub fn validate_header_context(
 
     let daa_start = recent_headers.len().saturating_sub(DAA_WINDOW);
     let daa_headers = &recent_headers[daa_start..];
-    if daa_headers.iter().any(|historical| {
-        !is_valid_compact_target(historical.target_bits)
-            || !crate::mining::check_pow(historical)
-    }) {
-        return Err("Canonical difficulty history contains an invalid header");
-    }
     let expected_bits = calculate_next_target_bits(daa_headers);
     if expected_bits == 0 || header.target_bits != expected_bits {
         return Err("Candidate block target does not match canonical difficulty adjustment");
@@ -232,6 +242,50 @@ mod tests {
             validate_header_context(&too_far_future, &[previous], 1_001),
             Err("Block timestamp exceeds maximum allowable future drift")
         );
+    }
+
+    #[test]
+    fn header_context_rejects_disconnected_or_oversized_history() {
+        let mut first = BlockHeader {
+            previous_hash: [0; 32], height: 0, timestamp: 1_000,
+            state_root: [0; 32], transactions_count: 0,
+            aggregate_proof_hash: [0; 32], coinbase_commitment: [0; 32],
+            target_bits: INITIAL_TARGET_BITS, nonce: 0,
+        };
+        for _ in 0..1_000_000 {
+            if crate::mining::check_pow(&first) { break; }
+            first.nonce = first.nonce.wrapping_add(1);
+        }
+        assert!(crate::mining::check_pow(&first));
+        let mut second = first.clone();
+        second.height = 1;
+        second.previous_hash = first.hash();
+        second.timestamp = 1_001;
+        second.nonce = 0;
+        for _ in 0..1_000_000 {
+            if crate::mining::check_pow(&second) { break; }
+            second.nonce = second.nonce.wrapping_add(1);
+        }
+        assert!(crate::mining::check_pow(&second));
+        let candidate = BlockHeader {
+            previous_hash: second.hash(), height: 2, timestamp: 1_002,
+            state_root: [0; 32], transactions_count: 0,
+            aggregate_proof_hash: [0; 32], coinbase_commitment: [0; 32],
+            target_bits: INITIAL_TARGET_BITS, nonce: 0,
+        };
+        let mut disconnected = second.clone();
+        disconnected.previous_hash = [0xCC; 32];
+        assert_eq!(
+            validate_header_context(&candidate, &[first.clone(), disconnected], 1_002),
+            Err("Canonical predecessor context is not contiguous")
+        );
+
+        let mut long_history = vec![first; MTP_WINDOW + 1];
+        assert_eq!(
+            validate_header_context(&candidate, &long_history, 1_002),
+            Err("Predecessor context exceeds the canonical MTP window")
+        );
+        long_history.clear();
     }
 
     #[test]
