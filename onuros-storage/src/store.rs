@@ -219,6 +219,22 @@ impl WormholeStore {
                 return Err(StorageError::InvalidRange("32-level Merkle tree capacity exceeded"));
             }
 
+            // Bind the append cursor to the persisted leaf table. A stray leaf at
+            // the next index must never be silently overwritten, and a missing last
+            // committed leaf means the metadata and leaf set have diverged.
+            if prior_note_count > 0 && leaves_tab.get(prior_note_count - 1)?.is_none() {
+                return Err(StorageError::InconsistentState(
+                    "last committed Merkle leaf is missing from storage",
+                ));
+            }
+            for leaf_index in prior_note_count..resulting_note_count {
+                if leaves_tab.get(leaf_index)?.is_some() {
+                    return Err(StorageError::InconsistentState(
+                        "uncommitted Merkle leaf already occupies append index",
+                    ));
+                }
+            }
+
             // A consensus-facing state transition must spend notes against the exact
             // pre-state committed by this store. Otherwise a block could carry stale or
             // fabricated anchors while still producing the expected post-state root.
@@ -2157,6 +2173,48 @@ mod tests {
                 "persisted Merkle proof does not verify against committed state root"
             ))
         ));
+    }
+
+    #[test]
+    fn refuses_to_overwrite_orphaned_leaf_at_append_cursor_atomically() {
+        let store = WormholeStore::open_ephemeral().expect("open store");
+        let orphan = [0xB7; 32];
+        {
+            let write_tx = store.db.begin_write().expect("begin corruption transaction");
+            {
+                let mut leaves = write_tx.open_table(NOTE_LEAVES_TABLE).expect("leaves table");
+                leaves.insert(0, &orphan).expect("insert orphan leaf");
+            }
+            write_tx.commit().expect("commit corruption fixture");
+        }
+
+        let root = store.get_state_root().expect("state root");
+        let block = Block {
+            header: BlockHeader {
+                previous_hash: [0; 32],
+                height: 1,
+                timestamp: 1_700_000_005,
+                state_root: root,
+                transactions_count: 0,
+                aggregate_proof_hash: [0; 32],
+                coinbase_commitment: [0; 32],
+                target_bits: 0x1f07ffff,
+                nonce: 1,
+            },
+            public_inputs: vec![],
+            aggregate_proof: vec![],
+        };
+
+        assert!(matches!(
+            store.commit_block(&block),
+            Err(StorageError::InconsistentState(
+                "uncommitted Merkle leaf already occupies append index"
+            ))
+        ));
+        assert_eq!(store.get_chain_tip().expect("tip"), None);
+        let read_tx = store.db.begin_read().expect("read corruption fixture");
+        let leaves = read_tx.open_table(NOTE_LEAVES_TABLE).expect("leaves table");
+        assert_eq!(leaves.get(0).expect("leaf lookup").map(|e| *e.value()), Some(orphan));
     }
 
     #[test]
