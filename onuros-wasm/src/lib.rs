@@ -86,35 +86,17 @@ pub extern "C" fn stark_soundness_bits() -> u32 {
     128
 }
 
-/// Creates and cryptographically verifies a canonical CheckpointProof for the current chain tip.
-/// Returns 1 on cryptographic verification success, 0 on failure.
+/// Checkpoint creation and verification are unavailable until a sound recursive
+/// proof system and authenticated chain context exist. This ABI entrypoint always
+/// returns 0 and does not dereference the supplied pointer.
 #[no_mangle]
 pub extern "C" fn verify_current_tip_checkpoint(
-    start_height: u64,
-    end_height: u64,
-    final_root_ptr: *const u8,
-    total_txs: u64,
+    _start_height: u64,
+    _end_height: u64,
+    _final_root_ptr: *const u8,
+    _total_txs: u64,
 ) -> u32 {
-    if final_root_ptr.is_null() || start_height >= end_height {
-        return 0;
-    }
-    let mut final_state_root = [0u8; 32];
-    unsafe {
-        std::ptr::copy_nonoverlapping(final_root_ptr, final_state_root.as_mut_ptr(), 32);
-    }
-    let checkpoint = CheckpointProof::create(
-        start_height,
-        end_height,
-        [0u8; 32],
-        final_state_root,
-        [0x55; 32],
-        total_txs,
-    );
-    if checkpoint.verify_checkpoint().is_ok() {
-        1
-    } else {
-        0
-    }
+    0
 }
 
 /// Converts compact target bits into a 256-bit target threshold: `[u8; 32]`.
@@ -437,6 +419,19 @@ mod fail_closed_verifier_tests {
         artifact.statement.scope_tag_hex = "33".repeat(32);
         let json = serde_json::to_vec(&artifact).expect("serialize fixture");
         assert_eq!(verify_innocence_bytes(json.as_ptr(), json.len()), 0);
+    }
+
+    #[test]
+    fn wasm_checkpoint_creation_and_verification_remain_disabled() {
+        let final_root = [0x55u8; 32];
+        assert_eq!(
+            verify_current_tip_checkpoint(1, 10, final_root.as_ptr(), 100),
+            0
+        );
+        assert_eq!(
+            verify_current_tip_checkpoint(1, 10, std::ptr::null(), 100),
+            0
+        );
     }
 
     #[test]
