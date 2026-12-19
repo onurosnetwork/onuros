@@ -5,7 +5,11 @@ use crate::mempool::Mempool;
 use std::collections::HashSet;
 use onuros_protocol::{IncrementalMerkleTree, WormholeTransaction};
 
-/// Aggregator responsible for batching Wormhole transactions into canonical blocks.
+/// Simulation/test aggregator for batching legacy single-input transactions.
+///
+/// This type is not a consensus block assembler: it does not validate transaction
+/// proofs, PoW, difficulty, timestamps, rewards, or canonical state-transition rules.
+/// Its output contains placeholder proof bytes and must never be admitted to a chain.
 pub struct BlockAggregator {
     current_height: u64,
     previous_block_hash: [u8; 32],
@@ -31,7 +35,9 @@ impl BlockAggregator {
         self.current_height
     }
 
-    /// Aggregates a batch of transactions from the mempool into a new block.
+    /// Simulates batching transactions from the mempool into a placeholder block.
+    ///
+    /// The returned block is test/benchmark data only and is not consensus-valid.
     pub fn aggregate_block(
         &mut self,
         mempool: &Mempool,
@@ -56,7 +62,10 @@ impl BlockAggregator {
         }
     }
 
-    /// Builds a canonical block directly from a vector of validated transactions.
+    /// Builds a simulated placeholder block from transactions that pass local integrity checks.
+    ///
+    /// This is not canonical consensus construction: the aggregate proof is fabricated,
+    /// the coinbase commitment is zero, and consensus/PoW/DAA/reward checks are absent.
     pub fn build_block_from_transactions(
         &mut self,
         transactions: &[WormholeTransaction],
