@@ -364,6 +364,25 @@ mod tests {
     }
 
     #[test]
+    fn test_placeholder_recursive_air_cannot_produce_a_proof() {
+        let config = create_stark_config(2, 16);
+        let trace = generate_recursive_trace(
+            &[0x11; 32],
+            &[0x55; 32],
+            &[0x55; 32],
+            &[0x99; 32],
+            8,
+        );
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            prove(&config, &RecursiveAggregationAir, trace, &[])
+        }));
+        assert!(
+            result.is_err() || matches!(result, Ok(Err(_))),
+            "the placeholder recursive AIR must reject every active trace"
+        );
+    }
+
+    #[test]
     fn test_mayo_air_stark_prove_and_verify() {
         let config = create_stark_config(2, 16);
         let air = MayoEvaluationAir;
