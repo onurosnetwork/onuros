@@ -122,9 +122,17 @@ impl WormholeTransaction {
         fee: u64,
         rng: &mut R,
     ) -> Result<Self, &'static str> {
-        // 1. Balance check
-        if input_note.value < output_note.value.checked_add(fee).ok_or("Overflow in balance check")? {
-            return Err("Input note value insufficient to cover output plus fee");
+        // 1. Enforce the same fee and exact-conservation rules at construction
+        // that verify_integrity applies at admission. Do not return a signed
+        // transaction object that is guaranteed to fail protocol validation.
+        if fee < MINIMUM_TX_FEE {
+            return Err("Transaction fee below mandatory protocol minimum");
+        }
+        let expected_input = output_note.value
+            .checked_add(fee)
+            .ok_or("Overflow in balance check")?;
+        if input_note.value != expected_input {
+            return Err("Input value must equal output value plus fee");
         }
 
         // 2. Ownership check
@@ -324,6 +332,20 @@ mod tests {
         // 5. Verify integrity
         assert!(tx.verify_integrity().is_ok());
 
+        // Construction must reject both underpayment and excess input value;
+        // change must be represented by an explicit output note.
+        let excess_output = Note::new(recipient_addr, 899_999, [0x23; 32]);
+        assert!(WormholeTransaction::create(
+            &sender_kp,
+            spending_secret,
+            input_note.clone(),
+            tree.prove(leaf_idx).expect("merkle proof"),
+            anchor,
+            excess_output,
+            fee,
+            &mut rng,
+        ).is_err());
+
         // 6. Hostile check: Tamper with output amount
         let mut hostile_tx = tx.clone();
         hostile_tx.output_note.value = 950_000; // balance cheat
@@ -350,23 +372,19 @@ mod tests {
         let anchor = tree.root();
         let proof = tree.prove(leaf_idx).expect("merkle proof");
 
-        // Hostile spam transaction attempting 0 fee
+        // Hostile spam transaction attempting 0 fee must be rejected by
+        // the constructor, not returned as an invalid signed transaction.
         let output_note = Note::new(recipient_kp.public_key.address(), 500_000, [0x44; 32]);
-
-        let zero_fee_tx = WormholeTransaction::create(
+        assert!(WormholeTransaction::create(
             &sender_kp,
             spending_secret,
             input_note.clone(),
             proof.clone(),
             anchor,
             output_note.clone(),
-            0, // 0 fee!
+            0,
             &mut rng,
-        )
-        .expect("tx creation");
-
-        // Must be rejected by consensus rules
-        assert!(zero_fee_tx.verify_integrity().is_err());
+        ).is_err());
 
         // Compliant transaction paying 0.001 ONRS minimum fee
         let compliant_out = Note::new(recipient_kp.public_key.address(), 400_000, [0x44; 32]);
