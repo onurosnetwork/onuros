@@ -17,7 +17,10 @@ impl CircuitProver {
     pub fn validate_batch_air_constraints(
         transactions: &[WormholeTransaction],
     ) -> Result<(), &'static str> {
-        Self::validate_batch_air_constraints_with_mtp(transactions, u64::MAX)
+        // This compatibility entry point has no consensus-time context.
+        // Treat MTP as zero so it cannot silently authorize time-locked spends.
+        // Callers with a validated chain MTP must use the explicit API below.
+        Self::validate_batch_air_constraints_with_mtp(transactions, 0)
     }
 
     /// Validates a batch of transactions against Plonky3 AIR constraints enforcing consensus timelock MTP.
@@ -137,8 +140,15 @@ mod tests {
         )
         .expect("tx");
 
-        // Validate batch constraints
+        // Validate batch constraints for an unlocked input.
         assert!(CircuitProver::validate_batch_air_constraints(&[tx.clone()]).is_ok());
+
+        // The MTP-less compatibility API must fail closed for a time-locked
+        // note instead of passing u64::MAX and implicitly unlocking it.
+        let mut locked_tx = tx.clone();
+        locked_tx.input_note.unlock_timestamp = 1;
+        assert!(CircuitProver::validate_batch_air_constraints(&[locked_tx.clone()]).is_err());
+        assert!(CircuitProver::validate_batch_air_constraints_with_mtp(&[locked_tx], 1).is_ok());
 
         // Placeholder bytes must never be presented as a genuine aggregate STARK.
         assert!(CircuitProver::assemble_aggregate_stark_proof(1, &[tx]).is_err());
