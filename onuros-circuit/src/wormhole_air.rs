@@ -123,6 +123,7 @@ impl<AB: AirBuilder> Air<AB> for MultiSlotTransitionAir {
 
         // The accumulator is part of the statement: pin its initial value to
         // zero so a prover cannot offset the final balance equation.
+        builder.when_first_row().assert_eq(is_active, AB::Expr::ONE);
         builder.when_first_row().assert_eq(acc, AB::Expr::ZERO);
 
         // 1. Boolean flags
