@@ -508,6 +508,49 @@ impl WormholeStore {
                     .start_leaf_index
                     .checked_add(undo.note_count_added)
                     .ok_or(StorageError::Rollback("Undo leaf range overflow"))?;
+
+                // Link this journal entry to the live state at the point it is
+                // reverted. This check is repeated for every block, so after the
+                // newest block is undone the next older journal must match the
+                // note count restored by the previous iteration.
+                let live_note_count = meta_tab
+                    .get(META_NOTE_COUNT)?
+                    .ok_or(StorageError::Rollback("Missing note count metadata during rollback"))?;
+                let live_note_count = u64::from_le_bytes(
+                    live_note_count.value().try_into().map_err(|_| {
+                        StorageError::Rollback("Invalid note count metadata during rollback")
+                    })?,
+                );
+                if live_note_count != leaf_range_end || leaf_range_end > MAX_NOTE_COUNT {
+                    return Err(StorageError::Rollback(
+                        "Undo leaf range does not end at the current committed note count",
+                    ));
+                }
+
+                // The journal's prior parent must be the actual preceding block,
+                // not merely a hash copied into both the block and journal.
+                if h == 1 {
+                    if undo.prior_tip_hash != [0u8; 32] || undo.prior_note_count != 0 {
+                        return Err(StorageError::Rollback(
+                            "Genesis undo record has a non-empty prior chain state",
+                        ));
+                    }
+                } else {
+                    let prior_bytes = blocks_tab
+                        .get(h - 1)?
+                        .ok_or(StorageError::Rollback("Missing preceding block for undo continuity"))?
+                        .value()
+                        .to_vec();
+                    let prior_block = decode_block(&prior_bytes).map_err(StorageError::Codec)?;
+                    if prior_block.header.height != h - 1
+                        || prior_block.header.hash() != undo.prior_tip_hash
+                    {
+                        return Err(StorageError::Rollback(
+                            "Undo prior tip hash does not match preceding stored block",
+                        ));
+                    }
+                }
+
                 if undo.spent_nullifiers != expected_nullifiers
                     || undo.prior_note_count != undo.start_leaf_index
                     || undo.note_count_added != expected_notes_added
