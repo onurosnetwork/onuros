@@ -123,6 +123,16 @@ impl WormholeStore {
     /// Other consensus rules (PoW, DAA, timestamps, transaction semantics and proofs,
     /// rewards, network/genesis) must still be validated by the canonical validator.
     pub fn commit_block_validated(&self, block: &Block) -> Result<(), StorageError> {
+        // The header must commit to the exact proof payload being persisted.
+        // This is an integrity check only, not proof verification: the daemon's
+        // canonical admission layer must still run a sound transaction-bound verifier.
+        if blake3::hash(&block.aggregate_proof).as_bytes()
+            != &block.header.aggregate_proof_hash
+        {
+            return Err(StorageError::InvalidChainExtension(
+                "aggregate proof bytes do not match the header commitment",
+            ));
+        }
         self.commit_block_inner(block, true)
     }
 
@@ -1114,6 +1124,37 @@ mod tests {
         store.commit_block_validated(&valid).expect("valid post-state root");
         assert_eq!(store.get_chain_tip().unwrap().unwrap().0, 1);
         assert_eq!(store.get_state_root().unwrap(), correct_root);
+    }
+
+    #[test]
+    fn validated_commit_rejects_proof_payload_commitment_mismatch_atomically() {
+        let store = WormholeStore::open_ephemeral().expect("open store");
+        let prior_root = store.get_state_root().expect("initial root");
+        let block = Block {
+            header: BlockHeader {
+                previous_hash: [0; 32],
+                height: 1,
+                timestamp: 1_700_000_000,
+                state_root: prior_root,
+                transactions_count: 0,
+                aggregate_proof_hash: [0xA5; 32],
+                coinbase_commitment: [0; 32],
+                target_bits: 0x1f07ffff,
+                nonce: 1,
+            },
+            public_inputs: vec![],
+            aggregate_proof: vec![0x01, 0x02, 0x03],
+        };
+
+        assert!(matches!(
+            store.commit_block_validated(&block),
+            Err(StorageError::InvalidChainExtension(
+                "aggregate proof bytes do not match the header commitment"
+            ))
+        ));
+        assert_eq!(store.get_chain_tip().unwrap(), None);
+        assert_eq!(store.get_state_root().unwrap(), prior_root);
+        assert!(store.get_block_by_height(1).unwrap().is_none());
     }
 
     #[test]
