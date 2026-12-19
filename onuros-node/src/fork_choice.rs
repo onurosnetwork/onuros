@@ -158,6 +158,13 @@ impl ForkChoiceSelector {
     /// cumulative work than `branch_a`. Invalid compact targets invalidate the
     /// candidate branch. Cumulative work is compared exactly using 320-bit arithmetic.
     pub fn is_heavier(branch_a: &[BlockHeader], branch_b: &[BlockHeader]) -> bool {
+        // A work comparison is meaningful only when both candidates provide a
+        // non-empty, independently verifiable branch rooted at a shared parent.
+        // Treating an empty slice as zero accumulated work could otherwise make
+        // an unrelated non-empty branch appear eligible for selection.
+        if branch_a.is_empty() || branch_b.is_empty() {
+            return false;
+        }
         if !is_well_formed_branch(branch_a) || !is_well_formed_branch(branch_b) {
             return false;
         }
@@ -297,6 +304,25 @@ mod tests {
 
         assert!(work_hard > work_easy, "Harder target must yield more cumulative work");
         assert!(ForkChoiceSelector::is_heavier(std::slice::from_ref(&header_easy), std::slice::from_ref(&header_hard)));
+    }
+
+    #[test]
+    fn fork_choice_rejects_empty_branch_comparisons() {
+        let candidate = mine_header(BlockHeader {
+            previous_hash: [0; 32],
+            height: 1,
+            timestamp: 1_000,
+            state_root: [0; 32],
+            transactions_count: 0,
+            aggregate_proof_hash: [0; 32],
+            coinbase_commitment: [0; 32],
+            target_bits: 0x207fffff,
+            nonce: 0,
+        });
+
+        assert!(!ForkChoiceSelector::is_heavier(&[], &[candidate.clone()]));
+        assert!(!ForkChoiceSelector::is_heavier(&[candidate], &[]));
+        assert!(!ForkChoiceSelector::is_heavier(&[], &[]));
     }
 
     #[test]
