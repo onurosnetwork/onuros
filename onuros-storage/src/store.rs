@@ -1424,5 +1424,58 @@ mod tests {
         assert_eq!(store.is_coinbase_immature(&commitment, 1, 60).unwrap(), Some(61));
     }
 
+    #[test]
+    fn rollback_rejects_undo_record_not_bound_to_canonical_block_atomically() {
+        let store = WormholeStore::open_ephemeral().expect("open store");
+        let initial_root = store.get_state_root().expect("initial root");
+        let inputs = vec![WormholePublicInputs {
+            anchor: initial_root,
+            nullifier: [0x51; 32],
+            output_commitment: [0x52; 32],
+            fee: 1,
+            flags: 0,
+        }];
+        let coinbase = [0x53; 32];
+        let mut block = Block {
+            header: BlockHeader {
+                previous_hash: [0; 32],
+                height: 1,
+                timestamp: 1_700_000_000,
+                state_root: [0; 32],
+                transactions_count: 1,
+                aggregate_proof_hash: [0; 32],
+                coinbase_commitment: coinbase,
+                target_bits: 0x1f07ffff,
+                nonce: 0,
+            },
+            public_inputs: inputs,
+            aggregate_proof: Vec::new(),
+        };
+        block.header.state_root = store.preview_state_root(
+            &block.public_inputs, &block.header.coinbase_commitment,
+        ).expect("preview root");
+        store.commit_block(&block).expect("commit block");
+
+        // Simulate a corrupted/tampered persisted journal entry.
+        let write_tx = store.db.begin_write().expect("begin journal mutation");
+        {
+            let mut undo_tab = write_tx.open_table(UNDO_TABLE).expect("open undo table");
+            let bytes = undo_tab.get(1).expect("read undo").expect("undo entry").value().to_vec();
+            let mut undo = BlockUndo::decode(&bytes).expect("decode undo");
+            undo.block_hash = [0xFF; 32];
+            let encoded = undo.encode();
+            undo_tab.insert(1, encoded.as_slice()).expect("replace undo");
+        }
+        write_tx.commit().expect("commit journal mutation");
+
+        assert!(matches!(
+            store.rollback_to_height(0),
+            Err(StorageError::Rollback("Undo journal does not match canonical block header"))
+        ));
+        assert_eq!(store.get_chain_tip().expect("tip"), Some((1, block.header.hash())));
+        assert!(store.is_nullifier_spent(&[0x51; 32]).expect("nullifier"));
+        assert_eq!(store.get_note_count().expect("note count"), 2);
+    }
+
 }
 
