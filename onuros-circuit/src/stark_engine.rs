@@ -359,7 +359,7 @@ mod tests {
         let root = tree.root();
         let proof = tree.prove(leaf).expect("proof");
 
-        let out_note = Note::new(recip.public_key.address(), 950_000, [0x02; 32]);
+        let out_note = Note::new(recip.public_key.address(), 900_000, [0x02; 32]);
         let tx = WormholeTransaction::create(
             &sender,
             [0x11; 32],
@@ -367,7 +367,7 @@ mod tests {
             proof,
             root,
             out_note,
-            50_000,
+            onuros_protocol::MINIMUM_TX_FEE,
             &mut rng,
         )
         .expect("tx");
