@@ -48,8 +48,12 @@ impl<AB: AirBuilder> Air<AB> for RecursiveAggregationAir {
         // 1. In-circuit OOD quotient check: OOD evaluation must equal 0
         builder.when(is_active).assert_eq(ood_quotient, AB::Expr::ZERO);
 
-        // 2. Proof validity check: validity flag must be 1
+        // 2. This AIR is not a recursive verifier: it has no child proof
+        // commitments, verifier challenges, or authenticated quotient claims.
+        // Make active rows unsatisfiable so callers cannot accidentally emit a
+        // proof that looks like recursive verification.
         builder.when(is_active).assert_eq(is_valid, AB::Expr::ONE);
+        builder.when(is_active).assert_eq(is_valid, AB::Expr::ZERO);
 
         // 3. State Continuity: For each 32-bit limb k, child1_final_root[k] == child2_initial_root[k]
         for k in 0..ROOTS_LIMBS {
