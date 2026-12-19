@@ -66,7 +66,7 @@ async fn test_daemon_rpc_endpoints_and_block_production_disabled() {
     let root = tree.root();
     let proof = tree.prove(leaf_idx).expect("proof");
 
-    let out_note = Note::new(recip.public_key.address(), 450_000, [0x02; 32]);
+    let out_note = Note::new(recip.public_key.address(), 400_000, [0x02; 32]);
     let tx = WormholeTransaction::create(
         &sender,
         [0x99; 32],
@@ -74,7 +74,7 @@ async fn test_daemon_rpc_endpoints_and_block_production_disabled() {
         proof.clone(),
         root,
         out_note.clone(),
-        50_000,
+        onuros_protocol::MINIMUM_TX_FEE,
         &mut rng,
     )
     .expect("tx");
