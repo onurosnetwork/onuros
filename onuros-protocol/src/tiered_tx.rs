@@ -90,27 +90,45 @@ impl TieredPublicInputs {
     }
 
     /// Serializes tiered public inputs into canonical binary format.
-    pub fn encode(&self) -> Vec<u8> {
-        let mut buf = Vec::new();
+    /// Rejects malformed vector shapes before narrowing their lengths to u8.
+    pub fn try_encode(&self) -> Result<Vec<u8>, &'static str> {
+        if self.nullifiers.len() != self.tier.input_slots() {
+            return Err("Nullifier count does not match tier slot count");
+        }
+        if self.output_commitments.len() != self.tier.output_slots() {
+            return Err("Commitment count does not match tier slot count");
+        }
+        let nullifier_count = u8::try_from(self.nullifiers.len())
+            .map_err(|_| "Nullifier count cannot be represented on wire")?;
+        let commitment_count = u8::try_from(self.output_commitments.len())
+            .map_err(|_| "Commitment count cannot be represented on wire")?;
+
+        let capacity = 4 + 1 + 32 + 32 + 1 + self.nullifiers.len() * 32
+            + 1 + self.output_commitments.len() * 32 + 16;
+        let mut buf = Vec::with_capacity(capacity);
         buf.extend_from_slice(&TIERED_TX_MAGIC);
         buf.push(self.tier as u8);
         buf.extend_from_slice(&self.anchor);
         buf.extend_from_slice(&self.padding_nonce);
-
-        buf.push(self.nullifiers.len() as u8);
+        buf.push(nullifier_count);
         for nf in &self.nullifiers {
             buf.extend_from_slice(nf);
         }
-
-        buf.push(self.output_commitments.len() as u8);
+        buf.push(commitment_count);
         for cm in &self.output_commitments {
             buf.extend_from_slice(cm);
         }
-
         buf.extend_from_slice(&self.fee.to_le_bytes());
         buf.extend_from_slice(&self.flags.to_le_bytes());
-        buf
+        Ok(buf)
     }
+
+    /// Compatibility wrapper for callers that construct only valid tiered statements.
+    /// Untrusted data should use the fallible encoder and handle malformed statements explicitly.
+    pub fn encode(&self) -> Vec<u8> {
+        self.try_encode().expect("invalid tiered public-input shape")
+    }
+
 
     /// Deserializes tiered public inputs from canonical binary format.
     pub fn decode(bytes: &[u8]) -> Result<Self, &'static str> {
@@ -471,6 +489,32 @@ impl TieredTransaction {
 mod tests {
     use super::*;
     use crate::merkle::IncrementalMerkleTree;
+
+    #[test]
+    fn tiered_public_input_encoder_rejects_malformed_vector_shapes() {
+        let mut inputs = TieredPublicInputs {
+            tier: TransactionTier::Standard2x2,
+            anchor: [1; 32],
+            padding_nonce: [2; 32],
+            nullifiers: vec![[3; 32]; 2],
+            output_commitments: vec![[4; 32]; 2],
+            fee: crate::transaction::MINIMUM_TX_FEE,
+            flags: 0,
+        };
+        assert!(inputs.try_encode().is_ok());
+
+        inputs.nullifiers.pop();
+        assert_eq!(
+            inputs.try_encode().unwrap_err(),
+            "Nullifier count does not match tier slot count"
+        );
+        inputs.nullifiers = vec![[3; 32]; 2];
+        inputs.output_commitments.pop();
+        assert_eq!(
+            inputs.try_encode().unwrap_err(),
+            "Commitment count does not match tier slot count"
+        );
+    }
 
     #[test]
     fn test_standard_tier_2x2_lifecycle() {
