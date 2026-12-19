@@ -890,9 +890,35 @@ impl WormholeStore {
         ))
     }
 
-    /// Generates a 32-level membership proof directly from disk for the given leaf index.
+    /// Generates a 32-level membership proof only for a committed leaf.
+    /// The leaf count, leaf record, and proof nodes are read from one database
+    /// snapshot so callers cannot receive a path for an uncommitted index.
     pub fn get_merkle_proof(&self, leaf_index: u64) -> Result<MerkleProof, StorageError> {
+        if leaf_index >= MAX_NOTE_COUNT {
+            return Err(StorageError::InvalidRange("Merkle leaf index exceeds 32-level tree capacity"));
+        }
+
         let read_tx = self.db.begin_read()?;
+        let meta_tab = read_tx.open_table(METADATA_TABLE)?;
+        let note_count_bytes: [u8; 8] = meta_tab
+            .get(META_NOTE_COUNT)?
+            .ok_or(StorageError::InconsistentState("missing note count metadata"))?
+            .value()
+            .try_into()
+            .map_err(|_| StorageError::InconsistentState("invalid note count metadata"))?;
+        let note_count = u64::from_le_bytes(note_count_bytes);
+        if note_count > MAX_NOTE_COUNT {
+            return Err(StorageError::InconsistentState("note count exceeds 32-level Merkle capacity"));
+        }
+        if leaf_index >= note_count {
+            return Err(StorageError::InvalidRange("Merkle leaf index is outside committed note range"));
+        }
+
+        let leaves_tab = read_tx.open_table(NOTE_LEAVES_TABLE)?;
+        if leaves_tab.get(leaf_index)?.is_none() {
+            return Err(StorageError::InconsistentState("committed Merkle leaf is missing from storage"));
+        }
+
         let nodes_tab = read_tx.open_table(MERKLE_NODES_TABLE)?;
         let proof = self.state_tree.prove(&nodes_tab, leaf_index)?;
         Ok(proof)
@@ -2051,6 +2077,52 @@ mod tests {
         assert!(store.is_nullifier_spent(&[0x71; 32]).unwrap());
         assert!(!store.is_nullifier_spent(&[0x99; 32]).unwrap());
         assert!(store.get_block_by_height(1).unwrap().is_some());
+    }
+
+    #[test]
+    fn merkle_proof_requires_an_existing_committed_leaf() {
+        let store = WormholeStore::open_ephemeral().expect("open store");
+        assert!(matches!(
+            store.get_merkle_proof(0),
+            Err(StorageError::InvalidRange("Merkle leaf index is outside committed note range"))
+        ));
+        assert!(matches!(
+            store.get_merkle_proof(MAX_NOTE_COUNT),
+            Err(StorageError::InvalidRange("Merkle leaf index exceeds 32-level tree capacity"))
+        ));
+
+        let commitment = [0x42; 32];
+        let root = store.get_state_root().expect("initial root");
+        let block = Block {
+            header: BlockHeader {
+                previous_hash: [0; 32],
+                height: 1,
+                timestamp: 1_700_000_005,
+                state_root: [0; 32],
+                transactions_count: 1,
+                aggregate_proof_hash: [0; 32],
+                coinbase_commitment: [0; 32],
+                target_bits: 0x1f07ffff,
+                nonce: 1,
+            },
+            public_inputs: vec![WormholePublicInputs {
+                anchor: root,
+                nullifier: [0x41; 32],
+                output_commitment: commitment,
+                fee: 1,
+                flags: 0,
+            }],
+            aggregate_proof: vec![],
+        };
+        store.commit_block(&block).expect("commit fixture block");
+
+        let proof = store.get_merkle_proof(0).expect("proof for committed leaf");
+        let current_root = store.get_state_root().expect("current root");
+        assert!(proof.verify(&commitment, &current_root));
+        assert!(matches!(
+            store.get_merkle_proof(1),
+            Err(StorageError::InvalidRange("Merkle leaf index is outside committed note range"))
+        ));
     }
 
     #[test]
