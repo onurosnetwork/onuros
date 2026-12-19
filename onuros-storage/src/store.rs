@@ -890,10 +890,12 @@ impl WormholeStore {
         ))
     }
 
-    /// Generates a 32-level membership proof only for a committed leaf.
-    /// The leaf count, leaf record, and proof nodes are read from one database
-    /// snapshot so callers cannot receive a path for an uncommitted index.
-    pub fn get_merkle_proof(&self, leaf_index: u64) -> Result<MerkleProof, StorageError> {
+    /// Generates a membership proof and the exact root from one database snapshot.
+    /// Only committed leaves are eligible for proof retrieval.
+    pub fn get_merkle_proof_with_root(
+        &self,
+        leaf_index: u64,
+    ) -> Result<(MerkleProof, [u8; 32]), StorageError> {
         if leaf_index >= MAX_NOTE_COUNT {
             return Err(StorageError::InvalidRange("Merkle leaf index exceeds 32-level tree capacity"));
         }
@@ -914,6 +916,13 @@ impl WormholeStore {
             return Err(StorageError::InvalidRange("Merkle leaf index is outside committed note range"));
         }
 
+        let root: [u8; 32] = meta_tab
+            .get(META_STATE_ROOT)?
+            .ok_or(StorageError::InconsistentState("missing state root metadata"))?
+            .value()
+            .try_into()
+            .map_err(|_| StorageError::InconsistentState("invalid state root metadata"))?;
+
         let leaves_tab = read_tx.open_table(NOTE_LEAVES_TABLE)?;
         if leaves_tab.get(leaf_index)?.is_none() {
             return Err(StorageError::InconsistentState("committed Merkle leaf is missing from storage"));
@@ -921,7 +930,12 @@ impl WormholeStore {
 
         let nodes_tab = read_tx.open_table(MERKLE_NODES_TABLE)?;
         let proof = self.state_tree.prove(&nodes_tab, leaf_index)?;
-        Ok(proof)
+        Ok((proof, root))
+    }
+
+    /// Generates a 32-level membership proof for a committed leaf.
+    pub fn get_merkle_proof(&self, leaf_index: u64) -> Result<MerkleProof, StorageError> {
+        self.get_merkle_proof_with_root(leaf_index).map(|(proof, _)| proof)
     }
 
     /// Looks up the Merkle leaf index of an existing note commitment.
