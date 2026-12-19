@@ -16,19 +16,22 @@ use axum::{
     Json, Router,
 };
 use std::sync::Arc;
-use tokio::sync::broadcast;
+use tokio::sync::{broadcast, OwnedSemaphorePermit, Semaphore};
 use onuros_node::Mempool;
 use onuros_protocol::{CheckpointProof, FuzzyNoteCandidate, FuzzySyncQuery};
 use onuros_storage::WormholeStore;
 use zeroize::Zeroize;
 
 #[derive(Clone)]
+const MAX_WEBSOCKET_CONNECTIONS: usize = 128;
+
 pub struct AppState {
     pub store: WormholeStore,
     pub mempool: Arc<Mempool>,
     pub template_manager: Arc<onuros_node::TemplateManager>,
     pub mini_pool: Arc<onuros_node::MiniPoolCoordinator>,
     pub ws_sender: broadcast::Sender<WsNotification>,
+    pub websocket_connections: Arc<Semaphore>,
     pub address_notes: Arc<parking_lot::RwLock<std::collections::HashMap<String, Vec<ScannedNoteDto>>>>,
     pub faucet_rate_limiter: Arc<parking_lot::RwLock<std::collections::HashMap<String, u64>>>,
 }
@@ -43,6 +46,7 @@ impl AppState {
             template_manager,
             mini_pool,
             ws_sender,
+            websocket_connections: Arc::new(Semaphore::new(MAX_WEBSOCKET_CONNECTIONS)),
             address_notes: Arc::new(parking_lot::RwLock::new(std::collections::HashMap::new())),
             faucet_rate_limiter: Arc::new(parking_lot::RwLock::new(std::collections::HashMap::new())),
         }
@@ -411,13 +415,18 @@ async fn fuzzy_scan_route(
 async fn websocket_handler(
     ws: WebSocketUpgrade,
     State(state): State<AppState>,
-) -> Response {
-    ws.on_upgrade(|socket| handle_websocket_connection(socket, state.ws_sender))
+) -> Result<Response, (StatusCode, String)> {
+    let permit = state.websocket_connections.clone().try_acquire_owned().map_err(|_| {
+        (StatusCode::SERVICE_UNAVAILABLE, "WebSocket connection limit reached".to_string())
+    })?;
+    let ws_sender = state.ws_sender.clone();
+    Ok(ws.on_upgrade(move |socket| handle_websocket_connection(socket, ws_sender, permit)))
 }
 
 async fn handle_websocket_connection(
     mut socket: WebSocket,
     ws_sender: broadcast::Sender<WsNotification>,
+    _permit: OwnedSemaphorePermit,
 ) {
     let mut rx = ws_sender.subscribe();
     while let Ok(notification) = rx.recv().await {
