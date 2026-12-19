@@ -937,12 +937,18 @@ impl WormholeStore {
             .map_err(|_| StorageError::InconsistentState("invalid state root metadata"))?;
 
         let leaves_tab = read_tx.open_table(NOTE_LEAVES_TABLE)?;
-        if leaves_tab.get(leaf_index)?.is_none() {
-            return Err(StorageError::InconsistentState("committed Merkle leaf is missing from storage"));
-        }
+        let commitment = leaves_tab
+            .get(leaf_index)?
+            .map(|entry| *entry.value())
+            .ok_or(StorageError::InconsistentState("committed Merkle leaf is missing from storage"))?;
 
         let nodes_tab = read_tx.open_table(MERKLE_NODES_TABLE)?;
         let proof = self.state_tree.prove(&nodes_tab, leaf_index)?;
+        if !proof.verify(&commitment, &root) {
+            return Err(StorageError::InconsistentState(
+                "persisted Merkle proof does not verify against committed state root",
+            ));
+        }
         Ok((proof, root))
     }
 
@@ -2104,6 +2110,53 @@ mod tests {
         assert!(store.is_nullifier_spent(&[0x71; 32]).unwrap());
         assert!(!store.is_nullifier_spent(&[0x99; 32]).unwrap());
         assert!(store.get_block_by_height(1).unwrap().is_some());
+    }
+
+    #[test]
+    fn merkle_proof_retrieval_rejects_corrupt_sibling_nodes() {
+        let store = WormholeStore::open_ephemeral().expect("open store");
+        let commitment = [0x52; 32];
+        let root = store.get_state_root().expect("initial root");
+        let block = Block {
+            header: BlockHeader {
+                previous_hash: [0; 32],
+                height: 1,
+                timestamp: 1_700_000_005,
+                state_root: [0; 32],
+                transactions_count: 1,
+                aggregate_proof_hash: [0; 32],
+                coinbase_commitment: [0; 32],
+                target_bits: 0x1f07ffff,
+                nonce: 1,
+            },
+            public_inputs: vec![WormholePublicInputs {
+                anchor: root,
+                nullifier: [0x51; 32],
+                output_commitment: commitment,
+                fee: 1,
+                flags: 0,
+            }],
+            aggregate_proof: vec![],
+        };
+        store.commit_block(&block).expect("commit fixture block");
+
+        {
+            let write_tx = store.db.begin_write().expect("begin corruption transaction");
+            {
+                let mut nodes = write_tx.open_table(MERKLE_NODES_TABLE).expect("nodes table");
+                nodes
+                    .insert(encode_node_key(0, 1), &[0xA5; 32])
+                    .expect("corrupt sibling node");
+            }
+            write_tx.commit().expect("commit corruption fixture");
+        }
+
+        assert!(matches!(
+            store.get_merkle_proof_with_root(0),
+            Err(StorageError::InconsistentState(
+                "persisted Merkle proof does not verify against committed state root"
+            ))
+        ));
     }
 
     #[test]
