@@ -220,6 +220,42 @@ fn test_multi_slot_trace_rejects_values_outside_29_bit_total_range() {
 }
 
 #[test]
+fn test_multi_slot_air_rejects_inactive_prefix_before_active_rows() {
+    let mut rng = rand::rng();
+    let mut tree = IncrementalMerkleTree::new();
+    let sender = MayoKeyPair::generate(&mut rng).expect("sender");
+    let recipient = MayoKeyPair::generate(&mut rng).expect("recipient");
+    let input = Note::new(sender.public_key.address(), 200_000, [0x61; 32]);
+    let leaf = tree.append(input.commitment());
+    let proof = tree.prove(leaf).expect("proof");
+    let output = Note::new(recipient.public_key.address(), 100_000, [0x62; 32]);
+    let tx = TieredTransaction::create(
+        TransactionTier::Standard2x2,
+        &sender,
+        vec![(input, [0x63; 32], proof)],
+        vec![(output, [0u8; 64])],
+        tree.root(),
+        100_000,
+        &mut rng,
+    ).expect("transaction");
+
+    let mut trace = generate_multi_slot_trace(&tx, 8);
+    // Leave the later active/final row and its accumulated balance intact,
+    // but create an inactive prefix. Without a first-row activity constraint,
+    // the AIR allowed the proof to begin its accounting after skipped slots.
+    trace.values[4] = Val::new(0);
+
+    let config = create_stark_config(2, 16);
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        prove(&config, &MultiSlotTransitionAir, trace, &[])
+    }));
+    assert!(
+        result.is_err() || matches!(result, Ok(Err(_))),
+        "the multi-slot AIR must reject an inactive prefix before active rows"
+    );
+}
+
+#[test]
 fn test_multi_slot_air_rejects_missing_final_row_marker() {
     let mut rng = rand::rng();
     let mut tree = IncrementalMerkleTree::new();
