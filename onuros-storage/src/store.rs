@@ -455,7 +455,7 @@ impl WormholeStore {
                 let expected_notes = rollback_block.public_inputs.iter()
                     .filter(|pi| pi.output_commitment != [0u8; 32])
                     .count()
-                    .checked_add(usize::from(rollback_block.header.coinbase_commitment != [0u8; 32]))
+                    .checked_add(if rollback_block.header.coinbase_commitment != [0u8; 32] { 1usize } else { 0usize })
                     .ok_or(StorageError::Rollback("Undo note count overflow"))?;
                 if u64::try_from(expected_notes).ok() != Some(undo.note_count_added) {
                     return Err(StorageError::Rollback("Undo journal note count does not match canonical block"));
