@@ -23,7 +23,7 @@ use onuros_storage::WormholeStore;
 use zeroize::Zeroize;
 
 #[derive(Clone)]
-const MAX_WEBSOCKET_CONNECTIONS: usize = 128;
+pub const MAX_WEBSOCKET_CONNECTIONS: usize = 128;
 
 pub struct AppState {
     pub store: WormholeStore,
