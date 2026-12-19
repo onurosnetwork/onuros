@@ -1,6 +1,6 @@
 //! High-Level ACID Persistent Storage Engine for Wormhole Chain
 
-use crate::codec::{decode_block, encode_block};
+use crate::codec::{decode_block, try_encode_block};
 use crate::schema::*;
 use crate::state_tree::PersistentMerkleTree;
 use crate::undo::BlockUndo;
@@ -334,7 +334,7 @@ impl WormholeStore {
             }
 
             // 5. Store serialized block payload
-            let serialized_block = encode_block(block);
+            let serialized_block = try_encode_block(block).map_err(StorageError::Codec)?;
             blocks_tab.insert(block.header.height, serialized_block.as_slice())?;
 
             // 6. Compute block hash and index
