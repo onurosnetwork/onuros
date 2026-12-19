@@ -536,7 +536,7 @@ mod tests {
         bad_dummy_commitment.public_inputs.output_commitments[1][0] ^= 1;
         assert_eq!(
             bad_dummy_commitment.verify_integrity(),
-            Err("Dummy output commitment mismatch")
+            Err("Output commitment mismatch")
         );
 
         let mut unsupported_flags = tx.clone();
