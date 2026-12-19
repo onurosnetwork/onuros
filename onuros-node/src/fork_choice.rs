@@ -422,7 +422,7 @@ mod tests {
             wrong_target.nonce = wrong_target.nonce.wrapping_add(1);
         }
         assert!(ForkChoiceSelector::is_heavier_with_context(
-            &[first_a],
+            &[first_a.clone()],
             &[wrong_target],
             &[parent],
             1_002,
