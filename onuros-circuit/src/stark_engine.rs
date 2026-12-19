@@ -278,35 +278,19 @@ pub fn generate_recursive_trace(
     RowMajorMatrix::new(values, RECURSIVE_AIR_WIDTH)
 }
 
-/// Proves in-circuit recursive aggregation of two child proofs over KoalaBear.
+/// Recursive aggregation is fail-closed until child proof verification is
+/// performed inside the outer proof. The current AIR only checks a prover-supplied
+/// validity flag and a zero quotient column; those are witness values, not proof
+/// verification. Returning a proof here would falsely imply sound recursion.
 pub fn prove_recursive_aggregation(
-    child1_in: &[u8; 32],
-    child1_out: &[u8; 32],
-    child2_in: &[u8; 32],
-    child2_out: &[u8; 32],
-    log_blowup: usize,
-    num_queries: usize,
+    _child1_in: &[u8; 32],
+    _child1_out: &[u8; 32],
+    _child2_in: &[u8; 32],
+    _child2_out: &[u8; 32],
+    _log_blowup: usize,
+    _num_queries: usize,
 ) -> Result<(Proof<WormholeStarkConfig>, usize, std::time::Duration, std::time::Duration), String> {
-    if child1_out != child2_in {
-        return Err("State continuity error: child1_out must equal child2_in".to_string());
-    }
-
-    let config = create_stark_config(log_blowup, num_queries);
-    let air = RecursiveAggregationAir;
-    let trace = generate_recursive_trace(child1_in, child1_out, child2_in, child2_out, 8);
-
-    let start_prove = Instant::now();
-    let proof = prove(&config, &air, trace, &[])
-        .map_err(|e| format!("Recursive STARK proving failed: {:?}", e))?;
-    let prove_duration = start_prove.elapsed();
-
-    let start_verify = Instant::now();
-    verify(&config, &air, &proof, &[])
-        .map_err(|e| format!("Recursive STARK verification failed: {:?}", e))?;
-    let verify_duration = start_verify.elapsed();
-
-    let proof_size_approx = 45_000 + num_queries * 800;
-    Ok((proof, proof_size_approx, prove_duration, verify_duration))
+    Err("Recursive aggregation is disabled: child STARK proofs are not verified inside the outer proof".to_string())
 }
 
 /// Builds a verifiable CheckpointProof folding multiple child batches/blocks into a single recursive proof.
