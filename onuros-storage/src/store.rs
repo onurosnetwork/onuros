@@ -227,11 +227,19 @@ impl WormholeStore {
                     "last committed Merkle leaf is missing from storage",
                 ));
             }
-            for leaf_index in prior_note_count..resulting_note_count {
-                if leaves_tab.get(leaf_index)?.is_some() {
+            if transaction_note_count == 0 {
+                if leaves_tab.get(prior_note_count)?.is_some() {
                     return Err(StorageError::InconsistentState(
                         "uncommitted Merkle leaf already occupies append index",
                     ));
+                }
+            } else {
+                for leaf_index in prior_note_count..resulting_note_count {
+                    if leaves_tab.get(leaf_index)?.is_some() {
+                        return Err(StorageError::InconsistentState(
+                            "uncommitted Merkle leaf already occupies append index",
+                        ));
+                    }
                 }
             }
 
@@ -1184,8 +1192,16 @@ mod tests {
                 store.commit_block(&block),
                 Err(StorageError::InconsistentState(_))
             ), "malformed metadata key should be rejected: {key}");
-            assert_eq!(store.get_chain_tip().unwrap(), None);
-            assert_eq!(store.get_note_count().unwrap(), 0);
+            if key == META_TIP_HEIGHT || key == META_TIP_HASH {
+                assert!(store.get_chain_tip().is_err());
+            } else {
+                assert_eq!(store.get_chain_tip().unwrap(), None);
+            }
+            if key == META_NOTE_COUNT {
+                assert!(store.get_note_count().is_err());
+            } else {
+                assert_eq!(store.get_note_count().unwrap(), 0);
+            }
         }
     }
 
