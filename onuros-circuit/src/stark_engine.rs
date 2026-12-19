@@ -385,14 +385,15 @@ mod tests {
         let root2 = [0x99; 32];
 
         let result = prove_recursive_aggregation(&root0, &root1, &root1, &root2, 2, 16);
-        assert!(
-            result.is_err(),
-            "the current AIR does not verify child proofs and must never emit a recursive proof"
-        );
-        assert!(
-            result.unwrap_err().contains("child STARK proofs are not verified"),
-            "the disabled path must explain the missing soundness condition"
-        );
+        match result {
+            Err(error) => assert!(
+                error.contains("child STARK proofs are not verified"),
+                "the disabled path must explain the missing soundness condition"
+            ),
+            Ok(_) => panic!(
+                "the current AIR does not verify child proofs and must never emit a recursive proof"
+            ),
+        }
     }
 
     #[test]
