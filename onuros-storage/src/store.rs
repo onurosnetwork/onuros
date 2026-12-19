@@ -206,6 +206,15 @@ impl WormholeStore {
                 return Err(StorageError::InvalidRange("32-level Merkle tree capacity exceeded"));
             }
 
+            // A consensus-facing state transition must spend notes against the exact
+            // pre-state committed by this store. Otherwise a block could carry stale or
+            // fabricated anchors while still producing the expected post-state root.
+            if validate_state_root && block.public_inputs.iter().any(|pi| pi.anchor != prior_state_root) {
+                return Err(StorageError::InvalidChainExtension(
+                    "transaction anchor does not match pre-state root",
+                ));
+            }
+
             // 2. Verify no nullifiers were already spent (double-spend protection)
             let mut spent_nullifiers = Vec::with_capacity(block.public_inputs.len());
             let mut block_nullifiers = HashSet::with_capacity(block.public_inputs.len());
@@ -977,6 +986,46 @@ mod tests {
         store.commit_block_validated(&valid).expect("valid post-state root");
         assert_eq!(store.get_chain_tip().unwrap().unwrap().0, 1);
         assert_eq!(store.get_state_root().unwrap(), correct_root);
+    }
+
+    #[test]
+    fn validated_commit_rejects_wrong_transaction_anchor_atomically() {
+        let store = WormholeStore::open_ephemeral().expect("open store");
+        let prior_root = store.get_state_root().expect("initial root");
+        let pi = WormholePublicInputs {
+            anchor: [0xA5; 32],
+            nullifier: [0x11; 32],
+            output_commitment: [0x22; 32],
+            fee: 1,
+            flags: 0,
+        };
+        let block = Block {
+            header: BlockHeader {
+                previous_hash: [0; 32],
+                height: 1,
+                timestamp: 1_700_000_000,
+                state_root: [0; 32],
+                transactions_count: 1,
+                aggregate_proof_hash: [0; 32],
+                coinbase_commitment: [0; 32],
+                target_bits: 0x1f07ffff,
+                nonce: 1,
+            },
+            public_inputs: vec![pi],
+            aggregate_proof: vec![],
+        };
+
+        assert!(matches!(
+            store.commit_block_validated(&block),
+            Err(StorageError::InvalidChainExtension(
+                "transaction anchor does not match pre-state root"
+            ))
+        ));
+        assert_eq!(store.get_chain_tip().unwrap(), None);
+        assert_eq!(store.get_state_root().unwrap(), prior_root);
+        assert_eq!(store.get_note_count().unwrap(), 0);
+        assert!(!store.is_nullifier_spent(&[0x11; 32]).unwrap());
+        assert!(store.get_block_by_height(1).unwrap().is_none());
     }
 
     #[test]
