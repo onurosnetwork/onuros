@@ -84,6 +84,10 @@ fn blocks_response_within_limit(block_count: usize) -> bool {
     block_count <= MAX_BLOCKS_PER_RESPONSE as usize
 }
 
+fn blocks_response_within_request(block_count: usize, requested_count: Option<usize>) -> bool {
+    requested_count.is_some_and(|limit| block_count <= limit)
+}
+
 /// Reads a length-prefixed P2P message from an async stream.
 pub async fn read_p2p_message<R: AsyncReadExt + Unpin>(
     reader: &mut R,
@@ -210,6 +214,10 @@ pub async fn handle_p2p_connection(
     network.register_peer(&peer_addr, outbound_tx)
         .map_err(|error| std::io::Error::new(std::io::ErrorKind::ConnectionRefused, error))?;
 
+    // Track the response budget for the one outstanding sync request. A peer
+    // must not send unsolicited blocks or exceed the count we requested.
+    let mut pending_blocks_limit: Option<usize> = None;
+
     // 4. Initial Block Sync: If peer is ahead, request missing blocks
     if peer_height > local_tip.0 {
         if let Some(start_height) = local_tip.0.checked_add(1) {
@@ -221,6 +229,7 @@ pub async fn handle_p2p_connection(
                 network.unregister_peer(&peer_addr);
                 return Err(std::io::Error::new(std::io::ErrorKind::WouldBlock, "Outbound P2P queue is full"));
             }
+            pending_blocks_limit = Some(MAX_BLOCKS_PER_RESPONSE as usize);
         }
     }
 
@@ -253,7 +262,11 @@ pub async fn handle_p2p_connection(
                 start_height,
                 max_count,
             } => {
-                let blocks = (callbacks.on_get_blocks)(start_height, max_count.min(MAX_BLOCKS_PER_RESPONSE));
+                let response_limit = max_count.min(MAX_BLOCKS_PER_RESPONSE) as usize;
+                let mut blocks = (callbacks.on_get_blocks)(start_height, response_limit as u32);
+                // The storage callback is local code, but keep the wire contract
+                // bounded even if it accidentally returns more than requested.
+                blocks.truncate(response_limit);
                 let resp = P2pMessage::BlocksResponse {
                     blocks_payload: blocks,
                 };
@@ -266,16 +279,20 @@ pub async fn handle_p2p_connection(
                 // A peer must not exceed the maximum response size requested
                 // by this protocol version. Reject the whole response before
                 // invoking any block-import callbacks.
-                if !blocks_response_within_limit(blocks_payload.len()) {
+                if !blocks_response_within_limit(blocks_payload.len())
+                    || !blocks_response_within_request(blocks_payload.len(), pending_blocks_limit)
+                {
                     tracing::warn!(
                         peer = %peer_addr,
                         received = blocks_payload.len(),
                         maximum = MAX_BLOCKS_PER_RESPONSE,
-                        "Rejecting oversized P2P blocks response"
+                        requested = ?pending_blocks_limit,
+                        "Rejecting unsolicited or oversized P2P blocks response"
                     );
                     network.peer_manager.penalize_peer_from_ip(&peer_addr, source_ip, PENALTY_PROTOCOL_VIOLATION);
                     break;
                 }
+                pending_blocks_limit = None;
                 for payload in blocks_payload {
                     (callbacks.on_block_received)(payload);
                 }
@@ -310,7 +327,8 @@ pub async fn handle_p2p_connection(
 #[cfg(test)]
 mod response_limit_tests {
     use super::{
-        blocks_response_within_limit, valid_node_id, InboundIpLimiter, MAX_NODE_ID_BYTES,
+        blocks_response_within_limit, blocks_response_within_request, valid_node_id,
+        InboundIpLimiter, MAX_NODE_ID_BYTES,
     };
     use std::net::{IpAddr, Ipv4Addr};
 
@@ -335,6 +353,13 @@ mod response_limit_tests {
     fn blocks_response_accepts_limit_and_rejects_one_over() {
         assert!(blocks_response_within_limit(500));
         assert!(!blocks_response_within_limit(501));
+    }
+
+    #[test]
+    fn blocks_response_must_match_an_outstanding_request() {
+        assert!(blocks_response_within_request(12, Some(12)));
+        assert!(!blocks_response_within_request(13, Some(12)));
+        assert!(!blocks_response_within_request(0, None));
     }
 
     #[test]
