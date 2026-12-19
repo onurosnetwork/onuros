@@ -405,7 +405,7 @@ mod tests {
             target_bits: INITIAL_TARGET_BITS, nonce: 0,
         });
         assert!(ForkChoiceSelector::is_heavier_with_context(
-            &[first_a],
+            &[first_a.clone()],
             &[first_b.clone(), second_b],
             &[parent.clone()],
             1_002,
