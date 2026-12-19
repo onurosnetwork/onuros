@@ -72,24 +72,11 @@ pub extern "C" fn verify_checkpoint_bytes(ptr: *const u8, len: usize) -> u32 {
     0
 }
 
-/// Verifies a Proof of Innocence artifact JSON byte buffer in-place.
-/// Returns 1 on verification success, 0 on rejection.
+/// Proof of Innocence verification is unavailable until a sound, statement-bound
+/// Plonky3 verifier is implemented. Never treat non-empty artifact fields as proof.
+/// Returns 0 for every input while verification is unavailable.
 #[no_mangle]
-pub extern "C" fn verify_innocence_bytes(ptr: *const u8, len: usize) -> u32 {
-    if ptr.is_null() || len == 0 {
-        return 0;
-    }
-    let slice = unsafe { std::slice::from_raw_parts(ptr, len) };
-    if let Ok(json_str) = std::str::from_utf8(slice) {
-        if let Ok(artifact) = serde_json::from_str::<onuros_protocol::InnocenceArtifact>(json_str) {
-            if !artifact.plonky3_stark_proof_hex.is_empty()
-                && !artifact.statement.chain_anchor_hex.is_empty()
-                && !artifact.statement.association_set_root_hex.is_empty()
-            {
-                return 1;
-            }
-        }
-    }
+pub extern "C" fn verify_innocence_bytes(_ptr: *const u8, _len: usize) -> u32 {
     0
 }
 
@@ -434,6 +421,28 @@ pub extern "C" fn wasm_wallet_filter_matches(filter_ptr: *const u8, cm_ptr: *con
         1
     } else {
         0
+    }
+}
+
+#[cfg(test)]
+mod fail_closed_verifier_tests {
+    use super::*;
+
+    #[test]
+    fn wasm_innocence_verifier_rejects_nonempty_placeholder_artifact() {
+        let mut artifact = onuros_protocol::InnocenceArtifact::default();
+        artifact.plonky3_stark_proof_hex = "deadbeef".to_string();
+        artifact.statement.chain_anchor_hex = "11".repeat(32);
+        artifact.statement.association_set_root_hex = "22".repeat(32);
+        artifact.statement.scope_tag_hex = "33".repeat(32);
+        let json = serde_json::to_vec(&artifact).expect("serialize fixture");
+        assert_eq!(verify_innocence_bytes(json.as_ptr(), json.len()), 0);
+    }
+
+    #[test]
+    fn wasm_innocence_verifier_rejects_null_and_empty_inputs() {
+        assert_eq!(verify_innocence_bytes(std::ptr::null(), 0), 0);
+        assert_eq!(verify_innocence_bytes(std::ptr::null(), 1), 0);
     }
 }
 
