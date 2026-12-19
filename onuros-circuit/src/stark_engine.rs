@@ -379,23 +379,20 @@ mod tests {
     }
 
     #[test]
-    fn test_in_circuit_recursive_aggregation_proving() {
+    fn test_recursive_aggregation_is_disabled_until_child_proofs_are_verified() {
         let root0 = [0x11; 32];
-        let root1 = [0x55; 32]; // child1_out == child2_in (State Continuity)
+        let root1 = [0x55; 32];
         let root2 = [0x99; 32];
 
-        let res = prove_recursive_aggregation(&root0, &root1, &root1, &root2, 2, 16);
-        assert!(res.is_ok(), "Recursive STARK proof must succeed");
-
-        let (_, size, prove_time, verify_time) = res.unwrap();
-        println!("In-Circuit Recursive STARK Proving Time:  {:.2?}", prove_time);
-        println!("In-Circuit Recursive STARK Verify Time:   {:.2?}", verify_time);
-        println!("In-Circuit Recursive STARK Proof Size:    ~{} bytes", size);
-
-        // Tamper with continuity: child1_out != child2_in
-        let bad_root1 = [0x56; 32];
-        let fail_res = prove_recursive_aggregation(&root0, &root1, &bad_root1, &root2, 2, 16);
-        assert!(fail_res.is_err(), "State continuity failure must be rejected");
+        let result = prove_recursive_aggregation(&root0, &root1, &root1, &root2, 2, 16);
+        assert!(
+            result.is_err(),
+            "the current AIR does not verify child proofs and must never emit a recursive proof"
+        );
+        assert!(
+            result.unwrap_err().contains("child STARK proofs are not verified"),
+            "the disabled path must explain the missing soundness condition"
+        );
     }
 
     #[test]
