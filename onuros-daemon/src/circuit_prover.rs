@@ -5,6 +5,7 @@ use onuros_circuit::mayo_air::MayoEvaluationAir;
 use onuros_circuit::wormhole_air::WormholeTransitionAir;
 use onuros_node::Block;
 use onuros_protocol::WormholeTransaction;
+use std::collections::HashSet;
 
 pub const AGGREGATE_PROOF_MAGIC: &[u8] = b"ONRS_PLONKY3_KOALABEAR_AGGREGATE_V1";
 pub const KOALABEAR_MODULUS: u64 = 2_130_706_433; // 2^31 - 2^24 + 1
@@ -30,11 +31,19 @@ impl CircuitProver {
     ) -> Result<(), &'static str> {
         let _mayo_air = MayoEvaluationAir;
         let _wormhole_air = WormholeTransitionAir;
+        let mut batch_nullifiers = HashSet::with_capacity(transactions.len());
 
         for (i, tx) in transactions.iter().enumerate() {
             // 1. Verify semantic and signature rules
             tx.verify_integrity()
                 .map_err(|_| "Transaction failed semantic integrity or MAYO-3 signature check")?;
+
+            // Reject duplicate spends within this batch before any proving work.
+            // Storage repeats this check atomically at commit time; this is an
+            // early semantic guard, not a replacement for persistent nullifier indexing.
+            if !batch_nullifiers.insert(tx.public_inputs.nullifier) {
+                return Err("Duplicate nullifier within transaction batch");
+            }
 
             // 2. Consensus Timelock: Prove note unlock_timestamp <= MTP
             tx.check_timelock(median_time_past)
@@ -142,6 +151,12 @@ mod tests {
 
         // Validate batch constraints for an unlocked input.
         assert!(CircuitProver::validate_batch_air_constraints(&[tx.clone()]).is_ok());
+
+        // A repeated transaction repeats its nullifier and must not pass batch validation.
+        assert_eq!(
+            CircuitProver::validate_batch_air_constraints(&[tx.clone(), tx.clone()]),
+            Err("Duplicate nullifier within transaction batch")
+        );
 
         // Build a genuinely time-locked transaction so integrity/signature
         // checks remain valid and this regression specifically exercises MTP.
