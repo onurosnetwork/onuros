@@ -6,7 +6,7 @@ use crate::sync::{TrackedNote, WalletState};
 use mayo_core::MayoAddress;
 use rand::{CryptoRng, Rng, RngExt};
 use onuros_protocol::{
-    Note, TieredTransaction, TransactionTier,
+    Note, TieredTransaction, TransactionTier, MINIMUM_TX_FEE,
 };
 use onuros_storage::WormholeStore;
 
@@ -178,9 +178,9 @@ mod tests {
         let recip1 = MayoKeyPair::generate(&mut rng).expect("recip 1");
         let recip2 = MayoKeyPair::generate(&mut rng).expect("recip 2");
 
-        // Seed wallet with two notes: 30,000 and 40,000 (total: 70,000)
-        let note1 = Note::new(my_addr, 30_000, [0x01; 32]);
-        let note2 = Note::new(my_addr, 40_000, [0x02; 32]);
+        // Seed wallet with two notes: 300,000 and 400,000 (total: 700,000)
+        let note1 = Note::new(my_addr, 300_000, [0x01; 32]);
+        let note2 = Note::new(my_addr, 400_000, [0x02; 32]);
 
         let block = Block {
             header: BlockHeader {
@@ -215,10 +215,10 @@ mod tests {
         store.commit_block(&block).expect("commit block");
 
         let mut wallet_state = WalletState::new();
-        wallet_state.add_note(TrackedNote::new(30_000, [0x01; 32], [0x11; 32], 0));
-        wallet_state.add_note(TrackedNote::new(40_000, [0x02; 32], [0x22; 32], 1));
+        wallet_state.add_note(TrackedNote::new(300_000, [0x01; 32], [0x11; 32], 0));
+        wallet_state.add_note(TrackedNote::new(400_000, [0x02; 32], [0x22; 32], 1));
 
-        // Multi-recipient payout: 25,000 to Recip1, 20,000 to Recip2, 10,000 fee (Total: 55,000 needed from 70,000)
+        // Multi-recipient payout: 25,000 to Recip1, 20,000 to Recip2, protocol-minimum fee.
         let recipients = vec![
             (recip1.public_key.address(), 25_000, [0u8; 64]),
             (recip2.public_key.address(), 20_000, [0u8; 64]),
@@ -229,7 +229,7 @@ mod tests {
             &mut wallet_state,
             &store,
             &recipients,
-            10_000,
+            MINIMUM_TX_FEE,
             &mut rng,
         )
         .expect("build tiered transfer");
@@ -240,7 +240,7 @@ mod tests {
 
         // Construction alone must not mutate confirmed wallet balance. Inputs
         // remain available until canonical chain sync observes their nullifiers.
-        assert_eq!(wallet_state.spendable_balance(), 70_000);
+        assert_eq!(wallet_state.spendable_balance(), 700_000);
         assert!(wallet_state.notes.iter().all(|note| !note.is_spent));
     }
 }
