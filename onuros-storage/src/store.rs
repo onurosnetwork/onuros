@@ -521,14 +521,16 @@ impl WormholeStore {
                 // reverted. This check is repeated for every block, so after the
                 // newest block is undone the next older journal must match the
                 // note count restored by the previous iteration.
-                let live_note_count = meta_tab
-                    .get(META_NOTE_COUNT)?
-                    .ok_or(StorageError::Rollback("Missing note count metadata during rollback"))?;
-                let live_note_count = u64::from_le_bytes(
-                    live_note_count.value().try_into().map_err(|_| {
-                        StorageError::Rollback("Invalid note count metadata during rollback")
-                    })?,
-                );
+                let live_note_count = {
+                    let entry = meta_tab
+                        .get(META_NOTE_COUNT)?
+                        .ok_or(StorageError::Rollback("Missing note count metadata during rollback"))?;
+                    u64::from_le_bytes(
+                        entry.value().try_into().map_err(|_| {
+                            StorageError::Rollback("Invalid note count metadata during rollback")
+                        })?,
+                    )
+                };
                 if live_note_count != leaf_range_end || leaf_range_end > MAX_NOTE_COUNT {
                     return Err(StorageError::Rollback(
                         "Undo leaf range does not end at the current committed note count",
