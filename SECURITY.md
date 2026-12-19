@@ -8,7 +8,7 @@ The Onuros Network engineering team adheres to rigorous security and formal veri
 
 | Version | Supported | Consensus Status | Cryptographic Signatures | STARK Prover |
 | :--- | :---: | :---: | :--- | :--- |
-| **`v0.1.x` (Devnet/Testnet)** | **Yes** | Public Testnet / Devnet Seed | MAYO-3 (NIST Level 3) | Plonky3 (KoalaBear) |
+| **`v0.1.x` (Devnet/Testnet)** | **No — containment only** | Block production and transaction admission disabled | MAYO-3 dependency present; not independently certified | Proof APIs disabled; full verifier not implemented |
 | `< v0.1.0` | No | Deprecated Prototypes | Pre-MAYO / Legacy | Prototype Only |
 
 ---
@@ -27,21 +27,20 @@ If you discover a potential vulnerability in Onuros Core, consensus rules, crypt
 
 ### 1. Post-Quantum Signatures (MAYO-3)
 * **Standard:** NIST IR 8610 Round 3 candidate **MAYO-3** (UOV multivariate polynomial scheme).
-* **Security Level:** NIST Category 3 (equivalent to AES-192 in classical and quantum hardness).
+* **Parameter claim:** The selected parameter set is commonly described as Category 3; this repository does not certify that claim and no independent cryptographic review has been completed.
 * **Side-Channel Protections:**
   * Constant-time equality checks using `subtle::ConstantTimeEq` across all polynomial evaluations and signature checks to prevent timing attacks.
   * Explicit memory zeroization via `zeroize::ZeroizeOnDrop` ensuring private keys and intermediate polynomial coefficients are scrubbed from RAM immediately after use.
-* **Upstream Implementation:** Cryptographic polynomial routines and constant-time linear algebra are delegated to the audited upstream `pq-mayo` (v0.6.0) crate. Deterministic sanity round-trip testing is maintained in `crates/mayo-core/tests/`.
+* **Upstream Implementation:** Cryptographic routines are delegated to the upstream `pq-mayo` dependency. Dependency provenance and upstream review status should be checked separately; the Onuros wrapper has not been independently audited.
 
-### 2. Zero-Knowledge STARKs & In-Circuit Formal Bounds
-* **Proof System:** Transparent, recursive Plonky3 STARKs over the **KoalaBear prime field** ($p = 2^{31} - 2^{24} + 1 = 2,130,706,433$).
-* **Finite-Field Overflow Protection:** Strict 29-bit range-check polynomial decomposition ($< 2^{29} < p/2$) is enforced across all balance calculations, eliminating finite-field wrap-around or negative-balance inflation attacks.
-* **Zero Trusted Setup:** Transparent polynomial commitments using FRI (Fast Reed-Solomon Interactive Oracle Proofs of Proximity) over field extensions achieving $> 100\text{ bits}$ of conjectured post-quantum soundness.
+### 2. Transaction Proofs and Recursive STARKs
+* **Current status:** Full transaction-bound proofs and recursive verification are not implemented. Partial AIR code is not a complete transaction-validity proof, and proof APIs fail closed.
+* **No soundness claim:** Do not infer a cryptographic soundness level from the field, AIR constraints, or presence of Plonky3/FRI dependencies. A complete proof specification, independent verifier, parameter analysis, and external cryptographic review are required before activation.
 
 ### 3. Consensus & Finality Protections
-* **Reorganization Horizon (`MAX_REORG_DEPTH = 100`):** Blocks older than 100 blocks (~8.3 minutes) achieve irreversible consensus finality. Any incoming peer branch attempting to reorg deeper than 100 blocks is automatically rejected as invalid.
-* **Anti-Hijacking Coinbase Commitment:** Each block header binds the miner's personal coinbase note commitment in the 160-byte canonical header, preventing unauthorized proxy nodes from modifying block payouts.
-* **Anti-DDoS Mempool Fee:** A mandatory minimum fee of `0.001 ONRS` (100,000 atomic units) is enforced in $O(1)$ preflight filters before signature verification, preventing CPU and RAM exhaustion attacks.
+* **Reorganization Policy (`MAX_REORG_DEPTH = 100`):** This is a local automatic-reorg depth cap, not cryptographic finality and not a guarantee against majority-work attacks, partitions, or consensus divergence.
+* **Coinbase Commitment:** The header format contains a coinbase commitment field, but the complete consensus validator that would enforce block/payout correctness is not implemented.
+* **Mempool Fee Filter:** The mempool checks a minimum fee before expensive verification. This is one admission control, not a guarantee against all CPU, memory, or network denial-of-service attacks.
 
 ---
 

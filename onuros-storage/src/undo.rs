@@ -103,6 +103,11 @@ impl BlockUndo {
         nf_c_b.copy_from_slice(&bytes[cursor..cursor + 4]);
         let nf_count = u32::from_le_bytes(nf_c_b) as usize;
         cursor += 4;
+        // Each nullifier consumes 32 bytes. Bound the allocation by the actual input
+        // before reserving memory for attacker-controlled/corrupt journal data.
+        if nf_count > bytes.len().saturating_sub(cursor) / 32 {
+            return Err("Nullifier count exceeds remaining undo record");
+        }
 
         let mut spent_nullifiers = Vec::with_capacity(nf_count);
         for _ in 0..nf_count {
@@ -137,6 +142,10 @@ impl BlockUndo {
         dc_b.copy_from_slice(&bytes[cursor..cursor + 4]);
         let delta_count = u32::from_le_bytes(dc_b) as usize;
         cursor += 4;
+        // Every node delta requires at least an 8-byte key and 1-byte tag.
+        if delta_count > bytes.len().saturating_sub(cursor) / 9 {
+            return Err("Node delta count exceeds remaining undo record");
+        }
 
         let mut node_deltas = Vec::with_capacity(delta_count);
         for _ in 0..delta_count {
@@ -151,17 +160,23 @@ impl BlockUndo {
             let tag = bytes[cursor];
             cursor += 1;
 
-            if tag == 1 {
-                if cursor + 32 > bytes.len() {
-                    return Err("EOF reading node delta hash");
+            match tag {
+                1 => {
+                    if cursor.checked_add(32).filter(|end| *end <= bytes.len()).is_none() {
+                        return Err("EOF reading node delta hash");
+                    }
+                    let mut h = [0u8; 32];
+                    h.copy_from_slice(&bytes[cursor..cursor + 32]);
+                    cursor += 32;
+                    node_deltas.push((key, Some(h)));
                 }
-                let mut h = [0u8; 32];
-                h.copy_from_slice(&bytes[cursor..cursor + 32]);
-                cursor += 32;
-                node_deltas.push((key, Some(h)));
-            } else {
-                node_deltas.push((key, None));
+                0 => node_deltas.push((key, None)),
+                _ => return Err("Invalid node delta tag"),
             }
+        }
+
+        if cursor != bytes.len() {
+            return Err("Trailing bytes in undo record");
         }
 
         Ok(Self {
@@ -182,6 +197,50 @@ impl BlockUndo {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rejects_oversized_counts_invalid_tags_and_trailing_bytes() {
+        let base = BlockUndo {
+            height: 1,
+            block_hash: [1; 32],
+            prior_tip_height: 0,
+            prior_tip_hash: [0; 32],
+            prior_state_root: [2; 32],
+            prior_note_count: 0,
+            spent_nullifiers: vec![],
+            start_leaf_index: 0,
+            note_count_added: 0,
+            node_deltas: vec![],
+        };
+        let encoded = base.encode();
+
+        let mut oversized_nullifier_count = encoded.clone();
+        // Nullifier count begins after magic + height + hash + prior tip height/hash
+        // + prior root + prior note count.
+        let nullifier_count_offset = 4 + 8 + 32 + 8 + 32 + 32 + 8;
+        oversized_nullifier_count[nullifier_count_offset..nullifier_count_offset + 4]
+            .copy_from_slice(&u32::MAX.to_le_bytes());
+        assert!(BlockUndo::decode(&oversized_nullifier_count).is_err());
+
+        let mut oversized_delta_count = encoded.clone();
+        // The empty record has zero nullifiers, then two u64 leaf fields and delta count.
+        let delta_count_offset = nullifier_count_offset + 4 + 8 + 8;
+        oversized_delta_count[delta_count_offset..delta_count_offset + 4]
+            .copy_from_slice(&u32::MAX.to_le_bytes());
+        assert!(BlockUndo::decode(&oversized_delta_count).is_err());
+
+        let mut trailing = encoded.clone();
+        trailing.push(0xAA);
+        assert!(BlockUndo::decode(&trailing).is_err());
+
+        let with_delta = BlockUndo {
+            node_deltas: vec![(7, None)],
+            ..base
+        };
+        let mut invalid_tag = with_delta.encode();
+        *invalid_tag.last_mut().unwrap() = 2;
+        assert!(BlockUndo::decode(&invalid_tag).is_err());
+    }
 
     #[test]
     fn test_undo_encoding_roundtrip() {

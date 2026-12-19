@@ -175,82 +175,28 @@ impl WormholeTransaction {
         Err("Faucet minting is disabled: no secure issuance authority is configured")
     }
 
-    /// Constructs a Zero-Token Hash-for-Gas transaction where network admission is paid
-    /// via micro-PoW instead of token fees. Deducts 0 ONRS from the sender's balance (input == output).
+    /// Hash-for-Gas transaction admission is disabled. The current public
+    /// statement has no dedicated nonce field and the mempool interprets
+    /// `fee` as an actual fee, so encoding the nonce there is not consensus-safe.
     pub fn create_hash_for_gas<R: CryptoRng>(
-        keypair: &MayoKeyPair,
-        spending_secret: [u8; 32],
-        input_note: Note,
-        merkle_proof: MerkleProof,
-        anchor: [u8; 32],
-        output_note: Note,
-        rng: &mut R,
+        _keypair: &MayoKeyPair,
+        _spending_secret: [u8; 32],
+        _input_note: Note,
+        _merkle_proof: MerkleProof,
+        _anchor: [u8; 32],
+        _output_note: Note,
+        _rng: &mut R,
     ) -> Result<Self, &'static str> {
-        if input_note.value != output_note.value {
-            return Err("Hash-for-Gas requires input note value to equal output note value (0 token fee)");
-        }
-        if input_note.owner != keypair.public_key.address() {
-            return Err("Signer does not own the input note");
-        }
-
-        let nullifier = input_note.derive_nullifier(&spending_secret);
-        let output_commitment = output_note.commitment();
-
-        // Solve micro-PoW gas nonce over public inputs (takes ~15ms)
-        let gas_nonce = solve_hash_for_gas(&anchor, &nullifier, &output_commitment);
-
-        let public_inputs = WormholePublicInputs {
-            anchor,
-            nullifier,
-            output_commitment,
-            fee: gas_nonce,
-            flags: FLAG_HASH_FOR_GAS,
-        };
-
-        let signing_digest = public_inputs.signing_digest();
-        let signature = keypair
-            .secret_key
-            .sign_with_rng(rng, &signing_digest)
-            .map_err(|_| "Failed to sign Hash-for-Gas transaction")?;
-
-        Ok(Self {
-            public_inputs,
-            input_note,
-            spending_secret,
-            merkle_proof,
-            output_note,
-            sender_public_key: keypair.public_key.clone(),
-            signature,
-        })
+        Err("Hash-for-Gas admission is disabled: the wire format lacks a dedicated nonce and mempool fee accounting cannot distinguish it from a fee")
     }
 
     /// Verifies all semantic rules and the MAYO-3 signature of this transaction.
     pub fn verify_integrity(&self) -> Result<(), &'static str> {
+        if self.public_inputs.flags & !FLAG_FAUCET_MINT != 0 {
+            return Err("Transaction contains unsupported flag bits");
+        }
         if (self.public_inputs.flags & FLAG_FAUCET_MINT) != 0 {
-            // Rule F1: Must be signed by canonical Faucet Treasury Authority
-            let expected_kp = MayoKeyPair::from_seed(&FAUCET_TREASURY_SEED)?;
-            if self.sender_public_key.address() != expected_kp.public_key.address() {
-                return Err("Unauthorized faucet mint sender address");
-            }
-
-            // Rule F2: Value bounded by testnet rules (1..1000 ONRS)
-            let max_claim = 1_000 * 100_000_000;
-            if self.output_note.value == 0 || self.output_note.value > max_claim {
-                return Err("Faucet claim value exceeds maximum testnet allowance");
-            }
-
-            // Rule F3: Output commitment integrity
-            if self.public_inputs.output_commitment != self.output_note.commitment() {
-                return Err("Public output commitment does not match output note");
-            }
-
-            // Rule F4: Cryptographic MAYO-3 Signature verification
-            let digest = self.public_inputs.signing_digest();
-            if !self.sender_public_key.verify(&digest, &self.signature) {
-                return Err("Invalid MAYO-3 signature for faucet mint");
-            }
-
-            return Ok(());
+            return Err("Faucet minting is disabled: no secure issuance authority is configured");
         }
 
         // Rule 1: Ownership of input note
@@ -315,6 +261,27 @@ impl WormholeTransaction {
 mod tests {
     use super::*;
     use crate::merkle::IncrementalMerkleTree;
+
+    #[test]
+    fn test_hash_for_gas_creation_fails_closed_without_nonce_field() {
+        let mut rng = rand::rng();
+        let sender = MayoKeyPair::generate(&mut rng).expect("sender");
+        let mut tree = IncrementalMerkleTree::new();
+        let note = Note::new(sender.public_key.address(), 500_000, [0x31; 32]);
+        let leaf = tree.append(note.commitment());
+        let proof = tree.prove(leaf).expect("proof");
+
+        let result = WormholeTransaction::create_hash_for_gas(
+            &sender,
+            [0x42; 32],
+            note.clone(),
+            proof,
+            tree.root(),
+            note,
+            &mut rng,
+        );
+        assert!(result.is_err());
+    }
 
     #[test]
     fn test_wormhole_tx_lifecycle() {

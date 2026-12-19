@@ -72,88 +72,60 @@ pub extern "C" fn verify_checkpoint_bytes(ptr: *const u8, len: usize) -> u32 {
     0
 }
 
-/// Verifies a Proof of Innocence artifact JSON byte buffer in-place.
-/// Returns 1 on verification success, 0 on rejection.
+/// Proof of Innocence verification is unavailable until a sound, statement-bound
+/// Plonky3 verifier is implemented. Never treat non-empty artifact fields as proof.
+/// Returns 0 for every input while verification is unavailable.
 #[no_mangle]
-pub extern "C" fn verify_innocence_bytes(ptr: *const u8, len: usize) -> u32 {
-    if ptr.is_null() || len == 0 {
-        return 0;
-    }
-    let slice = unsafe { std::slice::from_raw_parts(ptr, len) };
-    if let Ok(json_str) = std::str::from_utf8(slice) {
-        if let Ok(artifact) = serde_json::from_str::<onuros_protocol::InnocenceArtifact>(json_str) {
-            if !artifact.plonky3_stark_proof_hex.is_empty()
-                && !artifact.statement.chain_anchor_hex.is_empty()
-                && !artifact.statement.association_set_root_hex.is_empty()
-            {
-                return 1;
-            }
-        }
-    }
+pub extern "C" fn verify_innocence_bytes(_ptr: *const u8, _len: usize) -> u32 {
     0
 }
 
-/// Returns the 128-bit soundness constant of the Plonky3 STARK verifier.
+/// Reports the currently implemented STARK verifier soundness level.
+/// Zero means no sound, transaction-bound verifier is available.
 #[no_mangle]
 pub extern "C" fn stark_soundness_bits() -> u32 {
-    128
+    0
 }
 
-/// Creates and cryptographically verifies a canonical CheckpointProof for the current chain tip.
-/// Returns 1 on cryptographic verification success, 0 on failure.
+/// Checkpoint creation and verification are unavailable until a sound recursive
+/// proof system and authenticated chain context exist. This ABI entrypoint always
+/// returns 0 and does not dereference the supplied pointer.
 #[no_mangle]
 pub extern "C" fn verify_current_tip_checkpoint(
-    start_height: u64,
-    end_height: u64,
-    final_root_ptr: *const u8,
-    total_txs: u64,
+    _start_height: u64,
+    _end_height: u64,
+    _final_root_ptr: *const u8,
+    _total_txs: u64,
 ) -> u32 {
-    if final_root_ptr.is_null() || start_height >= end_height {
-        return 0;
-    }
-    let mut final_state_root = [0u8; 32];
-    unsafe {
-        std::ptr::copy_nonoverlapping(final_root_ptr, final_state_root.as_mut_ptr(), 32);
-    }
-    let checkpoint = CheckpointProof::create(
-        start_height,
-        end_height,
-        [0u8; 32],
-        final_state_root,
-        [0x55; 32],
-        total_txs,
-    );
-    if checkpoint.verify_checkpoint().is_ok() {
-        1
-    } else {
-        0
-    }
+    0
 }
 
-/// Converts compact target bits into a 256-bit target threshold: `[u8; 32]`.
-fn bits_to_target(bits: u32) -> [u8; 32] {
+/// Converts a positive, non-zero compact target into a 256-bit threshold.
+/// Invalid exponents, zero mantissas, and negative compact encodings are rejected.
+fn bits_to_target(bits: u32) -> Option<[u8; 32]> {
     let mut target = [0u8; 32];
     let exponent = (bits >> 24) as usize;
+    let compact_word = bits & 0x00ff_ffff;
     let mantissa = bits & 0x007f_ffff;
+
+    if compact_word & 0x0080_0000 != 0 || mantissa == 0 || exponent == 0 || exponent > 32 {
+        return None;
+    }
 
     if exponent <= 3 {
         let val = mantissa >> (8 * (3 - exponent));
+        if val == 0 { return None; }
         target[31] = (val & 0xFF) as u8;
         target[30] = ((val >> 8) & 0xFF) as u8;
         target[29] = ((val >> 16) & 0xFF) as u8;
-    } else if exponent <= 32 {
+    } else {
         let offset = 32 - exponent;
         target[offset] = ((mantissa >> 16) & 0xFF) as u8;
-        if offset + 1 < 32 {
-            target[offset + 1] = ((mantissa >> 8) & 0xFF) as u8;
-        }
-        if offset + 2 < 32 {
-            target[offset + 2] = (mantissa & 0xFF) as u8;
-        }
-    } else {
-        target = [0xFF; 32];
+        target[offset + 1] = ((mantissa >> 8) & 0xFF) as u8;
+        target[offset + 2] = (mantissa & 0xFF) as u8;
     }
-    target
+
+    if target == [0; 32] { None } else { Some(target) }
 }
 
 /// Accelerates PoW mining directly inside WebAssembly.
@@ -171,7 +143,10 @@ pub extern "C" fn mine_pow_chunk(
     }
 
     let header = unsafe { std::slice::from_raw_parts_mut(header_ptr, 160) };
-    let target = bits_to_target(target_bits);
+    let target = match bits_to_target(target_bits) {
+        Some(target) => target,
+        None => return 0,
+    };
     
     let mut nonce = start_nonce;
     // Skip 0 to use it as a "not found" sentinel
@@ -305,6 +280,18 @@ pub extern "C" fn wasm_wallet_create_transfer(json_ptr: *const u8, json_len: usi
         Err(e) => return string_to_ptr(format!("{{\"error\":\"JSON parse error: {}\"}}", e)),
     };
 
+    if req.is_gasless {
+        return string_to_ptr("{\"error\":\"Gasless transfers are disabled: no consensus-safe Hash-for-Gas field exists\"}".to_string());
+    }
+    if req.merkle_siblings_hex.len() != onuros_protocol::MERKLE_DEPTH {
+        return string_to_ptr("{\"error\":\"Invalid Merkle proof depth\"}".to_string());
+    }
+    if onuros_protocol::MERKLE_DEPTH < 64
+        && req.merkle_leaf_index >= (1u64 << onuros_protocol::MERKLE_DEPTH)
+    {
+        return string_to_ptr("{\"error\":\"Merkle leaf index exceeds tree capacity\"}".to_string());
+    }
+
     let entropy_bytes = match hex::decode(&req.entropy_hex) {
         Ok(b) if b.len() == 32 => b,
         _ => return string_to_ptr("{\"error\":\"Invalid entropy hex\"}".to_string()),
@@ -358,7 +345,7 @@ pub extern "C" fn wasm_wallet_create_transfer(json_ptr: *const u8, json_len: usi
     anchor.copy_from_slice(&anchor_b);
 
     let mut siblings = [[0u8; 32]; onuros_protocol::MERKLE_DEPTH];
-    for (i, sib_hex) in req.merkle_siblings_hex.iter().enumerate().take(onuros_protocol::MERKLE_DEPTH) {
+    for (i, sib_hex) in req.merkle_siblings_hex.iter().enumerate() {
         let b = match hex::decode(sib_hex) {
             Ok(b) if b.len() == 32 => b,
             _ => return string_to_ptr("{\"error\":\"Invalid sibling hex\"}".to_string()),
@@ -399,6 +386,10 @@ pub extern "C" fn wasm_wallet_create_transfer(json_ptr: *const u8, json_len: usi
         Err(e) => return string_to_ptr(format!("{{\"error\":\"Transfer error: {}\"}}", e)),
     };
 
+    if let Err(e) = tx.verify_integrity() {
+        return string_to_ptr(format!("{{\"error\":\"Transfer validation failed: {}\"}}", e));
+    }
+
     let submit_payload = serde_json::json!({
         "public_inputs_hex": hex::encode(tx.public_inputs.to_bytes()),
         "signature_hex": hex::encode(tx.signature.as_bytes()),
@@ -434,6 +425,100 @@ pub extern "C" fn wasm_wallet_filter_matches(filter_ptr: *const u8, cm_ptr: *con
         1
     } else {
         0
+    }
+}
+
+#[cfg(test)]
+mod fail_closed_verifier_tests {
+    use super::*;
+
+    #[test]
+    fn compact_target_rejects_zero_negative_and_oversized_encodings() {
+        assert!(bits_to_target(0x0000_0000).is_none());
+        assert!(bits_to_target(0x1f00_0000).is_none());
+        assert!(bits_to_target(0x1f80_ffff).is_none());
+        assert!(bits_to_target(0x2100_ffff).is_none());
+        assert!(bits_to_target(0x0100_0001).is_none());
+    }
+
+    #[test]
+    fn compact_target_accepts_valid_positive_target() {
+        let target = bits_to_target(0x1f07_ffff).expect("valid target");
+        assert_ne!(target, [0; 32]);
+        assert_ne!(target, [0xff; 32]);
+    }
+
+    #[test]
+    fn wasm_pow_chunk_rejects_invalid_compact_target() {
+        let mut header = [0u8; 160];
+        assert_eq!(mine_pow_chunk(header.as_mut_ptr(), 0x2100_ffff, 1, 100), 0);
+        assert_eq!(mine_pow_chunk(header.as_mut_ptr(), 0x1f80_ffff, 1, 100), 0);
+    }
+
+    #[test]
+    fn wasm_transfer_rejects_gasless_request_and_wrong_merkle_depth() {
+        let req = WasmTransferRequestDto {
+            entropy_hex: "00".repeat(32),
+            input_value: 1_000_000,
+            input_blinding_hex: "11".repeat(32),
+            spending_secret_hex: "22".repeat(32),
+            merkle_leaf_index: 0,
+            anchor_hex: "33".repeat(32),
+            merkle_siblings_hex: vec![],
+            recipient_address: format!("ONRS_{}", "44".repeat(32)),
+            amount: 900_000,
+            is_gasless: true,
+        };
+        let json = serde_json::to_vec(&req).expect("serialize request");
+        let ptr = wasm_wallet_create_transfer(json.as_ptr(), json.len());
+        let response = unsafe { std::ffi::CStr::from_ptr(ptr as *const std::ffi::c_char) }
+            .to_str().expect("response UTF-8").to_owned();
+        free_string(ptr);
+        assert!(response.contains("Gasless transfers are disabled"));
+
+        let mut req = req;
+        req.is_gasless = false;
+        let json = serde_json::to_vec(&req).expect("serialize request");
+        let ptr = wasm_wallet_create_transfer(json.as_ptr(), json.len());
+        let response = unsafe { std::ffi::CStr::from_ptr(ptr as *const std::ffi::c_char) }
+            .to_str().expect("response UTF-8").to_owned();
+        free_string(ptr);
+        assert!(response.contains("Invalid Merkle proof depth"));
+    }
+
+    #[test]
+    fn wasm_innocence_verifier_rejects_nonempty_placeholder_artifact() {
+        let mut artifact = onuros_protocol::InnocenceArtifact::default();
+        artifact.plonky3_stark_proof_hex = "deadbeef".to_string();
+        artifact.statement.chain_anchor_hex = "11".repeat(32);
+        artifact.statement.association_set_root_hex = "22".repeat(32);
+        artifact.statement.scope_tag_hex = "33".repeat(32);
+        let json = serde_json::to_vec(&artifact).expect("serialize fixture");
+        assert_eq!(verify_innocence_bytes(json.as_ptr(), json.len()), 0);
+    }
+
+    #[test]
+    fn wasm_reports_no_stark_soundness_claim_without_a_verifier() {
+        assert_eq!(stark_soundness_bits(), 0);
+    }
+
+    #[test]
+    fn wasm_checkpoint_creation_and_verification_remain_disabled() {
+        let final_root = [0x55u8; 32];
+        assert_eq!(
+            verify_current_tip_checkpoint(1, 10, final_root.as_ptr(), 100),
+            0
+        );
+        assert_eq!(
+            verify_current_tip_checkpoint(1, 10, std::ptr::null(), 100),
+            0
+        );
+    }
+
+    #[test]
+    fn wasm_innocence_verifier_rejects_null_and_empty_inputs() {
+        assert_eq!(verify_innocence_bytes(std::ptr::null(), 0), 0);
+        assert_eq!(verify_innocence_bytes(std::ptr::null(), 1), 0);
     }
 }
 

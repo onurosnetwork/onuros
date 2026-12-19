@@ -15,13 +15,13 @@ fn print_usage() {
     println!("Commands:");
     println!("  new-vault <vault.json> [password|-]      Create an encrypted vault (pass '-' or set WORMHOLE_WALLET_PASSWORD)");
     println!("  address <vault.json> [password|-]        Display your public MAYO-3 account address");
-    println!("  balance <vault.json> <db_path> [pass|-]  Query spendable balance from local storage");
+    println!("  balance <vault.json> <db_path> [pass|-]  Show unverified balance from local storage");
     println!("  history <vault.json> <db_path> [pass|-]  Display note history and unspent/spent status");
     println!("  receipt-export <receipt.json>            Format and display a selective payment receipt");
     println!("  receipt-verify <receipt.json> <recip_hex> <db_path>  Cryptographically verify a payment receipt");
-    println!("  checkpoint-sync [daemon_url]             Fast light-client sync against verified checkpoint");
+    println!("  checkpoint-sync                              Disabled: checkpoint proof verification unavailable");
     println!("  rpc-tip [daemon_url]                     Query canonical chain tip via RPC (default: http://127.0.0.1:8545)");
-    println!("  rpc-balance <daemon_url> <address>       Query address note synchronization via RPC daemon");
+    println!("  rpc-balance                                 Disabled: authenticated note scanning unavailable");
     println!("================================================================================\n");
 }
 
@@ -56,24 +56,6 @@ fn rpc_get(url: &str) -> Result<String, String> {
     let request = format!(
         "GET {} HTTP/1.1\r\nHost: {}:{}\r\nConnection: close\r\n\r\n",
         path, host, port
-    );
-    stream.write_all(request.as_bytes()).map_err(|e| e.to_string())?;
-
-    let mut response = String::new();
-    stream.read_to_string(&mut response).map_err(|e| e.to_string())?;
-
-    extract_http_body(&response)
-}
-
-/// Lightweight HTTP POST client for daemon RPC.
-fn rpc_post(url: &str, json_body: &str) -> Result<String, String> {
-    let (host, port, path) = parse_url(url)?;
-    let mut stream = TcpStream::connect(format!("{}:{}", host, port))
-        .map_err(|e| format!("Connection to daemon failed: {e}"))?;
-
-    let request = format!(
-        "POST {} HTTP/1.1\r\nHost: {}:{}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-        path, host, port, json_body.len(), json_body
     );
     stream.write_all(request.as_bytes()).map_err(|e| e.to_string())?;
 
@@ -169,7 +151,7 @@ fn main() {
 
             let balance = state.sync_with_store(&store, account.address()).expect("sync failed");
             println!("Account Address:   {}", account.address());
-            println!("Spendable Balance: {} atomic ONRS", balance);
+            println!("Local DB Balance (UNVERIFIED): {} atomic ONRS", balance);
         }
 
         "history" => {
@@ -191,13 +173,13 @@ fn main() {
             let balance = state.sync_with_store(&store, account.address()).expect("sync failed");
 
             println!("\n================================================================================");
-            println!("                       WALLET NOTE & TRANSACTION HISTORY");
+            println!("                       WALLET NOTE & TRANSACTION HISTORY (LOCAL DB — UNVERIFIED)");
             println!("================================================================================");
             println!("Account Address:          {}", account.address());
-            println!("Total Spendable Balance:  {} atomic ONRS", balance);
-            println!("Tracked Notes Count:      {}\n", state.notes.len());
+            println!("Local DB Balance (UNVERIFIED): {} atomic ONRS", balance);
+            println!("Tracked Notes (UNVERIFIED): {}\n", state.notes.len());
             for (i, note) in state.notes.iter().enumerate() {
-                let status = if note.is_spent { "SPENT" } else { "UNSPENT" };
+                let status = if note.is_spent { "SPENT (LOCAL)" } else { "UNSPENT (LOCAL)" };
                 println!("Note #{:<3} | Value: {:>10} ONRS | Status: [{:^7}] | Leaf Index: {}", i + 1, note.value, status, note.leaf_index);
             }
             println!("================================================================================\n");
@@ -239,7 +221,7 @@ fn main() {
             let store = WormholeStore::open(Path::new(db_path)).expect("failed to open database");
             match receipt.verify_against_store(recip_addr, &store) {
                 Ok(true) => {
-                    println!("Receipt Verified: Payment of {} ONRS to {} confirmed on-chain!", receipt.amount, receipt.recipient);
+                    println!("Local Receipt Match: {} ONRS to {} found in this database. This is not consensus or finality verification.", receipt.amount, receipt.recipient);
                 }
                 Ok(false) => {
                     println!("Receipt Invalid: Commitment not found or parameters do not match.");
@@ -251,40 +233,20 @@ fn main() {
         }
 
         "checkpoint-sync" => {
-            let daemon_url = args.get(2).map(|s| s.as_str()).unwrap_or("http://127.0.0.1:8545");
-            let tip_url = format!("{}/v1/chain/tip", daemon_url.trim_end_matches('/'));
-            println!("Connecting to {} for light-client checkpoint verification...", daemon_url);
-            match rpc_get(&tip_url) {
-                Ok(resp) => {
-                    println!("Verified Light Checkpoint: {}", resp);
-                    println!("State Continuity: Verified state root and fast-sync validity without downloading archival blocks.");
-                }
-                Err(e) => println!("Checkpoint sync failed: {}", e),
-            }
+            println!("Checkpoint sync is unavailable: no sound recursive checkpoint verifier is implemented. No state root was trusted and no checkpoint was installed.");
         }
 
         "rpc-tip" => {
             let daemon_url = args.get(2).map(|s| s.as_str()).unwrap_or("http://127.0.0.1:8545");
             let endpoint = format!("{}/v1/chain/tip", daemon_url.trim_end_matches('/'));
             match rpc_get(&endpoint) {
-                Ok(resp) => println!("Chain Tip: {}", resp),
+                Ok(resp) => println!("Stored Node Tip (NOT CONSENSUS-VERIFIED): {}", resp),
                 Err(e) => println!("RPC error: {}", e),
             }
         }
 
         "rpc-balance" => {
-            if args.len() < 4 {
-                println!("Usage: wormhole-cli rpc-balance <daemon_url> <address>");
-                return;
-            }
-            let daemon_url = &args[2];
-            let address = &args[3];
-            let endpoint = format!("{}/v1/wallet/notes/scan", daemon_url.trim_end_matches('/'));
-            let body = format!("{{\"address\":\"{}\"}}", address);
-            match rpc_post(&endpoint, &body) {
-                Ok(resp) => println!("Scan result: {}", resp),
-                Err(e) => println!("RPC error: {}", e),
-            }
+            println!("Address note scanning is disabled until privacy-preserving ownership checks exist. No address was sent to the daemon.");
         }
 
         _ => {

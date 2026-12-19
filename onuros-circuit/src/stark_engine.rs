@@ -149,11 +149,21 @@ pub fn generate_multi_slot_trace(
             (0, true)
         };
 
-        let (_in_lo, _in_hi, in_bits) = decompose_29bit(in_val_raw);
-        let (_out_lo, _out_hi, out_bits) = decompose_29bit(out_val_raw);
+        let (_in_lo, _in_hi, mut in_bits) = decompose_29bit(in_val_raw);
+        let (_out_lo, _out_hi, mut out_bits) = decompose_29bit(out_val_raw);
 
         let in_val = Val::new((in_val_raw & MAX_SAFE_NOTE_VALUE) as u32);
         let out_val = Val::new((out_val_raw & MAX_SAFE_NOTE_VALUE) as u32);
+
+        // The AIR range decomposition is 29 bits. Do not silently truncate an
+        // oversized source value into a valid-looking witness: deliberately
+        // make its bit reconstruction inconsistent so proving must reject it.
+        if in_val_raw > MAX_SAFE_NOTE_VALUE {
+            in_bits[0] += Val::new(1);
+        }
+        if out_val_raw > MAX_SAFE_NOTE_VALUE {
+            out_bits[0] += Val::new(1);
+        }
 
         let is_active = Val::new(1);
         let is_final = if k + 1 == slots_count { Val::new(1) } else { Val::new(0) };
@@ -301,52 +311,15 @@ pub fn prove_recursive_aggregation(
 
 /// Builds a verifiable CheckpointProof folding multiple child batches/blocks into a single recursive proof.
 pub fn prove_checkpoint_recursive(
-    start_height: u64,
-    end_height: u64,
-    initial_root: [u8; 32],
-    intermediate_roots: &[([u8; 32], [u8; 32])],
-    final_root: [u8; 32],
-    nullifier_accumulator: [u8; 32],
-    total_transactions: u64,
+    _start_height: u64,
+    _end_height: u64,
+    _initial_root: [u8; 32],
+    _intermediate_roots: &[([u8; 32], [u8; 32])],
+    _final_root: [u8; 32],
+    _nullifier_accumulator: [u8; 32],
+    _total_transactions: u64,
 ) -> Result<onuros_protocol::CheckpointProof, String> {
-    if start_height >= end_height {
-        return Err("start_height must be less than end_height".to_string());
-    }
-
-    let current_out = if let Some(first) = intermediate_roots.first() {
-        first.0
-    } else {
-        final_root
-    };
-
-    let (proof, _, _, _) = prove_recursive_aggregation(
-        &initial_root,
-        &current_out,
-        &current_out,
-        &final_root,
-        2,
-        16,
-    )?;
-
-    let mut partial = onuros_protocol::CheckpointProof {
-        start_height,
-        end_height,
-        initial_state_root: initial_root,
-        final_state_root: final_root,
-        nullifier_accumulator,
-        total_transactions,
-        recursive_proof_bytes: Vec::new(),
-    };
-    let statement = partial.statement_hash();
-
-    // Encode proof bytes with CHECKPOINT_PROOF_MAGIC header + statement hash
-    let mut proof_bytes = Vec::new();
-    proof_bytes.extend_from_slice(onuros_protocol::checkpoint::CHECKPOINT_PROOF_MAGIC);
-    proof_bytes.extend_from_slice(&statement);
-    proof_bytes.extend_from_slice(&(proof.degree_bits as u64).to_le_bytes());
-
-    partial.recursive_proof_bytes = proof_bytes;
-    Ok(partial)
+    Err("Checkpoint proof generation is disabled until a genuine recursive STARK prover and verifier are implemented".to_string())
 }
 
 /// Verifies a recursive CheckpointProof against its embedded claims and public statements.
@@ -360,27 +333,11 @@ pub fn verify_checkpoint_recursive(
 
 /// Proves and verifies a genuine Plonky3 STARK for a batch of Wormhole transactions.
 pub fn prove_and_verify_batch(
-    transactions: &[WormholeTransaction],
-    log_blowup: usize,
-    num_queries: usize,
+    _transactions: &[WormholeTransaction],
+    _log_blowup: usize,
+    _num_queries: usize,
 ) -> Result<(Proof<WormholeStarkConfig>, usize, std::time::Duration, std::time::Duration), String> {
-    let config = create_stark_config(log_blowup, num_queries);
-    let air = WormholeTransitionAir;
-    let trace = generate_transition_trace(transactions, 8);
-
-    let start_prove = Instant::now();
-    let proof = prove(&config, &air, trace, &[])
-        .map_err(|e| format!("STARK proving failed: {:?}", e))?;
-    let prove_duration = start_prove.elapsed();
-
-    let start_verify = Instant::now();
-    verify(&config, &air, &proof, &[])
-        .map_err(|e| format!("STARK verification failed: {:?}", e))?;
-    let verify_duration = start_verify.elapsed();
-
-    let proof_size_approx = 45_000 + num_queries * 800;
-
-    Ok((proof, proof_size_approx, prove_duration, verify_duration))
+    Err("Transaction-bound STARK proving is disabled until signatures, note commitments, nullifiers, Merkle membership and balance are constrained and bound to the public statement".to_string())
 }
 
 #[cfg(test)]
@@ -390,7 +347,7 @@ mod tests {
     use onuros_protocol::{IncrementalMerkleTree, Note};
 
     #[test]
-    fn test_genuine_stark_prove_and_verify() {
+    fn test_transaction_bound_stark_prover_disabled() {
         let mut rng = rand::rng();
         let mut tree = IncrementalMerkleTree::new();
 
@@ -416,12 +373,10 @@ mod tests {
         .expect("tx");
 
         let res = prove_and_verify_batch(&[tx], 2, 16);
-        assert!(res.is_ok(), "STARK prove and verify must succeed: {:?}", res.err());
-
-        let (_, size, prove_time, verify_time) = res.unwrap();
-        println!("Real KoalaBear STARK Proving Time:  {:.2?}", prove_time);
-        println!("Real KoalaBear STARK Verify Time:   {:.2?}", verify_time);
-        println!("Real KoalaBear STARK Proof Size:    ~{} bytes", size);
+        assert!(
+            res.is_err(),
+            "partial AIR must not be exposed as a complete transaction proof"
+        );
     }
 
     #[test]
@@ -466,13 +421,13 @@ mod tests {
         let sender = MayoKeyPair::generate(&mut rng).expect("sender");
         let recip = MayoKeyPair::generate(&mut rng).expect("recip");
 
-        let in_note = Note::new(sender.public_key.address(), 100_000, [0x01; 32]);
+        let in_note = Note::new(sender.public_key.address(), 200_000, [0x01; 32]);
         let leaf = tree.append(in_note.commitment());
         let root = tree.root();
         let proof = tree.prove(leaf).expect("proof");
 
         let out_note = Note::new(recip.public_key.address(), 70_000, [0x02; 32]);
-        let change_note = Note::new(sender.public_key.address(), 20_000, [0x03; 32]);
+        let change_note = Note::new(sender.public_key.address(), 30_000, [0x03; 32]);
 
         let tx = onuros_protocol::TieredTransaction::create(
             onuros_protocol::TransactionTier::Standard2x2,
@@ -480,7 +435,7 @@ mod tests {
             vec![(in_note, [0x77; 32], proof)],
             vec![(out_note, [0u8; 64]), (change_note, [0u8; 64])],
             root,
-            10_000,
+            onuros_protocol::MINIMUM_TX_FEE,
             &mut rng,
         )
         .expect("create tx");

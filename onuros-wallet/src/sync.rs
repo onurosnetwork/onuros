@@ -73,17 +73,23 @@ impl WalletState {
         let mut total_spendable = 0u64;
 
         for tracked in &mut self.notes {
-            if tracked.is_spent {
-                continue;
-            }
+            // Recompute from canonical storage on every sync. A previously spent
+            // note may become spendable again after a chain reorganisation.
+            // Malformed wallet note material must fail the sync rather than be
+            // silently omitted from the balance.
+            let (note, secret) = tracked
+                .to_note(owner)
+                .map_err(StorageError::Codec)?;
+            let nullifier = note.derive_nullifier(&secret);
+            let is_spent = store.is_nullifier_spent(&nullifier)?;
+            tracked.is_spent = is_spent;
 
-            if let Ok((note, secret)) = tracked.to_note(owner) {
-                let nullifier = note.derive_nullifier(&secret);
-                if store.is_nullifier_spent(&nullifier)? {
-                    tracked.is_spent = true;
-                } else {
-                    total_spendable += tracked.value;
-                }
+            if !is_spent {
+                total_spendable = total_spendable
+                    .checked_add(tracked.value)
+                    .ok_or(StorageError::InconsistentState(
+                        "Wallet spendable balance overflow",
+                    ))?;
             }
         }
 

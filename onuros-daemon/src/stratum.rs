@@ -3,6 +3,7 @@
 //! Provides direct compatibility with GPU mining rigs, HiveOS, RaveOS, and ASIC hardware.
 
 use crate::types::WsNotification;
+use crate::circuit_prover::CircuitProver;
 use mayo_core::MayoAddress;
 use onuros_node::{MiniPoolCoordinator, ShareResult, TemplateManager};
 use onuros_storage::WormholeStore;
@@ -33,6 +34,27 @@ struct StratumNotification {
     id: Option<serde_json::Value>,
     method: String,
     params: Vec<serde_json::Value>,
+}
+
+/// Parses a Stratum payout address. Only an exact 32-byte hexadecimal address is accepted.
+fn parse_miner_address(value: &str) -> Option<MayoAddress> {
+    let hex_str = value.strip_prefix("ONRS_").unwrap_or(value);
+    let bytes = hex::decode(hex_str).ok()?;
+    let address: [u8; 32] = bytes.try_into().ok()?;
+    Some(MayoAddress(address))
+}
+
+/// Parses a Stratum nonce without silently converting malformed input to zero.
+fn parse_submit_nonce(value: &serde_json::Value) -> Option<u64> {
+    if let Some(number) = value.as_u64() {
+        return Some(number);
+    }
+    let text = value.as_str()?;
+    let hex_text = text.strip_prefix("0x").or_else(|| text.strip_prefix("0X")).unwrap_or(text);
+    if hex_text.is_empty() || hex_text.len() > 16 || !hex_text.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    u64::from_str_radix(hex_text, 16).ok()
 }
 
 pub struct StratumServer {
@@ -129,35 +151,29 @@ impl StratumServer {
                 }
 
                 "mining.authorize" => {
-                    // params: [username/address, password]
-                    let is_valid = true;
-                    if let Some(user_val) = req.params.first().and_then(|v| v.as_str()) {
-                        worker_name = user_val.to_string();
-                        // Parse ONRS_ address if provided
-                        let hex_str = if user_val.starts_with("ONRS_") {
-                            &user_val[5..]
-                        } else {
-                            user_val
+                    // Stratum username is the payout address. Reject malformed or
+                    // truncated values rather than inventing a payout destination.
+                    let parsed = req.params.first().and_then(|value| value.as_str())
+                        .and_then(parse_miner_address);
+                    let Some(address) = parsed else {
+                        let res = StratumResponse {
+                            id: req.id,
+                            result: Some(serde_json::json!(false)),
+                            error: Some(serde_json::json!([20, "Invalid ONRS payout address: expected exactly 32 hexadecimal bytes", null])),
                         };
-
-                        if let Ok(bytes) = hex::decode(hex_str) {
-                            if bytes.len() >= 32 {
-                                let mut addr = [0u8; 32];
-                                addr.copy_from_slice(&bytes[..32]);
-                                authenticated_address = Some(MayoAddress(addr));
-                            }
+                        if let Ok(mut json) = serde_json::to_string(&res) {
+                            json.push('\n');
+                            let _ = writer.write_all(json.as_bytes()).await;
                         }
-                    }
-
-                    if authenticated_address.is_none() {
-                        // Fallback deterministic address derived from worker name
-                        let hash = blake3::hash(worker_name.as_bytes());
-                        authenticated_address = Some(MayoAddress(*hash.as_bytes()));
-                    }
+                        continue;
+                    };
+                    worker_name = req.params.first().and_then(|value| value.as_str())
+                        .unwrap_or("worker").to_string();
+                    authenticated_address = Some(address);
 
                     let res = StratumResponse {
                         id: req.id,
-                        result: Some(serde_json::json!(is_valid)),
+                        result: Some(serde_json::json!(true)),
                         error: None,
                     };
                     if let Ok(mut json) = serde_json::to_string(&res) {
@@ -203,30 +219,69 @@ impl StratumServer {
                 }
 
                 "mining.submit" => {
-                    // params: [worker_name, job_id, extranonce2, ntime, nonce]
-                    let job_id_str = req.params.get(1).and_then(|v| v.as_str()).unwrap_or("");
-                    let version: u64 = if job_id_str.starts_with("job_") {
-                        job_id_str[4..].parse().unwrap_or(0)
-                    } else {
-                        job_id_str.parse().unwrap_or(0)
-                    };
-
-                    let nonce: u64 = if let Some(nonce_val) = req.params.get(4) {
-                        if let Some(s) = nonce_val.as_str() {
-                            u64::from_str_radix(s.trim_start_matches("0x"), 16).unwrap_or(0)
-                        } else if let Some(n) = nonce_val.as_u64() {
-                            n
-                        } else {
-                            0
+                    // Shares cannot be credited until mining.authorize accepts a payout address.
+                    let Some(miner_addr) = authenticated_address else {
+                        let res = StratumResponse {
+                            id: req.id,
+                            result: Some(serde_json::json!(false)),
+                            error: Some(serde_json::json!([24, "Worker is not authorized", null])),
+                        };
+                        if let Ok(mut json) = serde_json::to_string(&res) {
+                            json.push('\n');
+                            let _ = writer.write_all(json.as_bytes()).await;
                         }
-                    } else {
-                        0
+                        continue;
                     };
-
-                    let miner_addr = authenticated_address.unwrap_or_else(|| {
-                        let hash = blake3::hash(worker_name.as_bytes());
-                        MayoAddress(*hash.as_bytes())
-                    });
+                    // params: [worker_name, job_id, extranonce2, ntime, nonce]
+                    if req.params.len() != 5 {
+                        let res = StratumResponse {
+                            id: req.id,
+                            result: Some(serde_json::json!(false)),
+                            error: Some(serde_json::json!([20, "Invalid mining.submit parameters", null])),
+                        };
+                        if let Ok(mut json) = serde_json::to_string(&res) {
+                            json.push('\n');
+                            let _ = writer.write_all(json.as_bytes()).await;
+                        }
+                        continue;
+                    }
+                    let Some(job_id_str) = req.params.get(1).and_then(|v| v.as_str()) else {
+                        let res = StratumResponse {
+                            id: req.id,
+                            result: Some(serde_json::json!(false)),
+                            error: Some(serde_json::json!([20, "Invalid Stratum job identifier", null])),
+                        };
+                        if let Ok(mut json) = serde_json::to_string(&res) {
+                            json.push('\n');
+                            let _ = writer.write_all(json.as_bytes()).await;
+                        }
+                        continue;
+                    };
+                    let version_text = job_id_str.strip_prefix("job_").unwrap_or(job_id_str);
+                    let Ok(version) = version_text.parse::<u64>() else {
+                        let res = StratumResponse {
+                            id: req.id,
+                            result: Some(serde_json::json!(false)),
+                            error: Some(serde_json::json!([20, "Invalid Stratum job identifier", null])),
+                        };
+                        if let Ok(mut json) = serde_json::to_string(&res) {
+                            json.push('\n');
+                            let _ = writer.write_all(json.as_bytes()).await;
+                        }
+                        continue;
+                    };
+                    let Some(nonce) = req.params.get(4).and_then(parse_submit_nonce) else {
+                        let res = StratumResponse {
+                            id: req.id,
+                            result: Some(serde_json::json!(false)),
+                            error: Some(serde_json::json!([20, "Invalid Stratum nonce", null])),
+                        };
+                        if let Ok(mut json) = serde_json::to_string(&res) {
+                            json.push('\n');
+                            let _ = writer.write_all(json.as_bytes()).await;
+                        }
+                        continue;
+                    };
 
                     // Random deterministic blinding per submission
                     let blinding = *blake3::hash(&nonce.to_le_bytes()).as_bytes();
@@ -251,8 +306,34 @@ impl StratumServer {
                                 "Stratum worker {} SOLVED FULL CANONICAL BLOCK #{}! Rewarding {} pool contributors.",
                                 worker_name, solved_block.header.height, distribution.len()
                             );
+                            if let Err(reason) = CircuitProver::verify_block_stark_proof(&solved_block) {
+                                error!("Rejected Stratum block: proof verification unavailable: {}", reason);
+                                let res = StratumResponse {
+                                    id: req.id,
+                                    result: Some(serde_json::json!(false)),
+                                    error: Some(serde_json::json!([20, reason, null])),
+                                };
+                                if let Ok(mut json) = serde_json::to_string(&res) {
+                                    json.push('\n');
+                                    let _ = writer.write_all(json.as_bytes()).await;
+                                }
+                                continue;
+                            }
 
-                            let _ = self.store.commit_block(&solved_block);
+                            if let Err(error) = self.store.commit_block_validated(&solved_block) {
+                                error!("Rejected Stratum block: storage commit failed: {}", error);
+                                let res = StratumResponse {
+                                    id: req.id,
+                                    result: Some(serde_json::json!(false)),
+                                    error: Some(serde_json::json!([20, "Block commit failed", null])),
+                                };
+                                if let Ok(mut json) = serde_json::to_string(&res) {
+                                    json.push('\n');
+                                    let _ = writer.write_all(json.as_bytes()).await;
+                                }
+                                continue;
+                            }
+
                             let _ = self.ws_sender.send(WsNotification::NewBlock(
                                 crate::types::BlockResponse::from(&solved_block),
                             ));
@@ -295,5 +376,30 @@ impl StratumServer {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod stratum_address_tests {
+    use super::parse_miner_address;
+
+    #[test]
+    fn payout_address_requires_exactly_32_hex_bytes() {
+        assert!(parse_miner_address(&format!("ONRS_{}", "ab".repeat(32))).is_some());
+        assert!(parse_miner_address(&"cd".repeat(32)).is_some());
+        assert!(parse_miner_address("not-an-address").is_none());
+        assert!(parse_miner_address(&"ef".repeat(31)).is_none());
+        assert!(parse_miner_address(&"ef".repeat(33)).is_none());
+    }
+
+    #[test]
+    fn submit_nonce_rejects_malformed_or_oversized_values() {
+        assert_eq!(super::parse_submit_nonce(&serde_json::json!("0x10")), Some(16));
+        assert_eq!(super::parse_submit_nonce(&serde_json::json!("ffffffffffffffff")), Some(u64::MAX));
+        assert_eq!(super::parse_submit_nonce(&serde_json::json!(42)), Some(42));
+        assert_eq!(super::parse_submit_nonce(&serde_json::json!("")), None);
+        assert_eq!(super::parse_submit_nonce(&serde_json::json!("xyz")), None);
+        assert_eq!(super::parse_submit_nonce(&serde_json::json!("10000000000000000")), None);
+        assert_eq!(super::parse_submit_nonce(&serde_json::json!(-1)), None);
     }
 }

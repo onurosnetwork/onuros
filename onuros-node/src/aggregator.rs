@@ -5,7 +5,11 @@ use crate::mempool::Mempool;
 use std::collections::HashSet;
 use onuros_protocol::{IncrementalMerkleTree, WormholeTransaction};
 
-/// Aggregator responsible for batching Wormhole transactions into canonical blocks.
+/// Simulation/test aggregator for batching legacy single-input transactions.
+///
+/// This type is not a consensus block assembler: it does not validate transaction
+/// proofs, PoW, difficulty, timestamps, rewards, or canonical state-transition rules.
+/// Its output contains placeholder proof bytes and must never be admitted to a chain.
 pub struct BlockAggregator {
     current_height: u64,
     previous_block_hash: [u8; 32],
@@ -31,7 +35,9 @@ impl BlockAggregator {
         self.current_height
     }
 
-    /// Aggregates a batch of transactions from the mempool into a new block.
+    /// Simulates batching transactions from the mempool into a placeholder block.
+    ///
+    /// The returned block is test/benchmark data only and is not consensus-valid.
     pub fn aggregate_block(
         &mut self,
         mempool: &Mempool,
@@ -43,20 +49,51 @@ impl BlockAggregator {
             return Err("Cannot aggregate empty block: No pending transactions in mempool");
         }
 
-        self.build_block_from_transactions(&transactions, timestamp)
+        match self.build_block_from_transactions(&transactions, timestamp) {
+            Ok(block) => Ok(block),
+            Err(error) => {
+                // A failed build must not silently discard transactions drained
+                // from the mempool. Re-admission re-runs all transaction checks.
+                for tx in transactions {
+                    mempool.reinsert_orphaned(tx);
+                }
+                Err(error)
+            }
+        }
     }
 
-    /// Builds a canonical block directly from a vector of validated transactions.
+    /// Builds a simulated placeholder block from transactions that pass local integrity checks.
+    ///
+    /// This is not canonical consensus construction: the aggregate proof is fabricated,
+    /// the coinbase commitment is zero, and consensus/PoW/DAA/reward checks are absent.
     pub fn build_block_from_transactions(
         &mut self,
         transactions: &[WormholeTransaction],
         timestamp: u64,
     ) -> Result<Block, &'static str> {
+        if transactions.is_empty() {
+            return Err("Cannot aggregate empty block");
+        }
+        const MAX_AGGREGATED_TRANSACTIONS: usize = 50_000;
+        if transactions.len() > MAX_AGGREGATED_TRANSACTIONS {
+            return Err("Block transaction count exceeds protocol maximum");
+        }
+        let transaction_count = u32::try_from(transactions.len())
+            .map_err(|_| "Block transaction count exceeds u32")?;
+        let expected_anchor = self.state_tree.root();
+        let next_height = self.current_height
+            .checked_add(1)
+            .ok_or("Block height overflow")?;
         let mut public_inputs = Vec::with_capacity(transactions.len());
         let mut batch_nullifiers = HashSet::new();
 
-        // 1. Validate intra-batch consistency and state validity
+        // Validate every transaction before mutating aggregator state. This public
+        // builder must not rely on prior mempool admission.
         for tx in transactions {
+            tx.verify_integrity()?;
+            if tx.public_inputs.anchor != expected_anchor {
+                return Err("Transaction anchor does not match current block pre-state root");
+            }
             let nf = tx.public_inputs.nullifier;
 
             // Reject intra-batch duplicate nullifiers
@@ -79,7 +116,7 @@ impl BlockAggregator {
         }
 
         let new_state_root = self.state_tree.root();
-        self.current_height += 1;
+        self.current_height = next_height;
 
         // 3. Generate aggregate proof frame
         let mut proof_hasher = blake3::Hasher::new();
@@ -100,7 +137,7 @@ impl BlockAggregator {
             height: self.current_height,
             timestamp,
             state_root: new_state_root,
-            transactions_count: public_inputs.len() as u32,
+            transactions_count: transaction_count,
             aggregate_proof_hash,
             coinbase_commitment: [0u8; 32], // Zero for non-mined mock blocks
             target_bits: crate::mining::INITIAL_TARGET_BITS,
@@ -168,6 +205,54 @@ mod tests {
         // Block size should be ~150 KB proof + 112B tx + 116B header
         let size = block.size_bytes();
         assert!(size < 160_000, "Block size should be compact: got {size}");
+    }
+
+    #[test]
+    fn invalid_transaction_is_rejected_before_aggregator_state_changes() {
+        let mut rng = rand::rng();
+        let mut tree = IncrementalMerkleTree::new();
+        let sender = MayoKeyPair::generate(&mut rng).expect("sender");
+        let recipient = MayoKeyPair::generate(&mut rng).expect("recipient");
+        let input = Note::new(sender.public_key.address(), 500_000, [0x11; 32]);
+        let leaf = tree.append(input.commitment());
+        let anchor = tree.root();
+        let proof = tree.prove(leaf).expect("proof");
+        let output = Note::new(recipient.public_key.address(), 400_000, [0x22; 32]);
+        let mut tx = WormholeTransaction::create(
+            &sender, [0x33; 32], input, proof, anchor, output,
+            onuros_protocol::MINIMUM_TX_FEE, &mut rng,
+        ).expect("transaction");
+        tx.output_note.value += 1;
+
+        let mut aggregator = BlockAggregator::new(tree);
+        let root_before = aggregator.state_root();
+        assert!(aggregator.build_block_from_transactions(&[tx], 1_700_000_001).is_err());
+        assert_eq!(aggregator.current_height(), 0);
+        assert_eq!(aggregator.state_root(), root_before);
+    }
+
+    #[test]
+    fn transaction_with_noncanonical_anchor_is_rejected() {
+        let mut rng = rand::rng();
+        let mut tree = IncrementalMerkleTree::new();
+        let sender = MayoKeyPair::generate(&mut rng).expect("sender");
+        let recipient = MayoKeyPair::generate(&mut rng).expect("recipient");
+        let input = Note::new(sender.public_key.address(), 500_000, [0x41; 32]);
+        let leaf = tree.append(input.commitment());
+        let anchor = tree.root();
+        let proof = tree.prove(leaf).expect("proof");
+        let output = Note::new(recipient.public_key.address(), 400_000, [0x42; 32]);
+        let mut tx = WormholeTransaction::create(
+            &sender, [0x43; 32], input, proof, anchor, output,
+            onuros_protocol::MINIMUM_TX_FEE, &mut rng,
+        ).expect("transaction");
+        tx.public_inputs.anchor[0] ^= 1;
+
+        let mut aggregator = BlockAggregator::new(tree);
+        let root_before = aggregator.state_root();
+        assert!(aggregator.build_block_from_transactions(&[tx], 1_700_000_002).is_err());
+        assert_eq!(aggregator.current_height(), 0);
+        assert_eq!(aggregator.state_root(), root_before);
     }
 }
 

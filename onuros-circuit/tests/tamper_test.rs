@@ -1,7 +1,6 @@
 use mayo_core::MayoKeyPair;
 use p3_matrix::dense::RowMajorMatrix;
 use p3_uni_stark::{prove, verify};
-use std::time::Instant;
 use onuros_circuit::recursive_air::RecursiveAggregationAir;
 use onuros_circuit::stark_engine::{
     create_stark_config, generate_mayo_air_trace, generate_multi_slot_trace,
@@ -70,8 +69,8 @@ fn test_tamper_balance_conservation_fails_stark_constraints() {
 
     let trace = RowMajorMatrix::new(values, WORMHOLE_AIR_WIDTH);
 
-    let res = prove(&config, &air, trace, &[]);
-    if let Ok(proof) = res {
+    let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| prove(&config, &air, trace, &[])));
+    if let Ok(Ok(proof)) = res {
         let verify_res = verify(&config, &air, &proof, &[]);
         assert!(verify_res.is_err());
     }
@@ -91,8 +90,8 @@ fn test_tamper_field_overflow_inflation_fails_stark() {
 
     let trace = RowMajorMatrix::new(values, WORMHOLE_AIR_WIDTH);
 
-    let res = prove(&config, &air, trace, &[]);
-    if let Ok(proof) = res {
+    let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| prove(&config, &air, trace, &[])));
+    if let Ok(Ok(proof)) = res {
         let verify_res = verify(&config, &air, &proof, &[]);
         assert!(verify_res.is_err());
     }
@@ -112,8 +111,8 @@ fn test_edge_case_value_boundary_2_pow_29_rejected() {
     values[4] = Val::new(1); // active
 
     let trace = RowMajorMatrix::new(values, WORMHOLE_AIR_WIDTH);
-    let res = prove(&config, &air, trace, &[]);
-    if let Ok(proof) = res {
+    let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| prove(&config, &air, trace, &[])));
+    if let Ok(Ok(proof)) = res {
         let verify_res = verify(&config, &air, &proof, &[]);
         assert!(verify_res.is_err(), "Value >= 2^29 MUST be rejected by 29-bit range checks");
     }
@@ -131,8 +130,8 @@ fn test_tamper_mayo_air_quadratic_evaluation_fails_stark() {
     let mut trace_mat = generate_mayo_air_trace(&terms, 8);
     trace_mat.values[4] = Val::new(99999);
 
-    let res = prove(&config, &air, trace_mat, &[]);
-    if let Ok(proof) = res {
+    let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| prove(&config, &air, trace_mat, &[])));
+    if let Ok(Ok(proof)) = res {
         let verify_res = verify(&config, &air, &proof, &[]);
         assert!(verify_res.is_err());
     }
@@ -147,8 +146,8 @@ fn test_edge_case_mayo_air_out_of_field_nibble_rejected() {
     let terms = vec![(Val::new(16), Val::new(5), Val::new(2), Val::new(1))];
     let trace_mat = generate_mayo_air_trace(&terms, 8);
 
-    let res = prove(&config, &air, trace_mat, &[]);
-    if let Ok(proof) = res {
+    let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| prove(&config, &air, trace_mat, &[])));
+    if let Ok(Ok(proof)) = res {
         let verify_res = verify(&config, &air, &proof, &[]);
         assert!(verify_res.is_err(), "Out-of-field limb 16 in MAYO AIR MUST fail 4-bit nibble check");
     }
@@ -161,11 +160,11 @@ fn test_tamper_multi_slot_dummy_with_value_fails_stark() {
     let sender = MayoKeyPair::generate(&mut rng).expect("sender");
     let recip = MayoKeyPair::generate(&mut rng).expect("recip");
 
-    let in_note = Note::new(sender.public_key.address(), 100_000, [0x01; 32]);
+    let in_note = Note::new(sender.public_key.address(), 200_000, [0x01; 32]);
     let leaf = tree.append(in_note.commitment());
     let root = tree.root();
     let proof = tree.prove(leaf).expect("proof");
-    let out_note = Note::new(recip.public_key.address(), 90_000, [0x02; 32]);
+    let out_note = Note::new(recip.public_key.address(), 100_000, [0x02; 32]);
 
     let tx = TieredTransaction::create(
         TransactionTier::Standard2x2,
@@ -173,7 +172,7 @@ fn test_tamper_multi_slot_dummy_with_value_fails_stark() {
         vec![(in_note, [0x77; 32], proof)],
         vec![(out_note, [0u8; 64])],
         root,
-        10_000,
+        100_000,
         &mut rng,
     )
     .expect("tx");
@@ -183,13 +182,101 @@ fn test_tamper_multi_slot_dummy_with_value_fails_stark() {
     let air = MultiSlotTransitionAir;
 
     // Forged witness: Give dummy slot 1 a non-zero value of 50,000
-    trace_mat.values[MULTI_SLOT_AIR_WIDTH + 0] = Val::new(50_000);
+    trace_mat.values[MULTI_SLOT_AIR_WIDTH] = Val::new(50_000);
 
-    let res = prove(&config, &air, trace_mat, &[]);
-    if let Ok(proof) = res {
+    let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| prove(&config, &air, trace_mat, &[])));
+    if let Ok(Ok(proof)) = res {
         let verify_res = verify(&config, &air, &proof, &[]);
         assert!(verify_res.is_err(), "Forged non-zero value in dummy slot MUST be rejected");
     }
+}
+
+
+
+#[test]
+fn test_multi_slot_trace_rejects_values_outside_29_bit_total_range() {
+    let mut rng = rand::rng();
+    let mut tree = IncrementalMerkleTree::new();
+    let sender = MayoKeyPair::generate(&mut rng).expect("sender");
+    let recipient = MayoKeyPair::generate(&mut rng).expect("recipient");
+    let input = Note::new(sender.public_key.address(), 600_000_000, [0x39; 32]);
+    let leaf = tree.append(input.commitment());
+    let proof = tree.prove(leaf).expect("proof");
+    let output = Note::new(recipient.public_key.address(), 590_000_000, [0x3A; 32]);
+    let tx = TieredTransaction::create(
+        TransactionTier::Standard2x2, &sender,
+        vec![(input, [0x3B; 32], proof)], vec![(output, [0u8; 64])],
+        tree.root(), 10_000_000, &mut rng,
+    ).expect("transaction construction");
+    let trace = generate_multi_slot_trace(&tx, 8);
+    let config = create_stark_config(2, 16);
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        prove(&config, &MultiSlotTransitionAir, trace, &[])
+    }));
+    assert!(
+        result.is_err() || matches!(result, Ok(Err(_))),
+        "the AIR must reject totals that cannot be represented safely"
+    );
+}
+
+#[test]
+fn test_multi_slot_air_rejects_missing_final_row_marker() {
+    let mut rng = rand::rng();
+    let mut tree = IncrementalMerkleTree::new();
+    let sender = MayoKeyPair::generate(&mut rng).expect("sender");
+    let recipient = MayoKeyPair::generate(&mut rng).expect("recipient");
+    let input = Note::new(sender.public_key.address(), 200_000, [0x41; 32]);
+    let leaf = tree.append(input.commitment());
+    let proof = tree.prove(leaf).expect("proof");
+    let output = Note::new(recipient.public_key.address(), 100_000, [0x42; 32]);
+    let tx = TieredTransaction::create(
+        TransactionTier::Standard2x2, &sender,
+        vec![(input, [0x43; 32], proof)], vec![(output, [0u8; 64])],
+        tree.root(), 100_000, &mut rng,
+    ).expect("transaction");
+    let mut trace = generate_multi_slot_trace(&tx, 8);
+    for row in 0..8 {
+        trace.values[row * MULTI_SLOT_AIR_WIDTH + 5] = Val::new(0);
+    }
+    let config = create_stark_config(2, 16);
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        prove(&config, &MultiSlotTransitionAir, trace, &[])
+    }));
+    // Plonky3 0.8's constraint checker panics on an unsatisfied AIR during proving.
+    // Treat that panic as rejection, but never accept a generated proof.
+    assert!(
+        result.is_err() || matches!(result, Ok(Err(_))),
+        "a trace without a terminal marker must be rejected"
+    );
+}
+
+#[test]
+fn test_multi_slot_air_rejects_early_final_row_marker() {
+    let mut rng = rand::rng();
+    let mut tree = IncrementalMerkleTree::new();
+    let sender = MayoKeyPair::generate(&mut rng).expect("sender");
+    let recipient = MayoKeyPair::generate(&mut rng).expect("recipient");
+    let input = Note::new(sender.public_key.address(), 200_000, [0x51; 32]);
+    let leaf = tree.append(input.commitment());
+    let proof = tree.prove(leaf).expect("proof");
+    let output = Note::new(recipient.public_key.address(), 100_000, [0x52; 32]);
+    let tx = TieredTransaction::create(
+        TransactionTier::Standard2x2, &sender,
+        vec![(input, [0x53; 32], proof)], vec![(output, [0u8; 64])],
+        tree.root(), 100_000, &mut rng,
+    ).expect("transaction");
+    let mut trace = generate_multi_slot_trace(&tx, 8);
+    trace.values[5] = Val::new(1);
+    let config = create_stark_config(2, 16);
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        prove(&config, &MultiSlotTransitionAir, trace, &[])
+    }));
+    // Plonky3 0.8's constraint checker panics on an unsatisfied AIR during proving.
+    // Treat that panic as rejection, but never accept a generated proof.
+    assert!(
+        result.is_err() || matches!(result, Ok(Err(_))),
+        "an early terminal marker must be rejected"
+    );
 }
 
 #[test]
@@ -204,11 +291,11 @@ fn test_edge_case_recursive_air_continuity_tamper_rejected() {
     let config = create_stark_config(2, 16);
     let air = RecursiveAggregationAir;
 
-    let res = prove(&config, &air, trace_mat, &[]);
-    if let Ok(proof) = res {
-        let verify_res = verify(&config, &air, &proof, &[]);
-        assert!(verify_res.is_err(), "Recursive state continuity mismatch MUST fail STARK verification");
-    }
+    let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| prove(&config, &air, trace_mat, &[])));
+    assert!(
+        res.is_err() || matches!(res, Ok(Err(_))),
+        "a recursive trace with mismatched child roots must not produce a proof"
+    );
 }
 
 #[test]
@@ -224,11 +311,11 @@ fn test_edge_case_recursive_air_ood_quotient_non_zero_rejected() {
     let config = create_stark_config(2, 16);
     let air = RecursiveAggregationAir;
 
-    let res = prove(&config, &air, trace_mat, &[]);
-    if let Ok(proof) = res {
-        let verify_res = verify(&config, &air, &proof, &[]);
-        assert!(verify_res.is_err(), "Non-zero OOD quotient in Recursive AIR MUST fail STARK verification");
-    }
+    let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| prove(&config, &air, trace_mat, &[])));
+    assert!(
+        res.is_err() || matches!(res, Ok(Err(_))),
+        "a recursive trace with a non-zero OOD quotient must not produce a proof"
+    );
 }
 
 #[test]
@@ -255,39 +342,19 @@ fn test_edge_case_domain_separation_uniqueness() {
 }
 
 #[test]
-fn test_tamper_checkpoint_initial_root_mismatch_fails() {
+fn test_checkpoint_proof_generation_fails_closed_until_recursive_verifier_exists() {
     let initial_root = [0x11; 32];
     let final_root = [0x99; 32];
-    let checkpoint = onuros_circuit::stark_engine::prove_checkpoint_recursive(
-        1,
-        10,
-        initial_root,
-        &[],
-        final_root,
-        [0xAA; 32],
-        100,
-    )
-    .expect("create checkpoint");
 
-    // Valid passes
-    assert!(onuros_circuit::stark_engine::verify_checkpoint_recursive(&checkpoint).is_ok());
+    let result = onuros_circuit::stark_engine::prove_checkpoint_recursive(
+        1, 10, initial_root, &[], final_root, [0xAA; 32], 100,
+    );
 
-    // Tamper with initial state root
-    let mut tampered = checkpoint.clone();
-    tampered.initial_state_root = [0x12; 32];
-    assert!(onuros_circuit::stark_engine::verify_checkpoint_recursive(&tampered).is_err());
-
-    // Tamper with final state root
-    let mut tampered2 = checkpoint.clone();
-    tampered2.final_state_root = [0x98; 32];
-    assert!(onuros_circuit::stark_engine::verify_checkpoint_recursive(&tampered2).is_err());
-
-    // Tamper with nullifier accumulator
-    let mut tampered3 = checkpoint;
-    tampered3.nullifier_accumulator = [0xAB; 32];
-    assert!(onuros_circuit::stark_engine::verify_checkpoint_recursive(&tampered3).is_err());
+    assert!(
+        result.is_err(),
+        "checkpoint generation must remain unavailable until genuine recursive proof verification is implemented"
+    );
 }
-
 #[test]
 fn test_tamper_duplicate_nullifiers_rejected_in_batch() {
     let mut rng = rand::rng();
@@ -300,7 +367,7 @@ fn test_tamper_duplicate_nullifiers_rejected_in_batch() {
     let root = tree.root();
     let proof = tree.prove(leaf).expect("proof");
 
-    let out_note = Note::new(recip.public_key.address(), 450_000, [0x02; 32]);
+    let out_note = Note::new(recip.public_key.address(), 400_000, [0x02; 32]);
     let tx1 = WormholeTransaction::create(
         &sender,
         [0x99; 32],
@@ -308,7 +375,7 @@ fn test_tamper_duplicate_nullifiers_rejected_in_batch() {
         proof.clone(),
         root,
         out_note.clone(),
-        50_000,
+        100_000,
         &mut rng,
     )
     .expect("tx1");
@@ -320,69 +387,46 @@ fn test_tamper_duplicate_nullifiers_rejected_in_batch() {
         proof,
         root,
         out_note,
-        50_000,
+        100_000,
         &mut rng,
     )
     .expect("tx2");
 
     assert_eq!(tx1.public_inputs.nullifier, tx2.public_inputs.nullifier);
 
-    let batch = vec![tx1, tx2];
+    let batch = [tx1, tx2];
     let mut seen_nullifiers = std::collections::HashSet::new();
     let has_duplicate = batch.iter().any(|tx| !seen_nullifiers.insert(tx.public_inputs.nullifier));
     assert!(has_duplicate);
 }
 
 #[test]
-fn test_benchmark_wall_clock_stark_scaling() {
+fn test_transaction_bound_stark_prover_fails_closed() {
     let mut rng = rand::rng();
     let mut tree = IncrementalMerkleTree::new();
+    let sender = MayoKeyPair::generate(&mut rng).expect("sender");
+    let recipient = MayoKeyPair::generate(&mut rng).expect("recipient");
+    let input_note = Note::new(sender.public_key.address(), 1_000_000, [0x41; 32]);
+    let leaf = tree.append(input_note.commitment());
+    let root = tree.root();
+    let proof = tree.prove(leaf).expect("membership proof");
+    let output_note = Note::new(recipient.public_key.address(), 900_000, [0x42; 32]);
+    let tx = WormholeTransaction::create(
+        &sender,
+        [0x43; 32],
+        input_note,
+        proof,
+        root,
+        output_note,
+        100_000,
+        &mut rng,
+    )
+    .expect("transaction");
 
-    println!("\n================================================================================");
-    println!("     REAL WALL-CLOCK PLONKY3 STARK BENCHMARK OVER KOALABEAR (PROVING & VERIFY)");
-    println!("================================================================================\n");
-
-    let batch_sizes = [8, 16, 64, 128];
-
-    for &size in &batch_sizes {
-        let mut txs = Vec::with_capacity(size);
-        for i in 0..size {
-            let sender = MayoKeyPair::generate(&mut rng).expect("sender");
-            let recip = MayoKeyPair::generate(&mut rng).expect("recip");
-            let note = Note::new(sender.public_key.address(), 1_000_000, [(i & 0xFF) as u8; 32]);
-            let leaf = tree.append(note.commitment());
-            let root = tree.root();
-            let proof = tree.prove(leaf).expect("proof");
-
-            let out_note = Note::new(recip.public_key.address(), 950_000, [(i & 0xFF) as u8; 32]);
-            let tx = WormholeTransaction::create(
-                &sender,
-                [(i as u8).wrapping_add(1); 32],
-                note,
-                proof,
-                root,
-                out_note,
-                50_000,
-                &mut rng,
-            )
-            .expect("tx");
-            txs.push(tx);
-        }
-
-        let start_bench = Instant::now();
-        let (proof, proof_bytes, prove_dur, verify_dur) = prove_and_verify_batch(&txs, 2, 16)
-            .expect("batch prove and verify failed");
-        let total_dur = start_bench.elapsed();
-
-        println!("Batch Size: {:3} transactions", size);
-        println!("  - Wall-Clock Proving Time:    {:.2?}", prove_dur);
-        println!("  - Wall-Clock Verify Time:     {:.2?}", verify_dur);
-        println!("  - Estimated Proof Byte Size:  {} bytes ({:.2} KB)", proof_bytes, (proof_bytes as f64) / 1024.0);
-        println!("  - Total Roundtrip:            {:.2?}", total_dur);
-        println!("--------------------------------------------------------------------------------");
-
-        assert!(proof.degree_bits >= 3);
-    }
-    println!("================================================================================\n");
+    let result = prove_and_verify_batch(&[tx], 2, 16);
+    assert!(
+        result.is_err(),
+        "partial balance/range AIR must not be exposed as a complete transaction proof"
+    );
 }
 

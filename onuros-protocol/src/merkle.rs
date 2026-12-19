@@ -12,6 +12,11 @@ pub struct MerkleProof {
 impl MerkleProof {
     /// Verifies that `leaf` belongs to the tree with the given `expected_root`.
     pub fn verify(&self, leaf: &[u8; 32], expected_root: &[u8; 32]) -> bool {
+        // A 32-level path authenticates only indices in [0, 2^32).
+        // Higher bits would otherwise be silently ignored by the path walk.
+        if self.leaf_index >= (1u64 << MERKLE_DEPTH) {
+            return false;
+        }
         let mut current = *leaf;
         for (i, sibling) in self.siblings.iter().enumerate() {
             let is_right = ((self.leaf_index >> i) & 1) == 1;
@@ -64,11 +69,23 @@ impl IncrementalMerkleTree {
         }
     }
 
-    /// Appends a new note commitment and returns its leaf index.
-    pub fn append(&mut self, commitment: [u8; 32]) -> u64 {
+    /// Appends a note commitment if the fixed-depth tree still has capacity.
+    /// The 32-level proof format can represent at most 2^32 leaves.
+    pub fn try_append(&mut self, commitment: [u8; 32]) -> Result<u64, &'static str> {
+        if self.leaves.len() as u64 >= (1u64 << MERKLE_DEPTH) {
+            return Err("Merkle tree capacity exceeded");
+        }
         let idx = self.leaves.len() as u64;
         self.leaves.push(commitment);
-        idx
+        Ok(idx)
+    }
+
+    /// Compatibility wrapper for fixtures and callers that treat capacity
+    /// exhaustion as a programming error. Consensus-facing code must use
+    /// try_append and handle the error explicitly.
+    pub fn append(&mut self, commitment: [u8; 32]) -> u64 {
+        self.try_append(commitment)
+            .expect("Merkle tree capacity exceeded")
     }
 
     /// Computes the current 32-byte Merkle root.
@@ -96,7 +113,10 @@ impl IncrementalMerkleTree {
 
     /// Generates a membership proof for a given leaf index.
     pub fn prove(&self, index: u64) -> Result<MerkleProof, &'static str> {
-        if index as usize >= self.leaves.len() {
+        if self.leaves.len() as u64 > (1u64 << MERKLE_DEPTH) {
+            return Err("Merkle tree exceeds proof capacity");
+        }
+        if index >= self.leaves.len() as u64 {
             return Err("Leaf index out of bounds");
         }
 
@@ -134,6 +154,37 @@ impl IncrementalMerkleTree {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn try_append_returns_sequential_indices() {
+        let mut tree = IncrementalMerkleTree::new();
+        assert_eq!(tree.try_append([0x11; 32]), Ok(0));
+        assert_eq!(tree.try_append([0x22; 32]), Ok(1));
+        assert_eq!(tree.leaves.len(), 2);
+    }
+
+    #[test]
+    fn proof_verifier_rejects_indices_outside_fixed_depth_capacity() {
+        let mut tree = IncrementalMerkleTree::new();
+        let leaf = [0xA5; 32];
+        tree.try_append(leaf).expect("append");
+        let root = tree.root();
+        let mut proof = tree.prove(0).expect("proof");
+        assert!(proof.verify(&leaf, &root));
+
+        proof.leaf_index = 1u64 << MERKLE_DEPTH;
+        assert!(!proof.verify(&leaf, &root));
+        proof.leaf_index = u64::MAX;
+        assert!(!proof.verify(&leaf, &root));
+    }
+
+    #[test]
+    fn prove_rejects_indices_outside_tree() {
+        let mut tree = IncrementalMerkleTree::new();
+        tree.try_append([0x33; 32]).expect("append");
+        assert!(tree.prove(1).is_err());
+        assert!(tree.prove(u64::MAX).is_err());
+    }
 
     #[test]
     fn test_empty_tree_root() {

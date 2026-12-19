@@ -115,66 +115,88 @@ pub fn encode_block(block: &Block) -> Vec<u8> {
 }
 
 /// Decodes a full Block from canonical binary format (supports v2 160-byte and legacy v1 128-byte headers).
-pub fn decode_block(bytes: &[u8]) -> Result<Block, &'static str> {
-    if bytes.len() < LEGACY_HEADER_SERIALIZED_BYTES + 8 {
+fn decode_block_with_header_size(
+    bytes: &[u8],
+    header_size: usize,
+) -> Result<Block, &'static str> {
+    if bytes.len() < header_size + 8 {
         return Err("Block payload too short");
     }
 
-    // Intelligently detect header layout:
-    let is_v2 = if bytes.len() >= HEADER_SERIALIZED_BYTES + 8 {
-        let count = u32::from_le_bytes(bytes[HEADER_SERIALIZED_BYTES..HEADER_SERIALIZED_BYTES + 4].try_into().unwrap()) as usize;
-        let expected_min = HEADER_SERIALIZED_BYTES + 4 + count * WORMHOLE_PUBLIC_INPUT_BYTES + 4;
-        expected_min <= bytes.len() && count <= 50_000
-    } else {
-        false
-    };
-
-    let header_size = if is_v2 { HEADER_SERIALIZED_BYTES } else { LEGACY_HEADER_SERIALIZED_BYTES };
-    let header = decode_header(&bytes[0..header_size])?;
+    let header = decode_header(&bytes[..header_size])?;
     let mut cursor = header_size;
 
-    let mut count_bytes = [0u8; 4];
-    count_bytes.copy_from_slice(&bytes[cursor..cursor + 4]);
+    let tx_count = u32::from_le_bytes(
+        bytes[cursor..cursor + 4]
+            .try_into()
+            .map_err(|_| "Missing transaction count")?,
+    ) as usize;
     cursor += 4;
-    let tx_count = u32::from_le_bytes(count_bytes) as usize;
 
     if tx_count > 50_000 {
         return Err("Invalid block: tx_count exceeds maximum block capacity");
     }
+    if header.transactions_count as usize != tx_count {
+        return Err("Header transaction count does not match serialized transaction count");
+    }
+
+    let tx_bytes = tx_count
+        .checked_mul(WORMHOLE_PUBLIC_INPUT_BYTES)
+        .ok_or("Transaction payload length overflow")?;
+    let tx_end = cursor
+        .checked_add(tx_bytes)
+        .ok_or("Transaction payload length overflow")?;
+    if tx_end > bytes.len() {
+        return Err("Unexpected EOF while parsing public inputs");
+    }
 
     let mut public_inputs = Vec::with_capacity(tx_count);
-    for _ in 0..tx_count {
-        if cursor + WORMHOLE_PUBLIC_INPUT_BYTES > bytes.len() {
-            return Err("Unexpected EOF while parsing public inputs");
-        }
+    while cursor < tx_end {
         let mut pi_buf = [0u8; WORMHOLE_PUBLIC_INPUT_BYTES];
         pi_buf.copy_from_slice(&bytes[cursor..cursor + WORMHOLE_PUBLIC_INPUT_BYTES]);
         public_inputs.push(WormholePublicInputs::from_bytes(&pi_buf));
         cursor += WORMHOLE_PUBLIC_INPUT_BYTES;
     }
 
-    if cursor + 4 > bytes.len() {
+    let proof_len_end = cursor.checked_add(4).ok_or("Proof length offset overflow")?;
+    if proof_len_end > bytes.len() {
         return Err("Missing proof length");
     }
-    let mut proof_len_bytes = [0u8; 4];
-    proof_len_bytes.copy_from_slice(&bytes[cursor..cursor + 4]);
-    cursor += 4;
-    let proof_len = u32::from_le_bytes(proof_len_bytes) as usize;
+    let proof_len = u32::from_le_bytes(
+        bytes[cursor..proof_len_end]
+            .try_into()
+            .map_err(|_| "Missing proof length")?,
+    ) as usize;
+    cursor = proof_len_end;
 
     if proof_len > 10_000_000 {
         return Err("Invalid block: aggregate_proof exceeds 10 MB sanity limit");
     }
-
-    if cursor + proof_len > bytes.len() {
-        return Err("Unexpected EOF while reading aggregate proof");
+    let proof_end = cursor
+        .checked_add(proof_len)
+        .ok_or("Proof payload length overflow")?;
+    if proof_end != bytes.len() {
+        return Err("Block payload has truncated proof or non-canonical trailing bytes");
     }
-    let aggregate_proof = bytes[cursor..cursor + proof_len].to_vec();
 
     Ok(Block {
         header,
         public_inputs,
-        aggregate_proof,
+        aggregate_proof: bytes[cursor..proof_end].to_vec(),
     })
+}
+
+/// Decodes a full Block from canonical binary format. Legacy and v2 layouts are
+/// attempted independently; ambiguous payloads are rejected rather than guessed.
+pub fn decode_block(bytes: &[u8]) -> Result<Block, &'static str> {
+    let v2 = decode_block_with_header_size(bytes, HEADER_SERIALIZED_BYTES);
+    let legacy = decode_block_with_header_size(bytes, LEGACY_HEADER_SERIALIZED_BYTES);
+
+    match (v2, legacy) {
+        (Ok(block), Err(_)) | (Err(_), Ok(block)) => Ok(block),
+        (Ok(_), Ok(_)) => Err("Ambiguous block header encoding; explicit format version required"),
+        (Err(_), Err(_)) => Err("Block payload is not a valid canonical v1 or v2 encoding"),
+    }
 }
 
 #[cfg(test)]
@@ -215,6 +237,16 @@ mod tests {
         assert_eq!(original_block.header, decoded.header);
         assert_eq!(original_block.public_inputs, decoded.public_inputs);
         assert_eq!(original_block.aggregate_proof, decoded.aggregate_proof);
+
+        let mut mismatched_count = encoded.clone();
+        mismatched_count[HEADER_SERIALIZED_BYTES..HEADER_SERIALIZED_BYTES + 4]
+            .copy_from_slice(&0u32.to_le_bytes());
+        assert!(decode_block_with_header_size(&mismatched_count, HEADER_SERIALIZED_BYTES).is_err());
+
+        let mut trailing_data = encoded.clone();
+        trailing_data.push(0x99);
+        assert!(decode_block_with_header_size(&trailing_data, HEADER_SERIALIZED_BYTES).is_err());
+        assert!(decode_block(&trailing_data).is_err());
     }
 }
 

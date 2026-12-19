@@ -1,27 +1,135 @@
-//! Canonical Fork Choice & Cumulative Work Chain Selection
+//! Fork Choice Work Comparison (not a complete consensus validator)
 
 use crate::block::BlockHeader;
-use crate::mining::bits_to_target;
+use crate::mining::{bits_to_target, check_pow, is_valid_compact_target};
 
-/// Computes the approximate 128-bit work represented by a difficulty target.
-pub fn target_to_work(target_bits: u32) -> u128 {
-    let target = bits_to_target(target_bits);
-    // Work = 2^256 / (target + 1)
-    // Approximate by taking top 16 bytes:
-    let mut top_val = 0u128;
-    for i in 0..16 {
-        top_val = (top_val << 8) | (target[i] as u128);
-    }
-    if top_val == 0 {
-        u128::MAX
-    } else {
-        u128::MAX / (top_val + 1)
+/// Exact 320-bit accumulator for chain work. Five little-endian limbs are
+/// sufficient for a 256-bit per-block work value summed over at most u64::MAX
+/// headers. Ordering is numeric, not the array's native lexicographic order.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct ChainWork([u64; 5]);
+
+impl Ord for ChainWork {
+    fn cmp(&self, other: &Self) -> core::cmp::Ordering {
+        for i in (0..5).rev() {
+            match self.0[i].cmp(&other.0[i]) {
+                core::cmp::Ordering::Equal => {}
+                ordering => return ordering,
+            }
+        }
+        core::cmp::Ordering::Equal
     }
 }
 
-/// Maximum allowed reorganization depth in blocks (~8.3 minutes at 5.0-second block cadence).
-/// Reorganizations deeper than this threshold are strictly rejected to ensure finality and protect against 51% history rewrites.
+impl PartialOrd for ChainWork {
+    fn partial_cmp(&self, other: &Self) -> Option<core::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl ChainWork {
+    fn from_target(target: &[u8; 32]) -> Self {
+        let mut value = Self::default();
+        for (i, byte) in target.iter().rev().enumerate() {
+            value.0[i / 8] |= (*byte as u64) << ((i % 8) * 8);
+        }
+        value
+    }
+
+    fn add_one(&mut self) -> bool {
+        for limb in &mut self.0 {
+            let (next, overflow) = limb.overflowing_add(1);
+            *limb = next;
+            if !overflow { return true; }
+        }
+        false
+    }
+
+    fn shift_left_one_and_add_bit(&mut self, bit: u64) {
+        let mut carry = bit;
+        for limb in &mut self.0 {
+            let next_carry = *limb >> 63;
+            *limb = (*limb << 1) | carry;
+            carry = next_carry;
+        }
+        debug_assert_eq!(carry, 0);
+    }
+
+    fn subtract(&mut self, other: &Self) {
+        let mut borrow = false;
+        for i in 0..5 {
+            let (a, b1) = self.0[i].overflowing_sub(other.0[i]);
+            let (b, b2) = a.overflowing_sub(borrow as u64);
+            self.0[i] = b;
+            borrow = b1 || b2;
+        }
+        debug_assert!(!borrow);
+    }
+
+    fn set_bit(&mut self, bit: usize) {
+        self.0[bit / 64] |= 1u64 << (bit % 64);
+    }
+
+    fn checked_add(self, other: Self) -> Option<Self> {
+        let mut result = Self::default();
+        let mut carry = false;
+        for i in 0..5 {
+            let (a, c1) = self.0[i].overflowing_add(other.0[i]);
+            let (b, c2) = a.overflowing_add(carry as u64);
+            result.0[i] = b;
+            carry = c1 || c2;
+        }
+        if carry { None } else { Some(result) }
+    }
+}
+
+/// Computes exact per-block work: floor(2^256 / (target + 1)).
+/// Invalid compact targets contribute no work. The 320-bit long division
+/// explicitly represents the 2^256 numerator without truncation.
+pub fn target_to_work(target_bits: u32) -> ChainWork {
+    if !is_valid_compact_target(target_bits) {
+        return ChainWork::default();
+    }
+
+    let target = bits_to_target(target_bits);
+    let mut divisor = ChainWork::from_target(&target);
+    // Valid compact targets have a clear sign bit and therefore fit below
+    // 2^255; adding one cannot overflow this 320-bit representation.
+    if !divisor.add_one() {
+        return ChainWork::default();
+    }
+
+    let mut remainder = ChainWork::default();
+    let mut quotient = ChainWork::default();
+    // Numerator is exactly 2^256.
+    for bit in (0..320).rev() {
+        remainder.shift_left_one_and_add_bit(if bit == 256 { 1 } else { 0 });
+        if remainder >= divisor {
+            remainder.subtract(&divisor);
+            quotient.set_bit(bit);
+        }
+    }
+    quotient
+}
+
+/// Local policy limit for automatic reorganizations (~8.3 minutes at 5-second blocks).
+/// This is not cryptographic finality and cannot prevent a network partition from
+/// producing divergent locally accepted chains.
 pub const MAX_REORG_DEPTH: u64 = 100;
+
+/// Returns whether a supplied branch is internally linked and has valid compact targets.
+/// The first header may begin at any height; subsequent headers must be consecutive
+/// and each must reference the preceding header hash.
+fn is_well_formed_branch(branch: &[BlockHeader]) -> bool {
+    if branch.iter().any(|header| !is_valid_compact_target(header.target_bits) || !check_pow(header)) {
+        return false;
+    }
+
+    branch.windows(2).all(|pair| {
+        pair[0].height.checked_add(1) == Some(pair[1].height)
+            && pair[1].previous_hash == pair[0].hash()
+    })
+}
 
 /// Evaluates competing chain branches and selects the canonical chain based on cumulative work.
 pub struct ForkChoiceSelector;
@@ -35,18 +143,39 @@ impl ForkChoiceSelector {
         branch_current: &[BlockHeader],
         branch_candidate: &[BlockHeader],
     ) -> Result<bool, &'static str> {
-        let depth = current_tip_height.saturating_sub(fork_height);
+        if fork_height > current_tip_height {
+            return Err("Fork height cannot exceed the current canonical tip");
+        }
+        let depth = current_tip_height - fork_height;
         if depth > MAX_REORG_DEPTH {
-            return Err("Deep reorganization rejected: Reorg depth exceeds consensus finality limit (MAX_REORG_DEPTH = 100)");
+            return Err("Deep reorganization rejected by local policy (MAX_REORG_DEPTH = 100)");
         }
 
         Ok(Self::is_heavier(branch_current, branch_candidate))
     }
 
-    /// Compares two competing branches. Returns true if `branch_b` has strictly more cumulative work than `branch_a`.
+    /// Compares two competing branches. Returns true if `branch_b` has strictly more
+    /// cumulative work than `branch_a`. Invalid compact targets invalidate the
+    /// candidate branch. Cumulative work is compared exactly using 320-bit arithmetic.
     pub fn is_heavier(branch_a: &[BlockHeader], branch_b: &[BlockHeader]) -> bool {
-        let work_a: u128 = branch_a.iter().map(|h| target_to_work(h.target_bits)).sum();
-        let work_b: u128 = branch_b.iter().map(|h| target_to_work(h.target_bits)).sum();
+        if !is_well_formed_branch(branch_a) || !is_well_formed_branch(branch_b) {
+            return false;
+        }
+        if let (Some(a), Some(b)) = (branch_a.first(), branch_b.first()) {
+            if a.height != b.height || a.previous_hash != b.previous_hash {
+                return false;
+            }
+        }
+        let work_a = branch_a.iter().try_fold(ChainWork::default(), |sum, h| {
+            sum.checked_add(target_to_work(h.target_bits))
+        });
+        let work_b = branch_b.iter().try_fold(ChainWork::default(), |sum, h| {
+            sum.checked_add(target_to_work(h.target_bits))
+        });
+        let (Some(work_a), Some(work_b)) = (work_a, work_b) else {
+            // Arithmetic overflow must never produce a chain-selection decision.
+            return false;
+        };
 
         if work_b > work_a {
             true
@@ -61,27 +190,85 @@ impl ForkChoiceSelector {
     /// Finds the fork height where two branches diverge given their headers.
     pub fn find_fork_point(branch_a: &[BlockHeader], branch_b: &[BlockHeader]) -> Option<u64> {
         let min_len = branch_a.len().min(branch_b.len());
-        let mut fork_height = 0;
+        if min_len == 0 {
+            return None;
+        }
+
+        // The common parent of two different height-1 branches is the implicit
+        // genesis block. More generally, branches supplied from a shared
+        // starting height have a common parent when their first headers point
+        // to the same previous hash and have the same height.
+        let first_a = &branch_a[0];
+        let first_b = &branch_b[0];
+        let mut fork_height = if first_a.height == first_b.height
+            && first_a.previous_hash == first_b.previous_hash
+            && first_a.height > 0
+        {
+            Some(first_a.height - 1)
+        } else {
+            None
+        };
 
         for i in 0..min_len {
             if branch_a[i].hash() == branch_b[i].hash() {
-                fork_height = branch_a[i].height;
+                fork_height = Some(branch_a[i].height);
             } else {
                 break;
             }
         }
 
-        Some(fork_height)
+        fork_height
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::INITIAL_TARGET_BITS;
+
+    fn mine_header(mut header: BlockHeader) -> BlockHeader {
+        for _ in 0..1_000_000 {
+            if check_pow(&header) {
+                return header;
+            }
+            header.nonce = header.nonce.wrapping_add(1);
+        }
+        panic!("test header did not meet its proof-of-work target");
+    }
+
+    #[test]
+    fn exact_work_uses_full_target_precision_and_wide_accumulation() {
+        // For 0x207fffff, floor(2^256 / (target + 1)) is exactly 2.
+        let easy = target_to_work(0x207fffff);
+        assert_eq!(easy.0, [2, 0, 0, 0, 0]);
+
+        // A harder target must contribute strictly more exact work.
+        let hard = target_to_work(INITIAL_TARGET_BITS);
+        assert_eq!(hard.0, [8_192, 0, 0, 0, 0]);
+        assert!(hard > easy);
+
+        // The smallest canonical compact target is 1, whose exact work is 2^255.
+        // Summing two such blocks crosses 2^255 and exceeds the old u128 ceiling.
+        let maximum = target_to_work(0x0101_0000);
+        assert_eq!(maximum.0, [0, 0, 0, 1u64 << 63, 0]);
+        let doubled = maximum.checked_add(maximum).expect("wide work addition");
+        assert_eq!(doubled.0, [0, 0, 0, 0, 1]);
+
+        // Accumulation must not saturate at u128 or lose low-order work.
+        let total = (0..10_000).try_fold(ChainWork::default(), |sum, _| {
+            sum.checked_add(easy)
+        }).expect("320-bit work accumulator should not overflow");
+        assert_eq!(total.0, [20_000, 0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn exact_work_rejects_invalid_compact_target() {
+        assert_eq!(target_to_work(0x2100ffff), ChainWork::default());
+    }
 
     #[test]
     fn test_work_computation_and_fork_choice() {
-        let header_easy = BlockHeader {
+        let header_easy = mine_header(BlockHeader {
             previous_hash: [0; 32],
             height: 1,
             timestamp: 1000,
@@ -91,9 +278,9 @@ mod tests {
             coinbase_commitment: [0u8; 32],
             target_bits: 0x207fffff,
             nonce: 0,
-        };
+        });
 
-        let header_hard = BlockHeader {
+        let header_hard = mine_header(BlockHeader {
             previous_hash: [0; 32],
             height: 1,
             timestamp: 1000,
@@ -101,20 +288,142 @@ mod tests {
             transactions_count: 0,
             aggregate_proof_hash: [0; 32],
             coinbase_commitment: [0u8; 32],
-            target_bits: 0x1e07ffff, // Harder target (smaller target value)
+            target_bits: INITIAL_TARGET_BITS, // Harder target than the easy test target
             nonce: 0,
-        };
+        });
 
         let work_easy = target_to_work(header_easy.target_bits);
         let work_hard = target_to_work(header_hard.target_bits);
 
         assert!(work_hard > work_easy, "Harder target must yield more cumulative work");
-        assert!(ForkChoiceSelector::is_heavier(&[header_easy.clone()], &[header_hard.clone()]));
+        assert!(ForkChoiceSelector::is_heavier(std::slice::from_ref(&header_easy), std::slice::from_ref(&header_hard)));
     }
 
     #[test]
-    fn test_deep_reorg_rejection_at_finality_horizon() {
-        let h_a = BlockHeader {
+    fn test_fork_point_recognizes_shared_genesis_parent() {
+        let mut a = BlockHeader {
+            previous_hash: [0x44; 32],
+            height: 1,
+            timestamp: 1000,
+            state_root: [0xA1; 32],
+            transactions_count: 0,
+            aggregate_proof_hash: [0; 32],
+            coinbase_commitment: [0; 32],
+            target_bits: 0x207fffff,
+            nonce: 1,
+        };
+        let mut b = a.clone();
+        a.state_root = [0xA2; 32];
+        b.state_root = [0xB2; 32];
+
+        assert_eq!(ForkChoiceSelector::find_fork_point(&[a], &[b]), Some(0));
+    }
+
+    #[test]
+    fn test_fork_point_recognizes_zero_hash_genesis_parent() {
+        let mut a = BlockHeader {
+            previous_hash: [0; 32],
+            height: 1,
+            timestamp: 1000,
+            state_root: [0xA1; 32],
+            transactions_count: 0,
+            aggregate_proof_hash: [0; 32],
+            coinbase_commitment: [0; 32],
+            target_bits: 0x207fffff,
+            nonce: 0,
+        };
+        let mut b = a.clone();
+        a.state_root = [0xA2; 32];
+        b.state_root = [0xB2; 32];
+
+        assert_eq!(ForkChoiceSelector::find_fork_point(&[a], &[b]), Some(0));
+        assert_eq!(ForkChoiceSelector::find_fork_point(&[], &[]), None);
+    }
+
+    #[test]
+    fn test_fork_point_recognizes_shared_parent_above_genesis() {
+        let mut a = BlockHeader {
+            previous_hash: [0x55; 32],
+            height: 50,
+            timestamp: 1000,
+            state_root: [0xA1; 32],
+            transactions_count: 0,
+            aggregate_proof_hash: [0; 32],
+            coinbase_commitment: [0; 32],
+            target_bits: 0x207fffff,
+            nonce: 1,
+        };
+        let mut b = a.clone();
+        a.state_root = [0xA2; 32];
+        b.state_root = [0xB2; 32];
+
+        assert_eq!(ForkChoiceSelector::find_fork_point(&[a], &[b]), Some(49));
+    }
+
+    #[test]
+    fn test_fork_choice_rejects_disconnected_candidate_headers() {
+        let first = BlockHeader {
+            previous_hash: [0; 32],
+            height: 1,
+            timestamp: 1000,
+            state_root: [1; 32],
+            transactions_count: 0,
+            aggregate_proof_hash: [0; 32],
+            coinbase_commitment: [0; 32],
+            target_bits: 0x207fffff,
+            nonce: 1,
+        };
+        let mut disconnected = first.clone();
+        disconnected.height = 2;
+        disconnected.previous_hash = [0xFF; 32];
+
+        assert!(!ForkChoiceSelector::is_heavier(&[first], &[disconnected]));
+    }
+
+    #[test]
+    fn test_fork_choice_rejects_branches_with_different_starting_parent() {
+        let a = BlockHeader {
+            previous_hash: [1; 32],
+            height: 10,
+            timestamp: 1000,
+            state_root: [1; 32],
+            transactions_count: 0,
+            aggregate_proof_hash: [0; 32],
+            coinbase_commitment: [0; 32],
+            target_bits: 0x207fffff,
+            nonce: 1,
+        };
+        let mut b = a.clone();
+        b.previous_hash = [2; 32];
+        b.target_bits = 0x1e07ffff;
+
+        assert!(!ForkChoiceSelector::is_heavier(&[a], &[b]));
+    }
+
+    #[test]
+    fn test_invalid_compact_target_never_receives_maximum_work() {
+        assert_eq!(target_to_work(0x2100ffff), ChainWork::default());
+
+        let valid = mine_header(BlockHeader {
+            previous_hash: [0; 32],
+            height: 1,
+            timestamp: 1000,
+            state_root: [0; 32],
+            transactions_count: 0,
+            aggregate_proof_hash: [0; 32],
+            coinbase_commitment: [0u8; 32],
+            target_bits: 0x207fffff,
+            nonce: 0,
+        });
+        let mut invalid = valid.clone();
+        invalid.target_bits = 0x2100ffff;
+
+        assert!(!ForkChoiceSelector::is_heavier(&[valid], &[invalid]));
+    }
+
+    #[test]
+    fn test_deep_reorg_rejection_at_local_policy_horizon() {
+        let h_a = mine_header(BlockHeader {
             previous_hash: [0; 32],
             height: 150,
             timestamp: 1000,
@@ -124,8 +433,8 @@ mod tests {
             coinbase_commitment: [0u8; 32],
             target_bits: 0x207fffff,
             nonce: 0,
-        };
-        let h_b = BlockHeader {
+        });
+        let h_b = mine_header(BlockHeader {
             previous_hash: [0; 32],
             height: 150,
             timestamp: 1000,
@@ -133,12 +442,12 @@ mod tests {
             transactions_count: 0,
             aggregate_proof_hash: [0; 32],
             coinbase_commitment: [0u8; 32],
-            target_bits: 0x1e07ffff,
+            target_bits: INITIAL_TARGET_BITS,
             nonce: 0,
-        };
+        });
 
         // Reorg of 50 blocks (< 100) is permitted
-        let valid_reorg = ForkChoiceSelector::should_reorganize(150, 100, &[h_a.clone()], &[h_b.clone()]);
+        let valid_reorg = ForkChoiceSelector::should_reorganize(150, 100, std::slice::from_ref(&h_a), std::slice::from_ref(&h_b));
         assert!(valid_reorg.is_ok());
         assert!(valid_reorg.unwrap());
 
@@ -147,7 +456,39 @@ mod tests {
         assert!(hostile_deep_reorg.is_err());
         assert_eq!(
             hostile_deep_reorg.unwrap_err(),
-            "Deep reorganization rejected: Reorg depth exceeds consensus finality limit (MAX_REORG_DEPTH = 100)"
+            "Deep reorganization rejected by local policy (MAX_REORG_DEPTH = 100)"
         );
     }
+    #[test]
+    fn fork_choice_rejects_fork_height_above_current_tip() {
+        let result = ForkChoiceSelector::should_reorganize(10, 11, &[], &[]);
+        assert_eq!(
+            result,
+            Err("Fork height cannot exceed the current canonical tip")
+        );
+    }
+
+    #[test]
+    fn fork_choice_rejects_header_with_valid_target_but_insufficient_pow() {
+        let mut header = BlockHeader {
+            previous_hash: [0; 32],
+            height: 1,
+            timestamp: 1000,
+            state_root: [0; 32],
+            transactions_count: 0,
+            aggregate_proof_hash: [0; 32],
+            coinbase_commitment: [0; 32],
+            target_bits: 0x1d00ffff,
+            nonce: 0,
+        };
+        assert!(is_valid_compact_target(header.target_bits));
+        assert!(is_valid_compact_target(0x1c00ffff));
+        while check_pow(&header) {
+            header.nonce = header.nonce.wrapping_add(1);
+        }
+        let mut heavier_claim = header.clone();
+        heavier_claim.target_bits = 0x1c00ffff;
+        assert!(!ForkChoiceSelector::is_heavier(&[header], &[heavier_claim]));
+    }
+
 }

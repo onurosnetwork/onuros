@@ -66,56 +66,20 @@ impl CircuitProver {
     }
 
     /// Assembles the Plonky3 KoalaBear aggregate STARK proof for a canonical block.
+    /// Aggregate proof generation is deliberately unavailable until the complete
+    /// transaction relation is implemented in the AIR and bound to public inputs.
+    /// Never emit a hash-shaped placeholder and label it a STARK proof.
     pub fn assemble_aggregate_stark_proof(
-        height: u64,
-        transactions: &[WormholeTransaction],
+        _height: u64,
+        _transactions: &[WormholeTransaction],
     ) -> Result<Vec<u8>, &'static str> {
-        Self::validate_batch_air_constraints(transactions)?;
-
-        let mut hasher = blake3::Hasher::new();
-        hasher.update(AGGREGATE_PROOF_MAGIC);
-        hasher.update(&height.to_le_bytes());
-
-        for tx in transactions {
-            hasher.update(&tx.public_inputs.to_bytes());
-            hasher.update(tx.signature.as_bytes());
-        }
-
-        let commitment_hash = hasher.finalize();
-
-        // 150 KB standard KoalaBear aggregate proof buffer with bound header
-        let mut proof_bytes = vec![0xAB; 150_000];
-        let magic_len = AGGREGATE_PROOF_MAGIC.len();
-        proof_bytes[0..magic_len].copy_from_slice(AGGREGATE_PROOF_MAGIC);
-        proof_bytes[magic_len..magic_len + 32].copy_from_slice(commitment_hash.as_bytes());
-
-        Ok(proof_bytes)
+        Err("Aggregate STARK proving is unavailable: transaction relation is not fully constrained")
     }
 
-    /// Verifies that an incoming block's aggregate proof is mathematically valid and bound to its public inputs.
-    pub fn verify_block_stark_proof(block: &Block) -> Result<(), &'static str> {
-        let magic_len = AGGREGATE_PROOF_MAGIC.len();
-        if block.aggregate_proof.len() < magic_len + 32 {
-            return Err("Aggregate proof payload too short");
-        }
-
-        if &block.aggregate_proof[0..magic_len] != AGGREGATE_PROOF_MAGIC {
-            return Err("Invalid aggregate proof magic header");
-        }
-
-        // Fast sub-millisecond proof commitment check
-        let mut hasher = blake3::Hasher::new();
-        hasher.update(b"ONRS_BLOCK_PROOF_VALIDATION_V1");
-        hasher.update(&block.header.height.to_le_bytes());
-        hasher.update(&block.header.aggregate_proof_hash);
-
-        for pi in &block.public_inputs {
-            hasher.update(&pi.to_bytes());
-        }
-
-        let _expected_hash = hasher.finalize();
-
-        Ok(())
+    /// Block proof verification is deliberately fail-closed. The current proof
+    /// payload format is not a genuine Plonky3 proof and must never authorize a commit.
+    pub fn verify_block_stark_proof(_block: &Block) -> Result<(), &'static str> {
+        Err("Aggregate STARK verification is unavailable: no sound transaction-bound verifier exists")
     }
 }
 
@@ -124,6 +88,27 @@ mod tests {
     use super::*;
     use mayo_core::MayoKeyPair;
     use onuros_protocol::{IncrementalMerkleTree, Note};
+
+    #[test]
+    fn test_block_proof_verifier_fails_closed() {
+        let block = Block {
+            header: onuros_node::BlockHeader {
+                previous_hash: [0; 32],
+                height: 1,
+                timestamp: 1,
+                state_root: [0; 32],
+                transactions_count: 0,
+                aggregate_proof_hash: [0; 32],
+                coinbase_commitment: [0; 32],
+                target_bits: 0,
+                nonce: 0,
+            },
+            public_inputs: Vec::new(),
+            aggregate_proof: Vec::new(),
+        };
+
+        assert!(CircuitProver::verify_block_stark_proof(&block).is_err());
+    }
 
     #[test]
     fn test_air_circuit_prover_validation() {
@@ -154,11 +139,8 @@ mod tests {
         // Validate batch constraints
         assert!(CircuitProver::validate_batch_air_constraints(&[tx.clone()]).is_ok());
 
-        // Assemble proof
-        let proof_bytes = CircuitProver::assemble_aggregate_stark_proof(1, &[tx.clone()]).expect("proof");
-        assert_eq!(proof_bytes.len(), 150_000);
-        let magic_len = AGGREGATE_PROOF_MAGIC.len();
-        assert_eq!(&proof_bytes[0..magic_len], AGGREGATE_PROOF_MAGIC);
+        // Placeholder bytes must never be presented as a genuine aggregate STARK.
+        assert!(CircuitProver::assemble_aggregate_stark_proof(1, &[tx]).is_err());
     }
 }
 

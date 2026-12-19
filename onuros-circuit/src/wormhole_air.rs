@@ -153,8 +153,31 @@ impl<AB: AirBuilder> Air<AB> for MultiSlotTransitionAir {
         builder
             .when_transition()
             .when(is_active)
-            .when(not_final)
+            .when(not_final.clone())
             .assert_eq(next_acc, acc + in_val - out_val);
+
+        // Active rows must form one contiguous prefix. The final active row
+        // must carry the terminal marker, and a terminal marker cannot appear
+        // before another active row.
+        builder
+            .when_transition()
+            .when(is_active)
+            .when(not_final)
+            .assert_eq(next[4], AB::Expr::ONE);
+        builder
+            .when_transition()
+            .when(is_active)
+            .when(is_final)
+            .assert_eq(next[4], AB::Expr::ZERO);
+        builder
+            .when_transition()
+            .when(is_active)
+            .when(AB::Expr::ONE - next[4])
+            .assert_eq(is_final, AB::Expr::ONE);
+        builder
+            .when_transition()
+            .when(is_final)
+            .assert_eq(next[4], AB::Expr::ZERO);
 
         // When final: current balance must equal fee
         builder
