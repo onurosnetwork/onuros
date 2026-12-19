@@ -187,6 +187,19 @@ impl WormholeStore {
                 .value().try_into()
                 .map_err(|_| StorageError::InconsistentState("invalid state root metadata"))?;
 
+            // Never extend a persisted tree whose root node disagrees with the
+            // committed root metadata. Otherwise an append could build on corrupted
+            // sibling nodes and bless the resulting inconsistent state with a new root.
+            let stored_tree_root = nodes_tab
+                .get(encode_node_key(MERKLE_DEPTH as u8, 0))?
+                .map(|entry| *entry.value())
+                .unwrap_or_else(|| self.state_tree.zero_root());
+            if stored_tree_root != prior_state_root {
+                return Err(StorageError::InconsistentState(
+                    "Merkle root node does not match state root metadata",
+                ));
+            }
+
             let prior_note_count_bytes: [u8; 8] = meta_tab.get(META_NOTE_COUNT)?
                 .ok_or(StorageError::InconsistentState("missing note count metadata"))?
                 .value().try_into()
@@ -2091,6 +2104,49 @@ mod tests {
         assert!(store.is_nullifier_spent(&[0x71; 32]).unwrap());
         assert!(!store.is_nullifier_spent(&[0x99; 32]).unwrap());
         assert!(store.get_block_by_height(1).unwrap().is_some());
+    }
+
+    #[test]
+    fn refuses_to_extend_state_when_persisted_merkle_root_is_corrupt() {
+        let store = WormholeStore::open_ephemeral().expect("open store");
+        let original_root = store.get_state_root().expect("state root");
+
+        {
+            let write_tx = store.db.begin_write().expect("begin corruption transaction");
+            {
+                let mut nodes = write_tx.open_table(MERKLE_NODES_TABLE).expect("nodes table");
+                nodes
+                    .insert(encode_node_key(MERKLE_DEPTH as u8, 0), &[0xAA; 32])
+                    .expect("corrupt stored root");
+            }
+            write_tx.commit().expect("commit corruption fixture");
+        }
+
+        let block = Block {
+            header: BlockHeader {
+                previous_hash: [0; 32],
+                height: 1,
+                timestamp: 1_700_000_005,
+                state_root: original_root,
+                transactions_count: 0,
+                aggregate_proof_hash: [0; 32],
+                coinbase_commitment: [0; 32],
+                target_bits: 0x1f07ffff,
+                nonce: 1,
+            },
+            public_inputs: vec![],
+            aggregate_proof: vec![],
+        };
+
+        assert!(matches!(
+            store.commit_block(&block),
+            Err(StorageError::InconsistentState(
+                "Merkle root node does not match state root metadata"
+            ))
+        ));
+        assert_eq!(store.get_chain_tip().expect("tip"), None);
+        assert_eq!(store.get_state_root().expect("metadata root"), original_root);
+        assert!(store.get_block_by_height(1).expect("block lookup").is_none());
     }
 
     #[test]
