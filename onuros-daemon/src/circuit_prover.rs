@@ -143,12 +143,35 @@ mod tests {
         // Validate batch constraints for an unlocked input.
         assert!(CircuitProver::validate_batch_air_constraints(&[tx.clone()]).is_ok());
 
-        // The MTP-less compatibility API must fail closed for a time-locked
-        // note instead of passing u64::MAX and implicitly unlocking it.
-        let mut locked_tx = tx.clone();
-        locked_tx.input_note.unlock_timestamp = 1;
+        // Build a genuinely time-locked transaction so integrity/signature
+        // checks remain valid and this regression specifically exercises MTP.
+        let locked_input = Note::with_timelock(
+            sender.public_key.address(),
+            1_000_000,
+            [0x44; 32],
+            1,
+        );
+        let locked_leaf = tree.append(locked_input.commitment());
+        let locked_root = tree.root();
+        let locked_proof = tree.prove(locked_leaf).expect("locked input proof");
+        let locked_output = Note::new(recip.public_key.address(), 900_000, [0x55; 32]);
+        let locked_tx = WormholeTransaction::create(
+            &sender,
+            [0x66; 32],
+            locked_input,
+            locked_proof,
+            locked_root,
+            locked_output,
+            onuros_protocol::MINIMUM_TX_FEE,
+            &mut rng,
+        )
+        .expect("locked tx");
+
+        // The MTP-less compatibility API must reject this valid locked spend;
+        // the explicit API accepts it only at/after its unlock timestamp.
         assert!(CircuitProver::validate_batch_air_constraints(&[locked_tx.clone()]).is_err());
-        assert!(CircuitProver::validate_batch_air_constraints_with_mtp(&[locked_tx], 1).is_ok());
+        assert!(CircuitProver::validate_batch_air_constraints_with_mtp(&[locked_tx.clone()], 1).is_ok());
+        assert!(CircuitProver::validate_batch_air_constraints_with_mtp(&[locked_tx], 0).is_err());
 
         // Placeholder bytes must never be presented as a genuine aggregate STARK.
         assert!(CircuitProver::assemble_aggregate_stark_proof(1, &[tx]).is_err());
