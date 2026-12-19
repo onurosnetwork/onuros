@@ -23,7 +23,10 @@ pub fn encode_header(header: &BlockHeader) -> [u8; HEADER_SERIALIZED_BYTES] {
 
 /// Decodes a BlockHeader from canonical bytes (supports both 160-byte v2 and legacy 128-byte v1 headers).
 pub fn decode_header(buf: &[u8]) -> Result<BlockHeader, &'static str> {
-    if buf.len() >= HEADER_SERIALIZED_BYTES {
+    // Header decoding is a canonical boundary: accepting a valid prefix with
+    // trailing bytes makes format detection ambiguous and can cause callers
+    // to validate bytes different from those they actually received.
+    if buf.len() == HEADER_SERIALIZED_BYTES {
         let mut previous_hash = [0u8; 32];
         let mut state_root = [0u8; 32];
         let mut aggregate_proof_hash = [0u8; 32];
@@ -55,7 +58,7 @@ pub fn decode_header(buf: &[u8]) -> Result<BlockHeader, &'static str> {
             target_bits: u32::from_le_bytes(tb_bytes),
             nonce: u64::from_le_bytes(n_bytes),
         })
-    } else if buf.len() >= LEGACY_HEADER_SERIALIZED_BYTES {
+    } else if buf.len() == LEGACY_HEADER_SERIALIZED_BYTES {
         let mut previous_hash = [0u8; 32];
         let mut state_root = [0u8; 32];
         let mut aggregate_proof_hash = [0u8; 32];
@@ -86,7 +89,7 @@ pub fn decode_header(buf: &[u8]) -> Result<BlockHeader, &'static str> {
             nonce: u64::from_le_bytes(n_bytes),
         })
     } else {
-        Err("Header buffer too short")
+        Err("Header buffer must be exactly 128 legacy bytes or 160 v2 bytes")
     }
 }
 
@@ -202,6 +205,35 @@ pub fn decode_block(bytes: &[u8]) -> Result<Block, &'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn header_decoder_rejects_trailing_and_noncanonical_lengths() {
+        let header = BlockHeader {
+            previous_hash: [0x11; 32],
+            height: 7,
+            timestamp: 1_700_000_000,
+            state_root: [0x22; 32],
+            transactions_count: 0,
+            aggregate_proof_hash: [0x33; 32],
+            coinbase_commitment: [0x44; 32],
+            target_bits: 0x1f07ffff,
+            nonce: 9,
+        };
+        let encoded = encode_header(&header);
+        assert_eq!(decode_header(&encoded).unwrap(), header);
+
+        let mut with_trailing = encoded.to_vec();
+        with_trailing.push(0);
+        assert!(decode_header(&with_trailing).is_err());
+
+        assert!(decode_header(&encoded[..HEADER_SERIALIZED_BYTES - 1]).is_err());
+        assert!(decode_header(&encoded[..LEGACY_HEADER_SERIALIZED_BYTES]).is_ok());
+
+        let mut unsupported = vec![0u8; LEGACY_HEADER_SERIALIZED_BYTES + 1];
+        assert!(decode_header(&unsupported).is_err());
+        unsupported.resize(HEADER_SERIALIZED_BYTES + 1, 0);
+        assert!(decode_header(&unsupported).is_err());
+    }
 
     #[test]
     fn test_block_encoding_roundtrip() {
