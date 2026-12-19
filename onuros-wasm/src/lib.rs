@@ -100,30 +100,32 @@ pub extern "C" fn verify_current_tip_checkpoint(
     0
 }
 
-/// Converts compact target bits into a 256-bit target threshold: `[u8; 32]`.
-fn bits_to_target(bits: u32) -> [u8; 32] {
+/// Converts a positive, non-zero compact target into a 256-bit threshold.
+/// Invalid exponents, zero mantissas, and negative compact encodings are rejected.
+fn bits_to_target(bits: u32) -> Option<[u8; 32]> {
     let mut target = [0u8; 32];
     let exponent = (bits >> 24) as usize;
+    let compact_word = bits & 0x00ff_ffff;
     let mantissa = bits & 0x007f_ffff;
+
+    if compact_word & 0x0080_0000 != 0 || mantissa == 0 || exponent == 0 || exponent > 32 {
+        return None;
+    }
 
     if exponent <= 3 {
         let val = mantissa >> (8 * (3 - exponent));
+        if val == 0 { return None; }
         target[31] = (val & 0xFF) as u8;
         target[30] = ((val >> 8) & 0xFF) as u8;
         target[29] = ((val >> 16) & 0xFF) as u8;
-    } else if exponent <= 32 {
+    } else {
         let offset = 32 - exponent;
         target[offset] = ((mantissa >> 16) & 0xFF) as u8;
-        if offset + 1 < 32 {
-            target[offset + 1] = ((mantissa >> 8) & 0xFF) as u8;
-        }
-        if offset + 2 < 32 {
-            target[offset + 2] = (mantissa & 0xFF) as u8;
-        }
-    } else {
-        target = [0xFF; 32];
+        target[offset + 1] = ((mantissa >> 8) & 0xFF) as u8;
+        target[offset + 2] = (mantissa & 0xFF) as u8;
     }
-    target
+
+    if target == [0; 32] { None } else { Some(target) }
 }
 
 /// Accelerates PoW mining directly inside WebAssembly.
@@ -141,7 +143,7 @@ pub extern "C" fn mine_pow_chunk(
     }
 
     let header = unsafe { std::slice::from_raw_parts_mut(header_ptr, 160) };
-    let target = bits_to_target(target_bits);
+    let target = match bits_to_target(target_bits) {\n        Some(target) => target,\n        None => return 0,\n    };
     
     let mut nonce = start_nonce;
     // Skip 0 to use it as a "not found" sentinel
@@ -410,6 +412,29 @@ pub extern "C" fn wasm_wallet_filter_matches(filter_ptr: *const u8, cm_ptr: *con
 #[cfg(test)]
 mod fail_closed_verifier_tests {
     use super::*;
+
+    #[test]
+    fn compact_target_rejects_zero_negative_and_oversized_encodings() {
+        assert!(bits_to_target(0x0000_0000).is_none());
+        assert!(bits_to_target(0x1f00_0000).is_none());
+        assert!(bits_to_target(0x1f80_ffff).is_none());
+        assert!(bits_to_target(0x2100_ffff).is_none());
+        assert!(bits_to_target(0x0100_0001).is_none());
+    }
+
+    #[test]
+    fn compact_target_accepts_valid_positive_target() {
+        let target = bits_to_target(0x1f07_ffff).expect("valid target");
+        assert_ne!(target, [0; 32]);
+        assert_ne!(target, [0xff; 32]);
+    }
+
+    #[test]
+    fn wasm_pow_chunk_rejects_invalid_compact_target() {
+        let mut header = [0u8; 160];
+        assert_eq!(mine_pow_chunk(header.as_mut_ptr(), 0x2100_ffff, 1, 100), 0);
+        assert_eq!(mine_pow_chunk(header.as_mut_ptr(), 0x1f80_ffff, 1, 100), 0);
+    }
 
     #[test]
     fn wasm_innocence_verifier_rejects_nonempty_placeholder_artifact() {
