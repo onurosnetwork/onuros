@@ -12,6 +12,11 @@ pub struct MerkleProof {
 impl MerkleProof {
     /// Verifies that `leaf` belongs to the tree with the given `expected_root`.
     pub fn verify(&self, leaf: &[u8; 32], expected_root: &[u8; 32]) -> bool {
+        // A 32-level path authenticates only indices in [0, 2^32).
+        // Higher bits would otherwise be silently ignored by the path walk.
+        if self.leaf_index >= (1u64 << MERKLE_DEPTH) {
+            return false;
+        }
         let mut current = *leaf;
         for (i, sibling) in self.siblings.iter().enumerate() {
             let is_right = ((self.leaf_index >> i) & 1) == 1;
@@ -156,6 +161,21 @@ mod tests {
         assert_eq!(tree.try_append([0x11; 32]), Ok(0));
         assert_eq!(tree.try_append([0x22; 32]), Ok(1));
         assert_eq!(tree.leaves.len(), 2);
+    }
+
+    #[test]
+    fn proof_verifier_rejects_indices_outside_fixed_depth_capacity() {
+        let mut tree = IncrementalMerkleTree::new();
+        let leaf = [0xA5; 32];
+        tree.try_append(leaf).expect("append");
+        let root = tree.root();
+        let mut proof = tree.prove(0).expect("proof");
+        assert!(proof.verify(&leaf, &root));
+
+        proof.leaf_index = 1u64 << MERKLE_DEPTH;
+        assert!(!proof.verify(&leaf, &root));
+        proof.leaf_index = u64::MAX;
+        assert!(!proof.verify(&leaf, &root));
     }
 
     #[test]
