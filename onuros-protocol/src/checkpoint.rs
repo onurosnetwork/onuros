@@ -41,7 +41,8 @@ impl CheckpointProof {
         Err("Recursive checkpoint verification is unavailable: no sound proof verifier is implemented")
     }
 
-    /// Creates a verified checkpoint proof for a block range.
+    /// Creates a synthetic checkpoint fixture for tests and serialization only.
+    /// The generated placeholder bytes are not a STARK proof and are never verifiable.
     pub fn create(
         start_height: u64,
         end_height: u64,
@@ -76,12 +77,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_checkpoint_proof_verification() {
+    fn synthetic_checkpoint_fixture_never_verifies_as_consensus_proof() {
         let cp = CheckpointProof::create(0, 10_000, [0x11; 32], [0x99; 32], [0xAA; 32], 500_000);
-        assert!(cp.verify_checkpoint().is_ok());
+        assert!(cp.verify_checkpoint().is_err());
 
-        // Tamper with final state root
-        let mut tampered = cp.clone();
+        // Changing any statement field cannot turn placeholder bytes into a proof.
+        let mut tampered = cp;
         tampered.final_state_root[0] ^= 0xFF;
         assert!(tampered.verify_checkpoint().is_err());
     }
