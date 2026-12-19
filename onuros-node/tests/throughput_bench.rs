@@ -6,7 +6,6 @@ use onuros_protocol::{IncrementalMerkleTree, Note, WormholeTransaction};
 #[test]
 fn bench_wormhole_full_scale_capacity() {
     let mut rng = rand::rng();
-    let mut state_tree = IncrementalMerkleTree::new();
 
     println!("\n================================================================================");
     println!("       WORMHOLE CHAIN CAPACITY & SCALE BENCHMARK (MAYO-3 + KOALABEAR)");
@@ -16,30 +15,43 @@ fn bench_wormhole_full_scale_capacity() {
     let test_scales = [371, 1_000, 3_000, 6_000, 8_000];
 
     for &count in &test_scales {
-        let mut block_aggregator = BlockAggregator::new(state_tree.clone());
-
-        // Build mock transactions for scale testing
+        // Every transaction spends a distinct pre-existing note. Populate the
+        // complete pre-state first so all proofs and anchors refer to the same
+        // canonical root that the aggregator will validate.
         let sender = MayoKeyPair::generate(&mut rng).expect("sender keygen");
-        let recip = MayoKeyPair::generate(&mut rng).expect("recip keygen");
-        let initial_note = Note::new(sender.public_key.address(), 1_000_000, [0x01; 32]);
-        let leaf = state_tree.append(initial_note.commitment());
+        let recip = MayoKeyPair::generate(&mut rng).expect("recipient keygen");
+        let mut state_tree = IncrementalMerkleTree::new();
+        let mut inputs = Vec::with_capacity(count);
+
+        for i in 0..count {
+            let mut blinding = [0u8; 32];
+            blinding[..8].copy_from_slice(&(i as u64).to_le_bytes());
+            let note = Note::new(sender.public_key.address(), 1_000_000, blinding);
+            let leaf = state_tree.append(note.commitment());
+            inputs.push((note, leaf));
+        }
+
         let root = state_tree.root();
-        let proof = state_tree.prove(leaf).expect("proof");
+        let proofs = inputs
+            .iter()
+            .map(|(_, leaf)| state_tree.prove(*leaf).expect("input membership proof"))
+            .collect::<Vec<_>>();
+        let mut block_aggregator = BlockAggregator::new(state_tree);
 
         let mut txs = Vec::with_capacity(count);
-        for i in 0..count {
+        for (i, ((initial_note, _), proof)) in inputs.into_iter().zip(proofs).enumerate() {
             let mut unique_secret = [0u8; 32];
-            unique_secret[0..8].copy_from_slice(&(i as u64).to_le_bytes());
+            unique_secret[..8].copy_from_slice(&(i as u64).to_le_bytes());
 
-            let mut unique_blinding = [0u8; 32];
-            unique_blinding[0..8].copy_from_slice(&((i + 1) as u64).to_le_bytes());
-            let out_note = Note::new(recip.public_key.address(), 900_000, unique_blinding);
+            let mut output_blinding = [0u8; 32];
+            output_blinding[..8].copy_from_slice(&((i + 1) as u64).to_le_bytes());
+            let out_note = Note::new(recip.public_key.address(), 900_000, output_blinding);
 
             let tx = WormholeTransaction::create(
                 &sender,
                 unique_secret,
-                initial_note.clone(),
-                proof.clone(),
+                initial_note,
+                proof,
                 root,
                 out_note,
                 onuros_protocol::MINIMUM_TX_FEE,
@@ -51,7 +63,7 @@ fn bench_wormhole_full_scale_capacity() {
 
         let start_agg = Instant::now();
         let block = block_aggregator
-            .build_block_from_transactions(&txs, 1700000000)
+            .build_block_from_transactions(&txs, 1_700_000_000)
             .expect("block build");
         let agg_time = start_agg.elapsed();
 
@@ -80,4 +92,3 @@ fn bench_wormhole_full_scale_capacity() {
 
     println!("================================================================================\n");
 }
-
