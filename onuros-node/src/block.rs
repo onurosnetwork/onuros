@@ -34,8 +34,11 @@ impl BlockHeader {
     }
 }
 
-/// A complete Wormhole consensus block:
-/// Contains 1 single aggregate STARK proof + N 112-byte public inputs.
+/// Block payload data model: a header, public inputs, and proof bytes.
+///
+/// This structure alone does not establish consensus validity. Callers must use
+/// the daemon's full consensus-admission boundary before persisting or relaying it;
+/// placeholder or unverified proof bytes are not evidence of a valid block.
 #[derive(Clone, Debug)]
 pub struct Block {
     pub header: BlockHeader,
