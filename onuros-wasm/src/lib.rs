@@ -277,6 +277,18 @@ pub extern "C" fn wasm_wallet_create_transfer(json_ptr: *const u8, json_len: usi
         Err(e) => return string_to_ptr(format!("{{\"error\":\"JSON parse error: {}\"}}", e)),
     };
 
+    if req.is_gasless {
+        return string_to_ptr("{\"error\":\"Gasless transfers are disabled: no consensus-safe Hash-for-Gas field exists\"}".to_string());
+    }
+    if req.merkle_siblings_hex.len() != onuros_protocol::MERKLE_DEPTH {
+        return string_to_ptr("{\"error\":\"Invalid Merkle proof depth\"}".to_string());
+    }
+    if onuros_protocol::MERKLE_DEPTH < 64
+        && req.merkle_leaf_index >= (1u64 << onuros_protocol::MERKLE_DEPTH)
+    {
+        return string_to_ptr("{\"error\":\"Merkle leaf index exceeds tree capacity\"}".to_string());
+    }
+
     let entropy_bytes = match hex::decode(&req.entropy_hex) {
         Ok(b) if b.len() == 32 => b,
         _ => return string_to_ptr("{\"error\":\"Invalid entropy hex\"}".to_string()),
@@ -330,7 +342,7 @@ pub extern "C" fn wasm_wallet_create_transfer(json_ptr: *const u8, json_len: usi
     anchor.copy_from_slice(&anchor_b);
 
     let mut siblings = [[0u8; 32]; onuros_protocol::MERKLE_DEPTH];
-    for (i, sib_hex) in req.merkle_siblings_hex.iter().enumerate().take(onuros_protocol::MERKLE_DEPTH) {
+    for (i, sib_hex) in req.merkle_siblings_hex.iter().enumerate() {
         let b = match hex::decode(sib_hex) {
             Ok(b) if b.len() == 32 => b,
             _ => return string_to_ptr("{\"error\":\"Invalid sibling hex\"}".to_string()),
@@ -370,6 +382,10 @@ pub extern "C" fn wasm_wallet_create_transfer(json_ptr: *const u8, json_len: usi
         Ok(t) => t,
         Err(e) => return string_to_ptr(format!("{{\"error\":\"Transfer error: {}\"}}", e)),
     };
+
+    if let Err(e) = tx.verify_integrity() {
+        return string_to_ptr(format!("{{\"error\":\"Transfer validation failed: {}\"}}", e));
+    }
 
     let submit_payload = serde_json::json!({
         "public_inputs_hex": hex::encode(tx.public_inputs.to_bytes()),
@@ -434,6 +450,37 @@ mod fail_closed_verifier_tests {
         let mut header = [0u8; 160];
         assert_eq!(mine_pow_chunk(header.as_mut_ptr(), 0x2100_ffff, 1, 100), 0);
         assert_eq!(mine_pow_chunk(header.as_mut_ptr(), 0x1f80_ffff, 1, 100), 0);
+    }
+
+    #[test]
+    fn wasm_transfer_rejects_gasless_request_and_wrong_merkle_depth() {
+        let req = WasmTransferRequestDto {
+            entropy_hex: "00".repeat(32),
+            input_value: 1_000_000,
+            input_blinding_hex: "11".repeat(32),
+            spending_secret_hex: "22".repeat(32),
+            merkle_leaf_index: 0,
+            anchor_hex: "33".repeat(32),
+            merkle_siblings_hex: vec![],
+            recipient_address: format!("ONRS_{}", "44".repeat(32)),
+            amount: 900_000,
+            is_gasless: true,
+        };
+        let json = serde_json::to_vec(&req).expect("serialize request");
+        let ptr = wasm_wallet_create_transfer(json.as_ptr(), json.len());
+        let response = unsafe { std::ffi::CStr::from_ptr(ptr as *const std::ffi::c_char) }
+            .to_str().expect("response UTF-8").to_owned();
+        free_string(ptr);
+        assert!(response.contains("Gasless transfers are disabled"));
+
+        let mut req = req;
+        req.is_gasless = false;
+        let json = serde_json::to_vec(&req).expect("serialize request");
+        let ptr = wasm_wallet_create_transfer(json.as_ptr(), json.len());
+        let response = unsafe { std::ffi::CStr::from_ptr(ptr as *const std::ffi::c_char) }
+            .to_str().expect("response UTF-8").to_owned();
+        free_string(ptr);
+        assert!(response.contains("Invalid Merkle proof depth"));
     }
 
     #[test]
