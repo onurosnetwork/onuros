@@ -143,7 +143,10 @@ pub extern "C" fn mine_pow_chunk(
     }
 
     let header = unsafe { std::slice::from_raw_parts_mut(header_ptr, 160) };
-    let target = match bits_to_target(target_bits) {\n        Some(target) => target,\n        None => return 0,\n    };
+    let target = match bits_to_target(target_bits) {
+        Some(target) => target,
+        None => return 0,
+    };
     
     let mut nonce = start_nonce;
     // Skip 0 to use it as a "not found" sentinel
