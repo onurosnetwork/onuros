@@ -36,6 +36,14 @@ struct StratumNotification {
     params: Vec<serde_json::Value>,
 }
 
+/// Parses a Stratum payout address. Only an exact 32-byte hexadecimal address is accepted.
+fn parse_miner_address(value: &str) -> Option<MayoAddress> {
+    let hex_str = value.strip_prefix("ONRS_").unwrap_or(value);
+    let bytes = hex::decode(hex_str).ok()?;
+    let address: [u8; 32] = bytes.try_into().ok()?;
+    Some(MayoAddress(address))
+}
+
 pub struct StratumServer {
     bind_addr: String,
     template_manager: Arc<TemplateManager>,
@@ -130,35 +138,29 @@ impl StratumServer {
                 }
 
                 "mining.authorize" => {
-                    // params: [username/address, password]
-                    let is_valid = true;
-                    if let Some(user_val) = req.params.first().and_then(|v| v.as_str()) {
-                        worker_name = user_val.to_string();
-                        // Parse ONRS_ address if provided
-                        let hex_str = if user_val.starts_with("ONRS_") {
-                            &user_val[5..]
-                        } else {
-                            user_val
+                    // Stratum username is the payout address. Reject malformed or
+                    // truncated values rather than inventing a payout destination.
+                    let parsed = req.params.first().and_then(|value| value.as_str())
+                        .and_then(parse_miner_address);
+                    let Some(address) = parsed else {
+                        let res = StratumResponse {
+                            id: req.id,
+                            result: Some(serde_json::json!(false)),
+                            error: Some(serde_json::json!([20, "Invalid ONRS payout address: expected exactly 32 hexadecimal bytes", null])),
                         };
-
-                        if let Ok(bytes) = hex::decode(hex_str) {
-                            if bytes.len() >= 32 {
-                                let mut addr = [0u8; 32];
-                                addr.copy_from_slice(&bytes[..32]);
-                                authenticated_address = Some(MayoAddress(addr));
-                            }
+                        if let Ok(mut json) = serde_json::to_string(&res) {
+                            json.push('\n');
+                            let _ = writer.write_all(json.as_bytes()).await;
                         }
-                    }
-
-                    if authenticated_address.is_none() {
-                        // Fallback deterministic address derived from worker name
-                        let hash = blake3::hash(worker_name.as_bytes());
-                        authenticated_address = Some(MayoAddress(*hash.as_bytes()));
-                    }
+                        continue;
+                    };
+                    worker_name = req.params.first().and_then(|value| value.as_str())
+                        .unwrap_or("worker").to_string();
+                    authenticated_address = Some(address);
 
                     let res = StratumResponse {
                         id: req.id,
-                        result: Some(serde_json::json!(is_valid)),
+                        result: Some(serde_json::json!(true)),
                         error: None,
                     };
                     if let Ok(mut json) = serde_json::to_string(&res) {
@@ -204,6 +206,19 @@ impl StratumServer {
                 }
 
                 "mining.submit" => {
+                    // Shares cannot be credited until mining.authorize accepts a payout address.
+                    let Some(miner_addr) = authenticated_address else {
+                        let res = StratumResponse {
+                            id: req.id,
+                            result: Some(serde_json::json!(false)),
+                            error: Some(serde_json::json!([24, "Worker is not authorized", null])),
+                        };
+                        if let Ok(mut json) = serde_json::to_string(&res) {
+                            json.push('\n');
+                            let _ = writer.write_all(json.as_bytes()).await;
+                        }
+                        continue;
+                    };
                     // params: [worker_name, job_id, extranonce2, ntime, nonce]
                     let job_id_str = req.params.get(1).and_then(|v| v.as_str()).unwrap_or("");
                     let version: u64 = if job_id_str.starts_with("job_") {
@@ -223,11 +238,6 @@ impl StratumServer {
                     } else {
                         0
                     };
-
-                    let miner_addr = authenticated_address.unwrap_or_else(|| {
-                        let hash = blake3::hash(worker_name.as_bytes());
-                        MayoAddress(*hash.as_bytes())
-                    });
 
                     // Random deterministic blinding per submission
                     let blinding = *blake3::hash(&nonce.to_le_bytes()).as_bytes();
@@ -322,5 +332,19 @@ impl StratumServer {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod stratum_address_tests {
+    use super::parse_miner_address;
+
+    #[test]
+    fn payout_address_requires_exactly_32_hex_bytes() {
+        assert!(parse_miner_address(&format!("ONRS_{}", "ab".repeat(32))).is_some());
+        assert!(parse_miner_address(&"cd".repeat(32)).is_some());
+        assert!(parse_miner_address("not-an-address").is_none());
+        assert!(parse_miner_address(&"ef".repeat(31)).is_none());
+        assert!(parse_miner_address(&"ef".repeat(33)).is_none());
     }
 }
