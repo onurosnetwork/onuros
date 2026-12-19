@@ -1,6 +1,5 @@
 //! Circuit Wiring & STARK Proof Verification Interface
 
-use p3_koala_bear::KoalaBear;
 use onuros_circuit::field_adapter::gf16_to_koala;
 use onuros_circuit::mayo_air::MayoEvaluationAir;
 use onuros_circuit::wormhole_air::WormholeTransitionAir;
@@ -38,13 +37,15 @@ impl CircuitProver {
             tx.check_timelock(median_time_past)
                 .map_err(|_| "Plonky3 AIR constraint violation: Note spent before unlock_timestamp")?;
 
-            // 3. Explicit AIR Constraint Validation: Balance conservation in KoalaBear
-            let in_val = KoalaBear::new((tx.input_note.value % KOALABEAR_MODULUS) as u32);
-            let out_val = KoalaBear::new((tx.output_note.value % KOALABEAR_MODULUS) as u32);
-            let fee_val = KoalaBear::new((tx.public_inputs.fee % KOALABEAR_MODULUS) as u32);
-
-            if in_val != out_val + fee_val {
-                return Err("AIR balance conservation violation in KoalaBear field");
+            // 3. Enforce balance conservation over the protocol's full u64
+            // amount domain. Reducing values modulo the AIR field can make
+            // distinct integer amounts appear equal and is not a substitute
+            // for the transaction relation's integer range constraints.
+            let expected_input = tx.output_note.value
+                .checked_add(tx.public_inputs.fee)
+                .ok_or("Transaction balance overflow")?;
+            if tx.input_note.value != expected_input {
+                return Err("Transaction balance conservation violation");
             }
 
             // 4. Explicit AIR Constraint Validation: First 8 nibbles of signature in GF16
