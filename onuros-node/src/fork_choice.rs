@@ -194,6 +194,52 @@ impl ForkChoiceSelector {
         }
     }
 
+    /// Compares branches only after validating every candidate header against
+    /// the same canonical predecessor context and then against its accepted
+    /// predecessors within that branch. Unlike `is_heavier`, this enforces
+    /// expected DAA targets, parent/height continuity, MTP, future drift, and PoW.
+    ///
+    /// This remains header-only fork-choice validation; callers must separately
+    /// validate transaction proofs, reward rules, network identity, and state roots.
+    pub fn is_heavier_with_context(
+        branch_a: &[BlockHeader],
+        branch_b: &[BlockHeader],
+        canonical_history: &[BlockHeader],
+        current_time: u64,
+    ) -> Result<bool, &'static str> {
+        if branch_a.is_empty() || branch_b.is_empty() {
+            return Err("Both candidate branches must be non-empty");
+        }
+        if canonical_history.is_empty() {
+            return Err("Canonical predecessor context is required");
+        }
+        if branch_a[0].height != branch_b[0].height
+            || branch_a[0].previous_hash != branch_b[0].previous_hash
+        {
+            return Err("Candidate branches do not share the same fork parent");
+        }
+
+        fn validate_branch(
+            branch: &[BlockHeader],
+            canonical_history: &[BlockHeader],
+            current_time: u64,
+        ) -> Result<(), &'static str> {
+            let mut history = canonical_history.to_vec();
+            for header in branch {
+                crate::daa::validate_header_context(header, &history, current_time)?;
+                history.push(header.clone());
+                if history.len() > crate::daa::MTP_WINDOW {
+                    history.remove(0);
+                }
+            }
+            Ok(())
+        }
+
+        validate_branch(branch_a, canonical_history, current_time)?;
+        validate_branch(branch_b, canonical_history, current_time)?;
+        Ok(Self::is_heavier(branch_a, branch_b))
+    }
+
     /// Finds the fork height where two branches diverge given their headers.
     pub fn find_fork_point(branch_a: &[BlockHeader], branch_b: &[BlockHeader]) -> Option<u64> {
         let min_len = branch_a.len().min(branch_b.len());
@@ -323,6 +369,64 @@ mod tests {
         assert!(!ForkChoiceSelector::is_heavier(&[], &[candidate.clone()]));
         assert!(!ForkChoiceSelector::is_heavier(&[candidate], &[]));
         assert!(!ForkChoiceSelector::is_heavier(&[], &[]));
+    }
+
+    #[test]
+    fn contextual_fork_choice_enforces_daa_and_timestamp_rules() {
+        fn mine(mut header: BlockHeader) -> BlockHeader {
+            for _ in 0..1_000_000 {
+                if check_pow(&header) { return header; }
+                header.nonce = header.nonce.wrapping_add(1);
+            }
+            panic!("test header did not meet proof-of-work target");
+        }
+        let parent = mine(BlockHeader {
+            previous_hash: [0; 32], height: 0, timestamp: 1_000,
+            state_root: [0; 32], transactions_count: 0,
+            aggregate_proof_hash: [0; 32], coinbase_commitment: [0; 32],
+            target_bits: INITIAL_TARGET_BITS, nonce: 0,
+        });
+        let first_a = mine(BlockHeader {
+            previous_hash: parent.hash(), height: 1, timestamp: 1_001,
+            state_root: [1; 32], transactions_count: 0,
+            aggregate_proof_hash: [0; 32], coinbase_commitment: [0; 32],
+            target_bits: INITIAL_TARGET_BITS, nonce: 0,
+        });
+        let first_b = mine(BlockHeader {
+            previous_hash: parent.hash(), height: 1, timestamp: 1_001,
+            state_root: [2; 32], transactions_count: 0,
+            aggregate_proof_hash: [0; 32], coinbase_commitment: [0; 32],
+            target_bits: INITIAL_TARGET_BITS, nonce: 0,
+        });
+        let second_b = mine(BlockHeader {
+            previous_hash: first_b.hash(), height: 2, timestamp: 1_002,
+            state_root: [3; 32], transactions_count: 0,
+            aggregate_proof_hash: [0; 32], coinbase_commitment: [0; 32],
+            target_bits: INITIAL_TARGET_BITS, nonce: 0,
+        });
+        assert!(ForkChoiceSelector::is_heavier_with_context(
+            &[first_a],
+            &[first_b.clone(), second_b],
+            &[parent.clone()],
+            1_002,
+        ).unwrap());
+
+        let mut wrong_target = mine(BlockHeader {
+            previous_hash: parent.hash(), height: 1, timestamp: 1_001,
+            state_root: [4; 32], transactions_count: 0,
+            aggregate_proof_hash: [0; 32], coinbase_commitment: [0; 32],
+            target_bits: 0x207fffff, nonce: 0,
+        });
+        wrong_target.nonce = 0;
+        while check_pow(&wrong_target) {
+            wrong_target.nonce = wrong_target.nonce.wrapping_add(1);
+        }
+        assert!(ForkChoiceSelector::is_heavier_with_context(
+            &[first_a],
+            &[wrong_target],
+            &[parent],
+            1_002,
+        ).is_err());
     }
 
     #[test]
