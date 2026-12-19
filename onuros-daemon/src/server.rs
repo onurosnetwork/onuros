@@ -265,14 +265,10 @@ async fn get_merkle_proof_route(
     State(state): State<AppState>,
     Path(leaf_index): Path<u64>,
 ) -> Result<Json<MerkleProofResponse>, (StatusCode, String)> {
-    let proof = state
+    let (proof, anchor) = state
         .store
-        .get_merkle_proof(leaf_index)
+        .get_merkle_proof_with_root(leaf_index)
         .map_err(|e| (StatusCode::NOT_FOUND, format!("Leaf index not found: {e}")))?;
-    let anchor = state
-        .store
-        .get_state_root()
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     let siblings = proof.siblings.iter().map(hex::encode).collect();
     Ok(Json(MerkleProofResponse {
         leaf_index,
@@ -300,13 +296,9 @@ async fn get_merkle_proof_by_commitment_route(
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
         .ok_or_else(|| (StatusCode::NOT_FOUND, "Commitment not found in on-chain state tree".to_string()))?;
 
-    let proof = state
+    let (proof, anchor) = state
         .store
-        .get_merkle_proof(leaf_index)
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    let anchor = state
-        .store
-        .get_state_root()
+        .get_merkle_proof_with_root(leaf_index)
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     let siblings = proof.siblings.iter().map(hex::encode).collect();
 
