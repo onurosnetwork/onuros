@@ -152,6 +152,7 @@ async fn main() {
         template_manager: template_manager.clone(),
         mini_pool: mini_pool.clone(),
         ws_sender: ws_sender.clone(),
+        websocket_connections: Arc::new(tokio::sync::Semaphore::new(128)),
         address_notes: Arc::new(parking_lot::RwLock::new(std::collections::HashMap::new())),
         faucet_rate_limiter: Arc::new(parking_lot::RwLock::new(std::collections::HashMap::new())),
     };
