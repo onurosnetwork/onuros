@@ -44,6 +44,19 @@ fn parse_miner_address(value: &str) -> Option<MayoAddress> {
     Some(MayoAddress(address))
 }
 
+/// Parses a Stratum nonce without silently converting malformed input to zero.
+fn parse_submit_nonce(value: &serde_json::Value) -> Option<u64> {
+    if let Some(number) = value.as_u64() {
+        return Some(number);
+    }
+    let text = value.as_str()?;
+    let hex_text = text.strip_prefix("0x").or_else(|| text.strip_prefix("0X")).unwrap_or(text);
+    if hex_text.is_empty() || hex_text.len() > 16 || !hex_text.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    u64::from_str_radix(hex_text, 16).ok()
+}
+
 pub struct StratumServer {
     bind_addr: String,
     template_manager: Arc<TemplateManager>,
@@ -220,23 +233,54 @@ impl StratumServer {
                         continue;
                     };
                     // params: [worker_name, job_id, extranonce2, ntime, nonce]
-                    let job_id_str = req.params.get(1).and_then(|v| v.as_str()).unwrap_or("");
-                    let version: u64 = if job_id_str.starts_with("job_") {
-                        job_id_str[4..].parse().unwrap_or(0)
-                    } else {
-                        job_id_str.parse().unwrap_or(0)
-                    };
-
-                    let nonce: u64 = if let Some(nonce_val) = req.params.get(4) {
-                        if let Some(s) = nonce_val.as_str() {
-                            u64::from_str_radix(s.trim_start_matches("0x"), 16).unwrap_or(0)
-                        } else if let Some(n) = nonce_val.as_u64() {
-                            n
-                        } else {
-                            0
+                    if req.params.len() != 5 {
+                        let res = StratumResponse {
+                            id: req.id,
+                            result: Some(serde_json::json!(false)),
+                            error: Some(serde_json::json!([20, "Invalid mining.submit parameters", null])),
+                        };
+                        if let Ok(mut json) = serde_json::to_string(&res) {
+                            json.push('\n');
+                            let _ = writer.write_all(json.as_bytes()).await;
                         }
-                    } else {
-                        0
+                        continue;
+                    }
+                    let Some(job_id_str) = req.params.get(1).and_then(|v| v.as_str()) else {
+                        let res = StratumResponse {
+                            id: req.id,
+                            result: Some(serde_json::json!(false)),
+                            error: Some(serde_json::json!([20, "Invalid Stratum job identifier", null])),
+                        };
+                        if let Ok(mut json) = serde_json::to_string(&res) {
+                            json.push('\n');
+                            let _ = writer.write_all(json.as_bytes()).await;
+                        }
+                        continue;
+                    };
+                    let version_text = job_id_str.strip_prefix("job_").unwrap_or(job_id_str);
+                    let Ok(version) = version_text.parse::<u64>() else {
+                        let res = StratumResponse {
+                            id: req.id,
+                            result: Some(serde_json::json!(false)),
+                            error: Some(serde_json::json!([20, "Invalid Stratum job identifier", null])),
+                        };
+                        if let Ok(mut json) = serde_json::to_string(&res) {
+                            json.push('\n');
+                            let _ = writer.write_all(json.as_bytes()).await;
+                        }
+                        continue;
+                    };
+                    let Some(nonce) = req.params.get(4).and_then(parse_submit_nonce) else {
+                        let res = StratumResponse {
+                            id: req.id,
+                            result: Some(serde_json::json!(false)),
+                            error: Some(serde_json::json!([20, "Invalid Stratum nonce", null])),
+                        };
+                        if let Ok(mut json) = serde_json::to_string(&res) {
+                            json.push('\n');
+                            let _ = writer.write_all(json.as_bytes()).await;
+                        }
+                        continue;
                     };
 
                     // Random deterministic blinding per submission
@@ -346,5 +390,16 @@ mod stratum_address_tests {
         assert!(parse_miner_address("not-an-address").is_none());
         assert!(parse_miner_address(&"ef".repeat(31)).is_none());
         assert!(parse_miner_address(&"ef".repeat(33)).is_none());
+    }
+
+    #[test]
+    fn submit_nonce_rejects_malformed_or_oversized_values() {
+        assert_eq!(super::parse_submit_nonce(&serde_json::json!("0x10")), Some(16));
+        assert_eq!(super::parse_submit_nonce(&serde_json::json!("ffffffffffffffff")), Some(u64::MAX));
+        assert_eq!(super::parse_submit_nonce(&serde_json::json!(42)), Some(42));
+        assert_eq!(super::parse_submit_nonce(&serde_json::json!("")), None);
+        assert_eq!(super::parse_submit_nonce(&serde_json::json!("xyz")), None);
+        assert_eq!(super::parse_submit_nonce(&serde_json::json!("10000000000000000")), None);
+        assert_eq!(super::parse_submit_nonce(&serde_json::json!(-1)), None);
     }
 }
