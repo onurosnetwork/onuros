@@ -8,10 +8,7 @@ description = "Consensus node, mempool, block templates, and aggregation engine 
 
 [dependencies]
 onuros-protocol = { path = "../onuros-protocol" }
-onuros-circuit = { path = "../onuros-circuit" }
 mayo-core = { path = "../../onuros-mayo/crates/mayo-core" }
-p3-koala-bear = "=0.8.0"
-p3-field = "=0.8.0"
 blake3 = { version = "1.5", default-features = false }
 hex = { version = "0.4", default-features = false, features = ["alloc"] }
 rand = { version = "0.10", default-features = false }
@@ -19,6 +16,7 @@ parking_lot = "0.12"
 tokio = { version = "1", features = ["sync", "time", "macros", "rt", "net", "io-util", "rt-multi-thread"] }
 serde = { version = "1.0", default-features = false, features = ["derive"] }
 serde_json = "1.0"
+tracing = "0.1"
 
 [dev-dependencies]
 rand = "0.10"
@@ -30,7 +28,6 @@ tempfile = "3.10"
 default = ["std"]
 std = [
     "onuros-protocol/std",
-    "onuros-circuit/std",
     "mayo-core/std",
     "blake3/std",
     "hex/std",

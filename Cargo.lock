@@ -1217,9 +1217,9 @@ dependencies = [
 name = "onuros-daemon"
 version = "0.1.0"
 dependencies = [
+ "zeroize",
  "axum",
  "blake3",
- "futures",
  "hex",
  "mayo-core",
  "onuros-circuit",
@@ -1246,7 +1246,6 @@ version = "0.1.0"
 dependencies = [
  "blake3",
  "hex",
- "indicatif",
  "num_cpus",
  "reqwest",
  "serde",
@@ -1261,16 +1260,14 @@ dependencies = [
  "blake3",
  "hex",
  "mayo-core",
- "onuros-circuit",
  "onuros-protocol",
  "onuros-storage",
- "p3-field",
- "p3-koala-bear",
  "parking_lot",
  "rand 0.10.5",
  "serde",
  "serde_json",
  "tempfile",
+ "tracing",
  "tokio",
 ]
 
@@ -1306,7 +1303,6 @@ dependencies = [
  "blake3",
  "hex",
  "mayo-core",
- "onuros-protocol",
  "rand 0.10.5",
  "reqwest",
  "serde",
@@ -1346,6 +1342,7 @@ dependencies = [
  "rand 0.10.5",
  "serde",
  "serde_json",
+ "zeroize",
 ]
 
 [[package]]

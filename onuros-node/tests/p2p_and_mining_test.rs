@@ -9,14 +9,24 @@ use onuros_node::p2p::peer::{PENALTY_INVALID_STARK_PROOF, REWARD_VALID_BLOCK};
 use onuros_node::p2p::service::NetworkService;
 use onuros_protocol::Note;
 
+fn mine_header(mut header: BlockHeader) -> BlockHeader {
+    for _ in 0..1_000_000 {
+        if check_pow(&header) {
+            return header;
+        }
+        header.nonce = header.nonce.wrapping_add(1);
+    }
+    panic!("test header did not meet its proof-of-work target");
+}
+
 #[tokio::test]
 async fn test_p2p_gossip_and_peer_management() {
     let node1_net = NetworkService::new(10);
-    let (tx1_to_2, mut rx2_from_1) = mpsc::unbounded_channel::<P2pMessage>();
+    let (tx1_to_2, mut rx2_from_1) = mpsc::channel::<P2pMessage>(8);
 
-    // Register bidirectional peer channel
+    // Complete peer admission before registering its bounded bidirectional channel.
+    node1_net.peer_manager.update_peer("node2", 0, [0; 32]).expect("admit peer");
     node1_net.register_peer("node2", tx1_to_2).expect("register peer");
-    node1_net.peer_manager.update_peer("node2", 0, [0; 32]).expect("update peer");
 
     // 1. Broadcast Block payload from Node 1
     let dummy_block_bytes = vec![0xAA, 0xBB, 0xCC, 0xDD];
@@ -66,7 +76,7 @@ fn test_multi_miner_template_solving_and_coinbase() {
     };
 
     // Miner solves PoW template
-    let solved_block = template.mine_solution(1000, 50_000).expect("solution found");
+    let solved_block = template.mine_solution([0x12; 32], 1000, 50_000).expect("solution found");
     assert_eq!(solved_block.header.height, 100);
     assert!(check_pow(&solved_block.header));
     assert_eq!(solved_block.header.previous_hash, [0x55; 32]);
@@ -78,8 +88,9 @@ fn test_difficulty_adjustment_and_mtp_time_guards() {
 
     // 1. Build initial window of 11 blocks with steady 10s intervals
     for i in 0..11 {
+        let previous_hash = headers.last().map(BlockHeader::hash).unwrap_or([0; 32]);
         headers.push(BlockHeader {
-            previous_hash: [0; 32],
+            previous_hash,
             height: i,
             timestamp: 1000 + i * TARGET_BLOCK_INTERVAL_SECS,
             state_root: [0; 32],
@@ -92,13 +103,13 @@ fn test_difficulty_adjustment_and_mtp_time_guards() {
     }
 
     let mtp = calculate_median_time_past(&headers);
-    assert_eq!(mtp, 1050);
+    assert_eq!(mtp, 1025);
 
     // Block with timestamp <= MTP must be rejected
     let stale_header = BlockHeader {
         previous_hash: [0; 32],
         height: 11,
-        timestamp: 1045, // Less than MTP (1050)
+        timestamp: 1020, // Less than MTP (1025)
         state_root: [0; 32],
         transactions_count: 0,
         aggregate_proof_hash: [0; 32],
@@ -139,8 +150,9 @@ fn test_difficulty_adjustment_and_mtp_time_guards() {
     // 2. Test DAA response when blocks come in 4x faster (hashrate surge)
     let mut fast_headers = Vec::new();
     for i in 0..11 {
+        let previous_hash = fast_headers.last().map(BlockHeader::hash).unwrap_or([0; 32]);
         fast_headers.push(BlockHeader {
-            previous_hash: [0; 32],
+            previous_hash,
             height: i,
             timestamp: 1000 + i * 2, // 2s intervals instead of 10s!
             state_root: [0; 32],
@@ -162,7 +174,7 @@ fn test_fork_choice_longest_chain_reorg() {
     let mut branch_b = Vec::new();
 
     // Common ancestor (Block 0)
-    let genesis = BlockHeader {
+    let genesis = mine_header(BlockHeader {
         previous_hash: [0; 32],
         height: 0,
         timestamp: 1000,
@@ -172,13 +184,13 @@ fn test_fork_choice_longest_chain_reorg() {
             coinbase_commitment: [0u8; 32],
         target_bits: INITIAL_TARGET_BITS,
         nonce: 0,
-    };
+    });
     branch_a.push(genesis.clone());
     branch_b.push(genesis);
 
     // Branch A produces 2 blocks
     for i in 1..=2 {
-        branch_a.push(BlockHeader {
+        branch_a.push(mine_header(BlockHeader {
             previous_hash: branch_a.last().unwrap().hash(),
             height: i,
             timestamp: 1000 + i * 10,
@@ -188,12 +200,12 @@ fn test_fork_choice_longest_chain_reorg() {
             coinbase_commitment: [0u8; 32],
             target_bits: INITIAL_TARGET_BITS,
             nonce: i,
-        });
+        }));
     }
 
     // Branch B produces 4 blocks (competing miner network)
     for i in 1..=4 {
-        branch_b.push(BlockHeader {
+        branch_b.push(mine_header(BlockHeader {
             previous_hash: branch_b.last().unwrap().hash(),
             height: i,
             timestamp: 1000 + i * 10,
@@ -203,7 +215,7 @@ fn test_fork_choice_longest_chain_reorg() {
             coinbase_commitment: [0u8; 32],
             target_bits: INITIAL_TARGET_BITS,
             nonce: i + 100,
-        });
+        }));
     }
 
     // Branch B is heavier (4 blocks vs 2 blocks)

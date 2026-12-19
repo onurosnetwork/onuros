@@ -14,8 +14,8 @@ pub const TOTAL_RANGE_BITS: usize = BITS_PER_VAL * 3; // 29 * 3 = 87 bits
 pub const WORMHOLE_AIR_WIDTH: usize = WORMHOLE_AIR_BASE_COLS + TOTAL_RANGE_BITS; // 11 + 87 = 98 columns
 
 pub const MULTI_SLOT_BASE_COLS: usize = 8;
-pub const MULTI_SLOT_RANGE_BITS: usize = BITS_PER_VAL * 2; // 29 in + 29 out = 58 bits
-pub const MULTI_SLOT_AIR_WIDTH: usize = MULTI_SLOT_BASE_COLS + MULTI_SLOT_RANGE_BITS; // 8 + 58 = 66 columns
+pub const MULTI_SLOT_RANGE_BITS: usize = BITS_PER_VAL * 4; // input, output, fee, and accumulator: 4 * 29 = 116 bits
+pub const MULTI_SLOT_AIR_WIDTH: usize = MULTI_SLOT_BASE_COLS + MULTI_SLOT_RANGE_BITS; // 8 + 116 = 124 columns
 
 /// Reconstructs a field expression from an array of boolean bit variables.
 pub fn reconstruct_bits<AB: AirBuilder>(bits: &[AB::Var]) -> AB::Expr {
@@ -119,47 +119,50 @@ impl<AB: AirBuilder> Air<AB> for MultiSlotTransitionAir {
         let in_is_dummy = local[6];
         let out_is_dummy = local[7];
 
-        let next_acc = next[3];
-
-        // 1. Boolean flags
-        builder.assert_bool(is_active);
+        // Every row is part of the canonical fixed-length witness. Padding rows
+        // are explicit zero-valued dummy slots, never unconstrained inactive rows.
         builder.assert_bool(is_final);
         builder.assert_bool(in_is_dummy);
         builder.assert_bool(out_is_dummy);
-
-        // 2. Range decomposition: 58 boolean bits (29 in + 29 out)
+        builder.assert_eq(is_active, AB::Expr::ONE);
+        
+        // Range decomposition: input, output, fee, and running accumulator.
         let bit_cols = &local[MULTI_SLOT_BASE_COLS..MULTI_SLOT_AIR_WIDTH];
         for &bit in bit_cols {
             builder.assert_bool(bit);
         }
 
-        let recon_in_lo = reconstruct_bits::<AB>(&bit_cols[0..15]);
-        let recon_in_hi = reconstruct_bits::<AB>(&bit_cols[15..29]);
-        let recon_in = recon_in_lo + recon_in_hi * AB::Expr::from_u32(1 << 15);
+        let recon_in = reconstruct_bits::<AB>(&bit_cols[0..29]);
+        let recon_out = reconstruct_bits::<AB>(&bit_cols[29..58]);
+        let recon_fee = reconstruct_bits::<AB>(&bit_cols[58..87]);
+        let recon_acc = reconstruct_bits::<AB>(&bit_cols[87..116]);
         builder.assert_eq(in_val, recon_in);
-
-        let recon_out_lo = reconstruct_bits::<AB>(&bit_cols[29..44]);
-        let recon_out_hi = reconstruct_bits::<AB>(&bit_cols[44..58]);
-        let recon_out = recon_out_lo + recon_out_hi * AB::Expr::from_u32(1 << 15);
         builder.assert_eq(out_val, recon_out);
+        builder.assert_eq(fee, recon_fee);
+        builder.assert_eq(acc, recon_acc);
 
-        // 3. Dummy slot value checks: Dummy slots MUST have 0 value
+        // Dummy slots MUST have zero value.
         builder.when(in_is_dummy).assert_eq(in_val, AB::Expr::ZERO);
         builder.when(out_is_dummy).assert_eq(out_val, AB::Expr::ZERO);
 
-        // 4. Accumulator transitions:
-        // When not final: next_acc == acc + in_val - out_val
-        let not_final = AB::Expr::ONE - is_final.into();
+        // The accumulator starts at zero and is range-constrained on every row.
+        builder.when_first_row().assert_eq(acc, AB::Expr::ZERO);
+
+        // There is exactly one terminal row: it is the final trace row.
+        // Every non-terminal row advances the accumulator and preserves fee.
         builder
             .when_transition()
-            .when(is_active)
-            .when(not_final)
-            .assert_eq(next_acc, acc + in_val - out_val);
-
-        // When final: current balance must equal fee
+            .assert_eq(is_final, AB::Expr::ZERO);
         builder
-            .when(is_active)
-            .when(is_final)
+            .when_transition()
+            .assert_eq(next[3], acc + in_val - out_val);
+        builder
+            .when_transition()
+            .assert_eq(next[2], fee);
+
+        builder.when_last_row().assert_eq(is_final, AB::Expr::ONE);
+        builder
+            .when_last_row()
             .assert_eq(acc + in_val - out_val, fee);
     }
 }

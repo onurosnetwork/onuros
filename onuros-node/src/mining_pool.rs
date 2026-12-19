@@ -2,12 +2,14 @@
 
 use crate::block::{Block, BlockHeader};
 use crate::mining::{check_pow, BlockTemplate};
-use parking_lot::RwLock;
+use parking_lot::{Mutex, RwLock};
 
 /// Manages active mining templates, versioning, and staleness detection for miners.
 pub struct TemplateManager {
     active_template: RwLock<Option<(u64, BlockTemplate)>>, // (version, template)
     current_version: RwLock<u64>,
+    // Serializes the complete validate -> verify -> commit path in the daemon.
+    submission_lock: Mutex<()>,
 }
 
 impl Default for TemplateManager {
@@ -21,15 +23,24 @@ impl TemplateManager {
         Self {
             active_template: RwLock::new(None),
             current_version: RwLock::new(0),
+            submission_lock: Mutex::new(()),
         }
     }
 
     /// Publishes a newly assembled template from provers and increments version.
     pub fn update_template(&self, template: BlockTemplate) {
+        // Template replacement must not race a solution being committed against
+        // the previous template.
+        let _submission_guard = self.submission_lock.lock();
         let mut ver = self.current_version.write();
-        *ver += 1;
-        let version = *ver;
-        *self.active_template.write() = Some((version, template));
+        let Some(next_version) = ver.checked_add(1) else {
+            // Exhaustion must invalidate work instead of panicking or
+            // reusing a version that could make an old solution appear fresh.
+            *self.active_template.write() = None;
+            return;
+        };
+        *ver = next_version;
+        *self.active_template.write() = Some((next_version, template));
     }
 
     /// Fetches the latest work template for miners.
@@ -37,9 +48,25 @@ impl TemplateManager {
         self.active_template.read().clone()
     }
 
+    /// Serializes mining submissions through proof verification and durable commit.
+    pub fn lock_submission(&self) -> parking_lot::MutexGuard<'_, ()> {
+        self.submission_lock.lock()
+    }
+
+    /// Invalidates the successfully committed template, but never a newer one.
+    pub fn clear_active_work(&self, version: u64) -> bool {
+        let mut active = self.active_template.write();
+        if active.as_ref().map(|(active_version, _)| *active_version) == Some(version) {
+            *active = None;
+            true
+        } else {
+            false
+        }
+    }
+
     /// Validates and commits a miner's PoW solution.
     /// Rejects stale solutions if a newer template or block has been published.
-    pub fn submit_solution(&self, version: u64, nonce: u64, miner_coinbase_note: onuros_protocol::Note) -> Result<Block, &'static str> {
+    pub fn submit_solution(&self, version: u64, nonce: u64, miner_coinbase_note: onuros_protocol::Note, post_state_root: [u8; 32]) -> Result<Block, &'static str> {
         let guard = self.active_template.read();
         let (active_ver, template) = match guard.as_ref() {
             Some(t) => t,
@@ -56,12 +83,14 @@ impl TemplateManager {
         }
 
         // 2. Build candidate header with miner's nonce and coinbase
+        let transactions_count = u32::try_from(template.public_inputs.len())
+            .map_err(|_| "Too many transactions in block template")?;
         let header = BlockHeader {
             previous_hash: template.previous_hash,
             height: template.height,
             timestamp: template.timestamp,
-            state_root: template.state_root,
-            transactions_count: template.public_inputs.len() as u32,
+            state_root: post_state_root,
+            transactions_count,
             aggregate_proof_hash: template.aggregate_proof_hash,
             coinbase_commitment: miner_coinbase_note.commitment(),
             target_bits: template.target_bits,
@@ -90,6 +119,9 @@ pub const MAX_POOL_ROUND_SHARES: usize = 20_000;
 
 /// Evaluates whether a candidate block header satisfies a specific share difficulty target.
 pub fn check_share_pow(header: &BlockHeader, share_target_bits: u32) -> bool {
+    if !crate::mining::is_valid_compact_target(share_target_bits) {
+        return false;
+    }
     let hash = header.hash();
     let target = crate::mining::bits_to_target(share_target_bits);
     hash <= target
@@ -101,6 +133,7 @@ pub struct MinerShare {
     pub miner_address: mayo_core::MayoAddress,
     pub nonce: u64,
     pub blinding: [u8; 32],
+    pub header_hash: [u8; 32],
 }
 
 /// Result of a share submission to the protocol-native mini-pool.
@@ -113,7 +146,7 @@ pub enum ShareResult {
     },
     /// The submitted share satisfies full network difficulty and solved the block!
     BlockSolved {
-        block: Block,
+        block: Box<Block>,
         payout_distribution: Vec<(mayo_core::MayoAddress, u64, onuros_protocol::Note)>,
     },
 }
@@ -127,7 +160,7 @@ pub struct MiniPoolCoordinator {
     template_manager: std::sync::Arc<TemplateManager>,
     round_height: RwLock<u64>,
     shares: RwLock<Vec<MinerShare>>,
-    seen_nonces: RwLock<std::collections::HashSet<u64>>,
+    seen_shares: RwLock<std::collections::HashSet<[u8; 32]>>,
 }
 
 impl MiniPoolCoordinator {
@@ -136,7 +169,7 @@ impl MiniPoolCoordinator {
             template_manager,
             round_height: RwLock::new(0),
             shares: RwLock::new(Vec::new()),
-            seen_nonces: RwLock::new(std::collections::HashSet::new()),
+            seen_shares: RwLock::new(std::collections::HashSet::new()),
         }
     }
 
@@ -147,6 +180,7 @@ impl MiniPoolCoordinator {
         nonce: u64,
         miner_address: mayo_core::MayoAddress,
         blinding: [u8; 32],
+        post_state_root: [u8; 32],
     ) -> Result<ShareResult, &'static str> {
         let (active_ver, template) = self
             .template_manager
@@ -163,15 +197,7 @@ impl MiniPoolCoordinator {
             if *h_guard != template.height {
                 *h_guard = template.height;
                 self.shares.write().clear();
-                self.seen_nonces.write().clear();
-            }
-        }
-
-        // Anti-replay: Reject duplicate nonces within the same round
-        {
-            let mut nonces_guard = self.seen_nonces.write();
-            if !nonces_guard.insert(nonce) {
-                return Err("Duplicate share nonce rejected");
+                self.seen_shares.write().clear();
             }
         }
 
@@ -186,29 +212,40 @@ impl MiniPoolCoordinator {
             previous_hash: template.previous_hash,
             height: template.height,
             timestamp: template.timestamp,
-            state_root: template.state_root,
-            transactions_count: template.public_inputs.len() as u32,
+            state_root: post_state_root,
+            transactions_count: u32::try_from(template.public_inputs.len())
+                .map_err(|_| "Too many transactions in pool share template")?,
             aggregate_proof_hash: template.aggregate_proof_hash,
             coinbase_commitment: coinbase_note.commitment(),
             target_bits: template.target_bits,
             nonce,
         };
 
-        // Check share difficulty target
+        // Verify work before reserving its identity. Otherwise an invalid submission
+        // can poison a nonce and prevent a miner from later submitting valid work.
         if !check_share_pow(&header, POOL_SHARE_TARGET_BITS) {
             return Err("Share rejected: Proof of work does not meet minimum pool share difficulty");
         }
 
-        // Record share (PPLNS sliding window: bound memory footprint to < 2 MB)
+        // The header hash, not the nonce alone, identifies a share: different miners
+        // legitimately produce different headers with the same nonce.
+        // Keep the replay set bounded with the PPLNS share window.
+        let header_hash = header.hash();
         {
             let mut shares_guard = self.shares.write();
+            let mut seen_guard = self.seen_shares.write();
+            if !seen_guard.insert(header_hash) {
+                return Err("Duplicate share rejected");
+            }
             if shares_guard.len() >= MAX_POOL_ROUND_SHARES {
-                shares_guard.remove(0);
+                let evicted = shares_guard.remove(0);
+                seen_guard.remove(&evicted.header_hash);
             }
             shares_guard.push(MinerShare {
                 miner_address,
                 nonce,
                 blinding,
+                header_hash,
             });
         }
 
@@ -232,7 +269,7 @@ impl MiniPoolCoordinator {
 
             // Reset round state
             self.shares.write().clear();
-            self.seen_nonces.write().clear();
+            self.seen_shares.write().clear();
 
             let solved_block = Block {
                 header,
@@ -241,7 +278,7 @@ impl MiniPoolCoordinator {
             };
 
             return Ok(ShareResult::BlockSolved {
-                block: solved_block,
+                block: Box::new(solved_block),
                 payout_distribution,
             });
         }
@@ -301,7 +338,7 @@ impl MiniPoolCoordinator {
         }
 
         self.shares.write().clear();
-        self.seen_nonces.write().clear();
+        self.seen_shares.write().clear();
         distribution
     }
 }
@@ -337,8 +374,8 @@ mod tests {
         assert_eq!(ver1, 1);
 
         // Solve template 1
-        let solved_block = active_t1.mine_solution(0, 10_000).expect("mine 1");
-        let submitted = mgr.submit_solution(ver1, solved_block.header.nonce, note.clone());
+        let solved_block = active_t1.mine_solution([1; 32], 0, 10_000).expect("mine 1");
+        let submitted = mgr.submit_solution(ver1, solved_block.header.nonce, note.clone(), [1; 32]);
         assert!(submitted.is_ok());
 
         // Update to template 2 (e.g. Block 1 arrived)
@@ -357,8 +394,33 @@ mod tests {
         mgr.update_template(template2);
 
         // Submitting solution for stale version 1 must now be rejected
-        let stale_sub = mgr.submit_solution(ver1, solved_block.header.nonce, note);
+        let stale_sub = mgr.submit_solution(ver1, solved_block.header.nonce, note, [1; 32]);
         assert!(stale_sub.is_err(), "Stale template submission MUST be rejected");
+    }
+
+    #[test]
+    fn committed_template_is_retired_only_when_version_matches() {
+        let manager = TemplateManager::new();
+        let note = Note::new(MayoAddress([1; 32]), 1, [2; 32]);
+        let template = BlockTemplate {
+            height: 1,
+            previous_hash: [0; 32],
+            timestamp: 1,
+            target_bits: 0x207fffff,
+            state_root: [0; 32],
+            public_inputs: Vec::new(),
+            aggregate_proof: Vec::new(),
+            aggregate_proof_hash: [0; 32],
+            coinbase_reward: 1,
+            shielded_coinbase_note: note,
+        };
+
+        manager.update_template(template);
+        let (version, _) = manager.get_active_work().expect("active work");
+        assert!(!manager.clear_active_work(version + 1));
+        assert!(manager.get_active_work().is_some());
+        assert!(manager.clear_active_work(version));
+        assert!(manager.get_active_work().is_none());
     }
 
     #[test]
@@ -407,7 +469,7 @@ mod tests {
             nonce_a += 1;
         }
 
-        let res_a = pool.submit_share(ver, nonce_a, miner_a, blinding).expect("share A");
+        let res_a = pool.submit_share(ver, nonce_a, miner_a, blinding, [0x11; 32]).expect("share A");
         match res_a {
             ShareResult::ShareAccepted { round_shares, miner_shares } => {
                 assert_eq!(round_shares, 1);
@@ -422,5 +484,42 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn invalid_compact_share_target_is_rejected() {
+        let header = BlockHeader {
+            previous_hash: [0; 32],
+            height: 1,
+            timestamp: 1_700_000_000,
+            state_root: [0; 32],
+            transactions_count: 0,
+            aggregate_proof_hash: [0; 32],
+            coinbase_commitment: [0; 32],
+            target_bits: 0x207fffff,
+            nonce: 0,
+        };
+        assert!(!check_share_pow(&header, 0x2100ffff));
+        assert!(!check_share_pow(&header, 0));
+    }
+
+    #[test]
+    fn template_version_exhaustion_invalidates_active_work() {
+        let manager = TemplateManager::new();
+        *manager.current_version.write() = u64::MAX;
+        let note = Note::new(MayoAddress([1; 32]), 1, [2; 32]);
+        manager.update_template(BlockTemplate {
+            height: 1,
+            previous_hash: [0; 32],
+            timestamp: 1,
+            target_bits: 0x207fffff,
+            state_root: [0; 32],
+            public_inputs: Vec::new(),
+            aggregate_proof: Vec::new(),
+            aggregate_proof_hash: [0; 32],
+            coinbase_reward: 1,
+            shielded_coinbase_note: note,
+        });
+        assert!(manager.get_active_work().is_none());
+    }
+
 }
 

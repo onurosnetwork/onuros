@@ -122,9 +122,17 @@ pub fn decode_block(bytes: &[u8]) -> Result<Block, &'static str> {
 
     // Intelligently detect header layout:
     let is_v2 = if bytes.len() >= HEADER_SERIALIZED_BYTES + 8 {
-        let count = u32::from_le_bytes(bytes[HEADER_SERIALIZED_BYTES..HEADER_SERIALIZED_BYTES + 4].try_into().unwrap()) as usize;
-        let expected_min = HEADER_SERIALIZED_BYTES + 4 + count * WORMHOLE_PUBLIC_INPUT_BYTES + 4;
-        expected_min <= bytes.len() && count <= 50_000
+        let count = u32::from_le_bytes(
+            bytes[HEADER_SERIALIZED_BYTES..HEADER_SERIALIZED_BYTES + 4]
+                .try_into()
+                .map_err(|_| "Missing v2 transaction count")?,
+        ) as usize;
+        count <= 50_000
+            && count
+                .checked_mul(WORMHOLE_PUBLIC_INPUT_BYTES)
+                .and_then(|tx_bytes| HEADER_SERIALIZED_BYTES.checked_add(8)?.checked_add(tx_bytes))
+                .map(|expected_min| expected_min <= bytes.len())
+                .unwrap_or(false)
     } else {
         false
     };
@@ -140,6 +148,9 @@ pub fn decode_block(bytes: &[u8]) -> Result<Block, &'static str> {
 
     if tx_count > 50_000 {
         return Err("Invalid block: tx_count exceeds maximum block capacity");
+    }
+    if tx_count != header.transactions_count as usize {
+        return Err("Invalid block: header transaction count does not match payload");
     }
 
     let mut public_inputs = Vec::with_capacity(tx_count);
@@ -165,10 +176,16 @@ pub fn decode_block(bytes: &[u8]) -> Result<Block, &'static str> {
         return Err("Invalid block: aggregate_proof exceeds 10 MB sanity limit");
     }
 
-    if cursor + proof_len > bytes.len() {
+    let proof_end = cursor
+        .checked_add(proof_len)
+        .ok_or("Aggregate proof length overflow")?;
+    if proof_end > bytes.len() {
         return Err("Unexpected EOF while reading aggregate proof");
     }
-    let aggregate_proof = bytes[cursor..cursor + proof_len].to_vec();
+    if proof_end != bytes.len() {
+        return Err("Trailing bytes after aggregate proof");
+    }
+    let aggregate_proof = bytes[cursor..proof_end].to_vec();
 
     Ok(Block {
         header,
@@ -180,6 +197,42 @@ pub fn decode_block(bytes: &[u8]) -> Result<Block, &'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn decoder_rejects_trailing_bytes_and_header_count_mismatch() {
+        let block = Block {
+            header: BlockHeader {
+                previous_hash: [0; 32],
+                height: 1,
+                timestamp: 1,
+                state_root: [1; 32],
+                transactions_count: 1,
+                aggregate_proof_hash: [2; 32],
+                coinbase_commitment: [3; 32],
+                target_bits: 0x1f07ffff,
+                nonce: 0,
+            },
+            public_inputs: vec![WormholePublicInputs {
+                anchor: [4; 32],
+                nullifier: [5; 32],
+                output_commitment: [6; 32],
+                fee: 100_000,
+                flags: 0,
+            }],
+            aggregate_proof: vec![7, 8, 9],
+        };
+
+        let mut trailing = encode_block(&block);
+        trailing.push(0xAA);
+        assert!(matches!(decode_block(&trailing), Err("Trailing bytes after aggregate proof")));
+
+        let mut mismatched_count = encode_block(&block);
+        mismatched_count[80..84].copy_from_slice(&2u32.to_le_bytes());
+        assert!(matches!(
+            decode_block(&mismatched_count),
+            Err("Invalid block: header transaction count does not match payload")
+        ));
+    }
 
     #[test]
     fn test_block_encoding_roundtrip() {
@@ -210,6 +263,7 @@ mod tests {
         };
 
         let encoded = encode_block(&original_block);
+        assert_eq!(original_block.size_bytes(), encoded.len(), "size_bytes must match canonical encoded length");
         let decoded = decode_block(&encoded).expect("decode failed");
 
         assert_eq!(original_block.header, decoded.header);

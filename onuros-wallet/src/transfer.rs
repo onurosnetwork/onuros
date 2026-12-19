@@ -10,7 +10,7 @@ use onuros_storage::WormholeStore;
 /// Constructs, funds, and signs a shielded Wormhole transfer.
 pub fn create_transfer<R: CryptoRng + Rng>(
     account: &WalletAccount,
-    wallet_state: &WalletState,
+    wallet_state: &mut WalletState,
     store: &WormholeStore,
     recipient: MayoAddress,
     amount: u64,
@@ -24,10 +24,18 @@ pub fn create_transfer<R: CryptoRng + Rng>(
     let tracked = wallet_state
         .notes
         .iter()
-        .find(|n| !n.is_spent && n.value >= required)
+        .find(|n| n.is_confirmed && !n.is_spent && n.pending_tx_hash_hex.is_empty() && n.value >= required)
         .ok_or("No unspent note with sufficient balance found")?;
 
+    let selected_leaf_index = tracked.leaf_index;
     let (input_note, spending_secret) = tracked.to_note(account.address())?;
+    let nullifier = input_note.derive_nullifier(&spending_secret);
+    if store
+        .is_nullifier_spent(&nullifier)
+        .map_err(|_| "Failed to check input note spend status")?
+    {
+        return Err("Selected input note is already spent in canonical storage");
+    }
 
     // 3. Fetch state anchor and Merkle membership proof from persistent storage
     let anchor = store
@@ -36,6 +44,9 @@ pub fn create_transfer<R: CryptoRng + Rng>(
     let merkle_proof = store
         .get_merkle_proof(tracked.leaf_index)
         .map_err(|_| "Failed to fetch Merkle proof from storage")?;
+    if !merkle_proof.verify(&input_note.commitment(), &anchor) {
+        return Err("Input note Merkle proof does not match the selected note and anchor");
+    }
 
     // 4. Form output note for recipient
     let mut out_blinding = [0u8; 32];
@@ -57,62 +68,16 @@ pub fn create_transfer<R: CryptoRng + Rng>(
     // 6. Preflight integrity verification
     tx.verify_integrity()?;
 
-    Ok(tx)
-}
-
-/// Constructs, funds, and signs a Zero-Token Hash-for-Gas shielded transfer.
-/// Solves micro-PoW so network fee is paid with compute instead of token deductions.
-pub fn create_gasless_transfer<R: CryptoRng + Rng>(
-    account: &WalletAccount,
-    wallet_state: &WalletState,
-    store: &WormholeStore,
-    recipient: MayoAddress,
-    amount: u64,
-    rng: &mut R,
-) -> Result<WormholeTransaction, &'static str> {
-    // 1. Select funding note
-    let tracked = wallet_state
-        .notes
-        .iter()
-        .find(|n| !n.is_spent && n.value == amount)
-        .or_else(|| wallet_state.notes.iter().find(|n| !n.is_spent && n.value >= amount))
-        .ok_or("No unspent note with sufficient balance found")?;
-
-    let (input_note, spending_secret) = tracked.to_note(account.address())?;
-
-    // 2. Fetch state anchor and Merkle membership proof from persistent storage
-    let anchor = store
-        .get_state_root()
-        .map_err(|_| "Failed to query state root from storage")?;
-    let merkle_proof = store
-        .get_merkle_proof(tracked.leaf_index)
-        .map_err(|_| "Failed to fetch Merkle proof from storage")?;
-
-    // 3. Form output note for recipient, deducting mandatory network anti-spam fee (0.001 ONRS)
-    let fee = onuros_protocol::MINIMUM_TX_FEE;
-    if input_note.value <= fee {
-        return Err("Insufficient balance: Note value must exceed minimum network fee (0.001 ONRS)");
+    // Reserve the selected input locally so a second transfer cannot be built
+    // from the same note before canonical confirmation or explicit rejection.
+    let pending_hash = hex::encode(tx.public_inputs.signing_digest());
+    let mut matches = wallet_state.notes.iter_mut()
+        .filter(|note| note.leaf_index == selected_leaf_index);
+    let note = matches.next().ok_or("Selected wallet note disappeared during transfer construction")?;
+    if matches.next().is_some() {
+        return Err("Duplicate tracked note leaf index");
     }
-    let output_val = input_note.value - fee;
-    let mut out_blinding = [0u8; 32];
-    rng.fill(&mut out_blinding);
-    let output_note = Note::new(recipient, output_val, out_blinding);
-
-    // 4. Build and sign transaction with mandatory network fee
-    let tx = WormholeTransaction::create(
-        &account.keypair,
-        spending_secret,
-        input_note,
-        merkle_proof,
-        anchor,
-        output_note,
-        fee,
-        rng,
-    )?;
-
-    // 5. Preflight integrity verification
-    tx.verify_integrity()?;
+    note.pending_tx_hash_hex = pending_hash;
 
     Ok(tx)
 }
-

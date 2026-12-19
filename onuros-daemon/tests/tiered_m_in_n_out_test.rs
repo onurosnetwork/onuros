@@ -21,24 +21,24 @@ fn test_tiered_multi_in_multi_out_end_to_end() {
 
     // =========================================================================
     // 1. FUND WALLET WITH 3 SMALL NOTES (Consolidation scenario)
-    // Note 1: 30,000 ONRS
-    // Note 2: 40,000 ONRS
-    // Note 3: 50,000 ONRS (Total balance: 120,000 ONRS)
+    // Note 1: 100,000 ONRS
+    // Note 2: 100,000 ONRS
+    // Note 3: 100,000 ONRS (Total balance: 300,000 ONRS)
     // =========================================================================
     let mut tree = IncrementalMerkleTree::new();
     let mut funding_pis = Vec::new();
 
     let blind1 = account.derive_blinding(1);
     let secret1 = account.derive_spending_secret(1);
-    let n1 = Note::new(my_addr, 30_000, blind1);
+    let n1 = Note::new(my_addr, 100_000, blind1);
 
     let blind2 = account.derive_blinding(2);
     let secret2 = account.derive_spending_secret(2);
-    let n2 = Note::new(my_addr, 40_000, blind2);
+    let n2 = Note::new(my_addr, 100_000, blind2);
 
     let blind3 = account.derive_blinding(3);
     let secret3 = account.derive_spending_secret(3);
-    let n3 = Note::new(my_addr, 50_000, blind3);
+    let n3 = Note::new(my_addr, 100_000, blind3);
 
     for (i, note) in [&n1, &n2, &n3].iter().enumerate() {
         let cm = note.commitment();
@@ -52,7 +52,7 @@ fn test_tiered_multi_in_multi_out_end_to_end() {
         });
     }
 
-    let genesis_block = Block {
+    let mut genesis_block = Block {
         header: BlockHeader {
             previous_hash: [0; 32],
             height: 1,
@@ -60,28 +60,30 @@ fn test_tiered_multi_in_multi_out_end_to_end() {
             state_root: [0; 32],
             transactions_count: 3,
             aggregate_proof_hash: [0; 32],
+            coinbase_commitment: [0; 32],
             target_bits: INITIAL_TARGET_BITS,
             nonce: 0,
         },
         public_inputs: funding_pis,
         aggregate_proof: vec![0],
     };
+    genesis_block.header.state_root = store.preview_state_root(&genesis_block.public_inputs, &genesis_block.header.coinbase_commitment).expect("preview post-block state root");
     store.commit_block(&genesis_block).expect("commit genesis");
 
     let mut wallet_state = WalletState::new();
-    wallet_state.add_note(TrackedNote::new(30_000, blind1, secret1, 0));
-    wallet_state.add_note(TrackedNote::new(40_000, blind2, secret2, 1));
-    wallet_state.add_note(TrackedNote::new(50_000, blind3, secret3, 2));
+    wallet_state.add_note(TrackedNote::new(100_000, blind1, secret1, 0));
+    wallet_state.add_note(TrackedNote::new(100_000, blind2, secret2, 1));
+    wallet_state.add_note(TrackedNote::new(100_000, blind3, secret3, 2));
 
-    assert_eq!(wallet_state.spendable_balance(), 120_000);
+    assert_eq!(wallet_state.spendable_balance(), 300_000);
 
     // =========================================================================
     // 2. SEND-MANY MULTI-RECIPIENT TRANSFER (Batch 4-in / 8-out Tier)
     // Pay Recip1: 25,000
     // Pay Recip2: 35,000
     // Pay Recip3: 20,000
-    // Fee:        10,000
-    // Total Send: 90,000 (Requires spending Note 3 [50k] + Note 2 [40k] = 90k, change = 0)
+    // Fee:       100,000 (protocol minimum)
+    // Total Send: 180,000 (funded by the 300,000 ONRS wallet)
     // =========================================================================
     let recipients = vec![
         (recip1.public_key.address(), 25_000, [0xAA; 64]),
@@ -94,7 +96,7 @@ fn test_tiered_multi_in_multi_out_end_to_end() {
         &mut wallet_state,
         &store,
         &recipients,
-        10_000,
+        100_000,
         &mut rng,
     )
     .expect("build send-many");
@@ -103,22 +105,38 @@ fn test_tiered_multi_in_multi_out_end_to_end() {
     assert_eq!(receipts.len(), 3);
     assert!(tiered_tx.verify_integrity().is_ok());
 
-    // Remaining balance in wallet must be Note 1 (30,000)
-    assert_eq!(wallet_state.spendable_balance(), 30_000);
+    // Only the two selected 100,000-unit inputs are reserved. The third
+    // 100,000-unit note was not needed and remains spendable; pending change
+    // is not credited until its commitment is confirmed in canonical storage.
+    assert_eq!(wallet_state.spendable_balance(), 100_000);
 
-    // Commit tiered transaction in Block 2
-    let mut block2_pis = Vec::new();
-    for (i, cm) in tiered_tx.public_inputs.output_commitments.iter().enumerate() {
+    // Commit the real input/output slots as paired block actions. The block
+    // statement has one row per max(inputs, outputs); zero values are explicit
+    // no-input / no-output markers and are not persisted as state elements.
+    let real_nullifiers: Vec<[u8; 32]> = tiered_tx.input_slots.iter()
+        .enumerate()
+        .filter(|(_, slot)| !slot.is_dummy)
+        .map(|(index, _)| tiered_tx.public_inputs.nullifiers[index])
+        .collect();
+    let real_commitments: Vec<[u8; 32]> = tiered_tx.output_slots.iter()
+        .enumerate()
+        .filter(|(_, slot)| !slot.is_dummy)
+        .map(|(index, _)| tiered_tx.public_inputs.output_commitments[index])
+        .collect();
+    let action_count = real_nullifiers.len().max(real_commitments.len());
+    let anchor = store.get_state_root().expect("state root");
+    let mut block2_pis = Vec::with_capacity(action_count);
+    for index in 0..action_count {
         block2_pis.push(WormholePublicInputs {
-            anchor: store.get_state_root().unwrap(),
-            nullifier: tiered_tx.public_inputs.nullifiers[i.min(tiered_tx.public_inputs.nullifiers.len() - 1)],
-            output_commitment: *cm,
-            fee: if i == 0 { 10_000 } else { 0 },
+            anchor,
+            nullifier: real_nullifiers.get(index).copied().unwrap_or([0u8; 32]),
+            output_commitment: real_commitments.get(index).copied().unwrap_or([0u8; 32]),
+            fee: if index == 0 { 100_000 } else { 0 },
             flags: 0,
         });
     }
 
-    let block_2 = Block {
+    let mut block_2 = Block {
         header: BlockHeader {
             previous_hash: store.get_chain_tip().unwrap().unwrap().1,
             height: 2,
@@ -126,13 +144,26 @@ fn test_tiered_multi_in_multi_out_end_to_end() {
             state_root: [0; 32],
             transactions_count: block2_pis.len() as u32,
             aggregate_proof_hash: [0; 32],
+            coinbase_commitment: [0; 32],
             target_bits: INITIAL_TARGET_BITS,
             nonce: 0,
         },
         public_inputs: block2_pis,
         aggregate_proof: vec![0],
     };
+    block_2.header.state_root = store.preview_state_root(&block_2.public_inputs, &block_2.header.coinbase_commitment).expect("preview post-block state root");
     store.commit_block(&block_2).expect("commit block 2");
+
+    // Canonical confirmation clears input reservations and promotes the exact
+    // change commitment using its actual state-tree leaf index.
+    let confirmed_balance = wallet_state.sync_with_store(&store, my_addr).expect("sync confirmed transfer");
+    assert_eq!(confirmed_balance, 120_000);
+    assert_eq!(wallet_state.notes.len(), 4);
+    assert_eq!(wallet_state.notes.iter().filter(|note| note.is_spent).count(), 2);
+    assert!(wallet_state.notes.iter().all(|note| note.pending_tx_hash_hex.is_empty()));
+    assert_eq!(wallet_state.notes[3].value, 20_000);
+    assert!(!wallet_state.notes[3].is_spent);
+    assert!(wallet_state.pending_changes.is_empty());
 
     // =========================================================================
     // 3. SELECTIVE PAYMENT RECEIPT VERIFICATION
@@ -156,12 +187,7 @@ fn test_tiered_multi_in_multi_out_end_to_end() {
 
     // Re-sync wallet against rolled-back chain state:
     // Spent notes (Note 2 and Note 3) are resurrected as UNSPENT on disk!
-    let mut resynced_state = WalletState::new();
-    resynced_state.add_note(TrackedNote::new(30_000, blind1, secret1, 0));
-    resynced_state.add_note(TrackedNote::new(40_000, blind2, secret2, 1));
-    resynced_state.add_note(TrackedNote::new(50_000, blind3, secret3, 2));
-
-    let balance = resynced_state.sync_with_store(&store, my_addr).expect("resync");
-    assert_eq!(balance, 120_000, "All 3 notes must be resurrected upon rollback");
+    let balance = wallet_state.sync_with_store(&store, my_addr).expect("resync");
+    assert_eq!(balance, 300_000, "All 3 notes must be resurrected upon rollback");
 }
 

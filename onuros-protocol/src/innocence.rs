@@ -83,7 +83,20 @@ impl Default for InnocenceArtifact {
                 min_timestamp: 0,
             },
             plonky3_stark_proof_hex: String::new(),
-            status: "PROVABLY_DISASSOCIATED_FROM_TAINTED_SETS".to_string(),
+            status: "UNVERIFIED_NO_PROOF_GENERATED".to_string(),
         }
+    }
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_artifact_never_claims_proven_innocence() {
+        let artifact = InnocenceArtifact::default();
+        assert!(artifact.plonky3_stark_proof_hex.is_empty());
+        assert_eq!(artifact.status, "UNVERIFIED_NO_PROOF_GENERATED");
     }
 }

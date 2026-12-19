@@ -65,7 +65,7 @@ impl BlockUndo {
         if bytes.len() < 4 + 8 + 32 + 8 + 32 + 32 + 8 + 4 + 8 + 8 + 4 {
             return Err("Undo record too short");
         }
-        if &bytes[0..4] != UNDO_MAGIC {
+        if bytes[0..4] != UNDO_MAGIC {
             return Err("Invalid undo magic header");
         }
 
@@ -104,6 +104,11 @@ impl BlockUndo {
         let nf_count = u32::from_le_bytes(nf_c_b) as usize;
         cursor += 4;
 
+        // Bound attacker-controlled counts by the bytes actually available before
+        // allocating. Each nullifier occupies exactly 32 bytes.
+        if nf_count > bytes.len().saturating_sub(cursor) / 32 {
+            return Err("Nullifier count exceeds undo record length");
+        }
         let mut spent_nullifiers = Vec::with_capacity(nf_count);
         for _ in 0..nf_count {
             if cursor + 32 > bytes.len() {
@@ -138,6 +143,12 @@ impl BlockUndo {
         let delta_count = u32::from_le_bytes(dc_b) as usize;
         cursor += 4;
 
+        // Every delta needs at least an 8-byte key and 1-byte tag. Validate
+        // the count before allocating so malformed records cannot request huge
+        // capacities.
+        if delta_count > bytes.len().saturating_sub(cursor) / 9 {
+            return Err("Node delta count exceeds undo record length");
+        }
         let mut node_deltas = Vec::with_capacity(delta_count);
         for _ in 0..delta_count {
             if cursor + 9 > bytes.len() {
@@ -159,9 +170,15 @@ impl BlockUndo {
                 h.copy_from_slice(&bytes[cursor..cursor + 32]);
                 cursor += 32;
                 node_deltas.push((key, Some(h)));
-            } else {
+            } else if tag == 0 {
                 node_deltas.push((key, None));
+            } else {
+                return Err("Invalid node delta tag");
             }
+        }
+
+        if cursor != bytes.len() {
+            return Err("Trailing bytes in undo record");
         }
 
         Ok(Self {
@@ -182,6 +199,47 @@ impl BlockUndo {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+
+    #[test]
+    fn decode_rejects_invalid_node_delta_tag() {
+        let undo = BlockUndo {
+            height: 1, block_hash: [1; 32], prior_tip_height: 0,
+            prior_tip_hash: [0; 32], prior_state_root: [2; 32],
+            prior_note_count: 0, spent_nullifiers: Vec::new(),
+            start_leaf_index: 0, note_count_added: 0, node_deltas: vec![(7, None)],
+        };
+        let mut encoded = undo.encode();
+        *encoded.last_mut().expect("tag byte") = 2;
+        assert_eq!(BlockUndo::decode(&encoded), Err("Invalid node delta tag"));
+    }
+
+    #[test]
+    fn decode_rejects_trailing_bytes() {
+        let undo = BlockUndo {
+            height: 1, block_hash: [1; 32], prior_tip_height: 0,
+            prior_tip_hash: [0; 32], prior_state_root: [2; 32],
+            prior_note_count: 0, spent_nullifiers: Vec::new(),
+            start_leaf_index: 0, note_count_added: 0, node_deltas: Vec::new(),
+        };
+        let mut encoded = undo.encode();
+        encoded.push(0);
+        assert_eq!(BlockUndo::decode(&encoded), Err("Trailing bytes in undo record"));
+    }
+
+    #[test]
+    fn decode_rejects_impossible_nullifier_count_before_allocation() {
+        let undo = BlockUndo {
+            height: 1, block_hash: [1; 32], prior_tip_height: 0,
+            prior_tip_hash: [0; 32], prior_state_root: [2; 32],
+            prior_note_count: 0, spent_nullifiers: Vec::new(),
+            start_leaf_index: 0, note_count_added: 0, node_deltas: Vec::new(),
+        };
+        let mut encoded = undo.encode();
+        let count_offset = 4 + 8 + 32 + 8 + 32 + 32 + 8;
+        encoded[count_offset..count_offset + 4].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert_eq!(BlockUndo::decode(&encoded), Err("Nullifier count exceeds undo record length"));
+    }
 
     #[test]
     fn test_undo_encoding_roundtrip() {

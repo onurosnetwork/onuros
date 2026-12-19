@@ -1,3 +1,13 @@
+fn mine_header(mut header: BlockHeader) -> BlockHeader {
+    for _ in 0..1_000_000 {
+        if onuros_node::mining::check_pow(&header) {
+            return header;
+        }
+        header.nonce = header.nonce.checked_add(1).expect("test nonce overflow");
+    }
+    panic!("test header did not meet its proof-of-work target");
+}
+
 use tempfile::tempdir;
 use onuros_node::block::{Block, BlockHeader};
 use onuros_node::fork_choice::ForkChoiceSelector;
@@ -75,18 +85,19 @@ fn test_network_partition_reorg_and_mempool_nullifier_resurrection() {
         fee: 100,
         flags: 0,
     };
+    let root_1a = store_a.preview_state_root(std::slice::from_ref(&pi_a), &[0; 32]).expect("preview branch A root");
     let block_1a = Block {
-        header: BlockHeader {
+        header: mine_header(BlockHeader {
             previous_hash: [0; 32],
             height: 1,
             timestamp: 1000,
-            state_root: [1; 32],
+            state_root: root_1a,
             transactions_count: 1,
             aggregate_proof_hash: [1; 32],
             coinbase_commitment: [0u8; 32],
             target_bits: INITIAL_TARGET_BITS,
             nonce: 10,
-        },
+        }),
         public_inputs: vec![pi_a],
         aggregate_proof: vec![0x1A; 50],
     };
@@ -97,18 +108,19 @@ fn test_network_partition_reorg_and_mempool_nullifier_resurrection() {
     let mut branch_b_blocks = Vec::new();
     let mut prev_hash = [0u8; 32];
     for h in 1..=3 {
+        let branch_root = store_b.preview_state_root(&[], &[0; 32]).expect("preview branch B root");
         let b = Block {
-            header: BlockHeader {
+            header: mine_header(BlockHeader {
                 previous_hash: prev_hash,
                 height: h,
                 timestamp: 1000 + h * 10,
-                state_root: [(h as u8); 32],
+                state_root: branch_root,
                 transactions_count: 0,
                 aggregate_proof_hash: [(h as u8); 32],
-            coinbase_commitment: [0u8; 32],
+                coinbase_commitment: [0u8; 32],
                 target_bits: INITIAL_TARGET_BITS,
                 nonce: h + 100,
-            },
+            }),
             public_inputs: Vec::new(),
             aggregate_proof: vec![0x2B; 50],
         };
@@ -160,7 +172,7 @@ fn test_redb_crash_and_restart_recovery() {
                 fee: 50,
                 flags: 0,
             };
-            let block = Block {
+            let mut block = Block {
                 header: BlockHeader {
                     previous_hash: last_hash,
                     height: h,
@@ -175,6 +187,7 @@ fn test_redb_crash_and_restart_recovery() {
                 public_inputs: vec![pi],
                 aggregate_proof: vec![0xCA; 100],
             };
+            block.header.state_root = store.preview_state_root(&block.public_inputs, &block.header.coinbase_commitment).expect("preview crash-recovery state root");
             last_hash = block.header.hash();
             store.commit_block(&block).expect("commit");
         }

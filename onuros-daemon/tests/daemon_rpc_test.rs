@@ -1,27 +1,19 @@
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
-use mayo_core::MayoKeyPair;
 use std::sync::Arc;
 use tokio::sync::broadcast;
 use tower::ServiceExt;
-use onuros_daemon::{create_router, AppState, BlockAssemblerService, TxSubmitRequest, WsNotification};
+use onuros_daemon::{create_router, AppState, BlockAssemblerService, WsNotification};
 use onuros_node::Mempool;
-use onuros_protocol::{IncrementalMerkleTree, Note, WormholeTransaction};
 use onuros_storage::WormholeStore;
 
 #[tokio::test]
 async fn test_daemon_rpc_endpoints_and_block_production() {
-    let mut rng = rand::rng();
     let store = WormholeStore::open_ephemeral().expect("store");
     let mempool = Arc::new(Mempool::new());
     let (ws_sender, _) = broadcast::channel::<WsNotification>(100);
 
-    let state = AppState {
-        store: store.clone(),
-        mempool: mempool.clone(),
-        ws_sender: ws_sender.clone(),
-        address_notes: Arc::new(parking_lot::RwLock::new(std::collections::HashMap::new())),
-    };
+    let state = AppState::new_test(store.clone(), mempool.clone());
     let app = create_router(state);
 
     // 1. GET /v1/chain/tip at genesis
@@ -53,65 +45,34 @@ async fn test_daemon_rpc_endpoints_and_block_production() {
     assert_eq!(gen_response.status(), StatusCode::OK);
     let gen_body = axum::body::to_bytes(gen_response.into_body(), 100_000).await.unwrap();
     let gen_json: serde_json::Value = serde_json::from_slice(&gen_body).unwrap();
-    assert_eq!(gen_json["total_main_supply_onrs"], 64_000_000);
-    assert_eq!(gen_json["team_premine_total_onrs"], 6_400_000);
-    assert_eq!(gen_json["allocations"].as_array().unwrap().len(), 10);
-    assert_eq!(gen_json["allocations"][0]["is_locked"], true);
-    assert_eq!(gen_json["allocations"][0]["amount_onrs"], 640_000);
+    assert_eq!(gen_json["total_main_supply_onrs"], 25_228_800);
+    assert_eq!(gen_json["exact_computed_supply_onrs"], 25_228_796.972544);
+    assert_eq!(gen_json["team_premine_total_onrs"], 0);
+    assert_eq!(gen_json["team_premine_percent"], 0.0);
+    assert_eq!(gen_json["pow_mined_total_onrs"], 25_228_800);
+    assert_eq!(gen_json["pow_mined_percent"], 100.0);
+    assert_eq!(gen_json["initial_reward_onrs"], 0.5);
+    assert_eq!(gen_json["halving_interval_blocks"], 25_228_800);
 
-    // 2. Setup initial note in storage
-    let mut tree = IncrementalMerkleTree::new();
-    let sender = MayoKeyPair::generate(&mut rng).expect("sender");
-    let recip = MayoKeyPair::generate(&mut rng).expect("recip");
+    // Send opaque private-witness bytes to prove the disabled endpoint does not accept them.
+    let private_witness_payload = b"private witness must not be accepted";
 
-    let input_note = Note::new(sender.public_key.address(), 500_000, [0x01; 32]);
-    let leaf_idx = tree.append(input_note.commitment());
-    let root = tree.root();
-    let proof = tree.prove(leaf_idx).expect("proof");
-
-    let out_note = Note::new(recip.public_key.address(), 450_000, [0x02; 32]);
-    let tx = WormholeTransaction::create(
-        &sender,
-        [0x99; 32],
-        input_note.clone(),
-        proof.clone(),
-        root,
-        out_note.clone(),
-        50_000,
-        &mut rng,
-    )
-    .expect("tx");
-
-    // 3. POST /v1/tx/submit with valid transaction
-    let req_dto = TxSubmitRequest {
-        public_inputs_hex: hex::encode(tx.public_inputs.to_bytes()),
-        sender_public_key_hex: hex::encode(tx.sender_public_key.as_bytes()),
-        signature_hex: hex::encode(tx.signature.as_bytes()),
-        input_value: input_note.value,
-        input_blinding_hex: hex::encode(input_note.blinding),
-        spending_secret_hex: hex::encode(tx.spending_secret),
-        output_owner: hex::encode(out_note.owner.as_bytes()),
-        output_value: out_note.value,
-        output_blinding_hex: hex::encode(out_note.blinding),
-        merkle_leaf_index: proof.leaf_index,
-        merkle_siblings_hex: proof.siblings.iter().map(hex::encode).collect(),
-    };
-
+    // 3. POST /v1/tx/submit must fail closed even for a well-formed request body.
     let response = app
         .clone()
         .oneshot(
             Request::builder()
                 .method("POST")
                 .uri("/v1/tx/submit")
-                .header("content-type", "application/json")
-                .body(Body::from(serde_json::to_vec(&req_dto).unwrap()))
+                .header("content-type", "application/octet-stream")
+                .body(Body::from(private_witness_payload.to_vec()))
                 .unwrap(),
         )
         .await
         .unwrap();
 
-    assert_eq!(response.status(), StatusCode::OK);
-    assert_eq!(mempool.len(), 1);
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(mempool.len(), 0, "private witness must not enter the mempool");
 
     // 4. Test duplicate submission (Double spend) -> must be rejected by mempool
     let dup_response = app
@@ -121,22 +82,21 @@ async fn test_daemon_rpc_endpoints_and_block_production() {
                 .method("POST")
                 .uri("/v1/tx/submit")
                 .header("content-type", "application/json")
-                .body(Body::from(serde_json::to_vec(&req_dto).unwrap()))
+                .body(Body::from(private_witness_payload.to_vec()))
                 .unwrap(),
         )
         .await
         .unwrap();
 
-    assert_eq!(dup_response.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(dup_response.status(), StatusCode::SERVICE_UNAVAILABLE);
 
-    // 5. Produce Block using BlockAssemblerService
+    // 5. Block production must fail closed until a genuine aggregate prover exists.
     let assembler = BlockAssemblerService::new(store.clone(), mempool.clone(), ws_sender.clone());
-    let produced = assembler.produce_block(10).expect("produce block").expect("block produced");
-    assert_eq!(produced.header.height, 1);
-    assert_eq!(produced.header.transactions_count, 1);
-    assert_eq!(mempool.len(), 0);
+    let production_error = assembler.produce_block(10).expect_err("proof generation must be disabled");
+    assert!(production_error.contains("Direct block production is disabled"));
+    assert_eq!(mempool.len(), 0, "no private witness should have been admitted");
 
-    // 6. Query GET /v1/chain/block/1
+    // 6. No block may be committed without a genuine aggregate proof.
     let block_response = app
         .clone()
         .oneshot(
@@ -148,25 +108,76 @@ async fn test_daemon_rpc_endpoints_and_block_production() {
         .await
         .unwrap();
 
-    assert_eq!(block_response.status(), StatusCode::OK);
+    assert_eq!(block_response.status(), StatusCode::NOT_FOUND);
 
-    // 7. Re-submitting the same tx now that it's on-chain -> must be rejected by O(1) nullifier check
-    let spent_response = app
+    // Mining must not advertise work or accept solutions while consensus
+    // validation and a genuine aggregate proof verifier are unavailable.
+    let work_response = app
         .clone()
         .oneshot(
             Request::builder()
-                .method("POST")
-                .uri("/v1/tx/submit")
-                .header("content-type", "application/json")
-                .body(Body::from(serde_json::to_vec(&req_dto).unwrap()))
+                .uri("/v1/mining/work?address=ONRS_0000000000000000000000000000000000000000000000000000000000000000")
+                .body(Body::empty())
                 .unwrap(),
         )
         .await
         .unwrap();
+    assert_eq!(work_response.status(), StatusCode::SERVICE_UNAVAILABLE);
 
-    assert_eq!(spent_response.status(), StatusCode::BAD_REQUEST);
+    let mining_submit = serde_json::json!({
+        "job_id": "1",
+        "nonce": 1,
+        "miner_address": "ONRS_0000000000000000000000000000000000000000000000000000000000000000",
+        "coinbase_blinding_hex": "0000000000000000000000000000000000000000000000000000000000000000"
+    });
+    let mining_submit_response = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/v1/mining/submit")
+                .header("content-type", "application/json")
+                .body(Body::from(mining_submit.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(mining_submit_response.status(), StatusCode::SERVICE_UNAVAILABLE);
 
-    // 8. Test POST /v1/chain/checkpoint/verify
+    // Do not report synthetic epoch proof status or invented performance telemetry.
+    let epoch_response = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/v1/chain/epoch/1")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(epoch_response.status(), StatusCode::SERVICE_UNAVAILABLE);
+
+    let stats_response = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/v1/network/stats")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(stats_response.status(), StatusCode::OK);
+    let stats_body = axum::body::to_bytes(stats_response.into_body(), 100_000).await.unwrap();
+    let stats_json: serde_json::Value = serde_json::from_slice(&stats_body).unwrap();
+    assert!(stats_json["average_block_time_secs"].is_null());
+    assert!(stats_json["current_target_bits"].is_null());
+    assert!(stats_json["estimated_network_hashrate_mhs"].is_null());
+    assert!(stats_json["devnet_orphan_rate_pct"].is_null());
+    assert!(stats_json["in_circuit_proving_time_ms"].is_null());
+    assert!(stats_json["client_verification_time_ms"].is_null());
+
+    // 7. Test POST /v1/chain/checkpoint/verify
     let cp = onuros_protocol::CheckpointProof::create(0, 10, [0; 32], [1; 32], [2; 32], 50);
     let cp_response = app
         .clone()
@@ -181,9 +192,10 @@ async fn test_daemon_rpc_endpoints_and_block_production() {
         .await
         .unwrap();
 
-    assert_eq!(cp_response.status(), StatusCode::OK);
+    // A statement commitment is not a recursive STARK proof and must be rejected.
+    assert_eq!(cp_response.status(), StatusCode::BAD_REQUEST);
 
-    // 9. Test POST /v1/wallet/notes/fuzzy-scan
+    // 8. Fuzzy scanning must fail closed until authenticated scan tags exist.
     let fuzzy_query = onuros_protocol::FuzzySyncQuery {
         bucket_id: 0x1234,
         start_leaf_index: 0,
@@ -202,6 +214,36 @@ async fn test_daemon_rpc_endpoints_and_block_production() {
         .await
         .unwrap();
 
-    assert_eq!(fuzzy_response.status(), StatusCode::OK);
+    assert_eq!(fuzzy_response.status(), StatusCode::SERVICE_UNAVAILABLE);
+
+    // Address-only scans must not disclose wallet note metadata or blinding material.
+    let scan_response = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/v1/wallet/notes/scan")
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"address":"ONRS_0000000000000000000000000000000000000000000000000000000000000000"}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(scan_response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    // Compliance must fail closed until the actual proof relation is implemented.
+    let compliance_response = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/v1/compliance/verify")
+                .header("content-type", "application/json")
+                .body(Body::from("{}"))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(compliance_response.status(), StatusCode::SERVICE_UNAVAILABLE);
+
 }
 

@@ -27,7 +27,4 @@ pub use tiered_tx::{
     derive_dummy_commitment, derive_dummy_nullifier, InputSlotWitness, OutputSlotWitness,
     TieredPublicInputs, TieredTransaction, TransactionTier, TIERED_TX_MAGIC,
 };
-pub use transaction::{
-    solve_hash_for_gas, verify_hash_for_gas, WormholeTransaction,
-    FLAG_FAUCET_MINT, FLAG_HASH_FOR_GAS, HASH_FOR_GAS_TARGET_BITS, MINIMUM_TX_FEE,
-};
+pub use transaction::{WormholeTransaction, FLAG_FAUCET_MINT, MINIMUM_TX_FEE};

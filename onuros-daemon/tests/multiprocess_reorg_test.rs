@@ -7,11 +7,20 @@ use tokio::sync::broadcast;
 use onuros_daemon::{create_router, AppState, WsNotification};
 use onuros_node::block::{Block, BlockHeader};
 use onuros_node::fork_choice::ForkChoiceSelector;
-use onuros_node::mining::INITIAL_TARGET_BITS;
+use onuros_node::mining::check_pow;
 use onuros_node::mining_pool::TemplateManager;
 use onuros_node::Mempool;
-use onuros_protocol::WormholePublicInputs;
+use onuros_protocol::{Note, WormholePublicInputs};
 use onuros_storage::WormholeStore;
+
+/// Mine test-only headers so fork choice exercises real proof-of-work validation.
+fn mine_block(mut block: Block) -> Block {
+    for _ in 0..1_000_000 {
+        if check_pow(&block.header) { return block; }
+        block.header.nonce = block.header.nonce.wrapping_add(1);
+    }
+    panic!("test block did not meet its proof-of-work target");
+}
 
 /// Node instance running with its own database, mempool, and real TCP listener.
 #[allow(dead_code)]
@@ -27,14 +36,9 @@ async fn spawn_test_node(port: u16) -> TestNodeInstance {
     let db_path = dir.path().join("node.redb");
     let store = WormholeStore::open(&db_path).expect("open store");
     let mempool = Arc::new(Mempool::new());
-    let (ws_sender, _) = broadcast::channel::<WsNotification>(100);
+    let (_ws_sender, _) = broadcast::channel::<WsNotification>(100);
 
-    let state = AppState {
-        store: store.clone(),
-        mempool: mempool.clone(),
-        ws_sender,
-        address_notes: Arc::new(parking_lot::RwLock::new(std::collections::HashMap::new())),
-    };
+    let state = AppState::new_test(store.clone(), mempool.clone());
 
     let app = create_router(state);
     let addr = SocketAddr::from(([127, 0, 0, 1], port));
@@ -94,39 +98,43 @@ async fn test_four_node_live_tcp_testbed_and_deep_nested_reorg() {
         fee: 50,
         flags: 0,
     };
-    let block_1a = Block {
+    let root_1a = node1.store.preview_state_root(std::slice::from_ref(&pi_a1), &[0; 32]).expect("preview branch A root");
+    let block_1a = mine_block(Block {
         header: BlockHeader {
             previous_hash: prev_a,
             height: 1,
             timestamp: 1000,
-            state_root: [1; 32],
+            state_root: root_1a,
             transactions_count: 1,
             aggregate_proof_hash: [1; 32],
-            target_bits: INITIAL_TARGET_BITS,
+            coinbase_commitment: [0; 32],
+            target_bits: 0x207fffff,
             nonce: 10,
         },
         public_inputs: vec![pi_a1],
         aggregate_proof: vec![0x1A; 50],
-    };
+    });
     prev_a = block_1a.header.hash();
     node1.store.commit_block(&block_1a).expect("commit 1A");
     branch_a_blocks.push(block_1a);
 
     for h in 2..=3 {
-        let b = Block {
+        let branch_a_root = node1.store.preview_state_root(&[], &[0; 32]).expect("preview branch A root");
+        let b = mine_block(Block {
             header: BlockHeader {
                 previous_hash: prev_a,
                 height: h,
                 timestamp: 1000 + h * 10,
-                state_root: [(h as u8); 32],
+                state_root: branch_a_root,
                 transactions_count: 0,
                 aggregate_proof_hash: [(h as u8); 32],
-                target_bits: INITIAL_TARGET_BITS,
+                coinbase_commitment: [0; 32],
+                target_bits: 0x207fffff,
                 nonce: h * 10,
             },
             public_inputs: Vec::new(),
             aggregate_proof: vec![0x2A; 50],
-        };
+        });
         prev_a = b.header.hash();
         node1.store.commit_block(&b).expect("commit A");
         branch_a_blocks.push(b);
@@ -138,20 +146,22 @@ async fn test_four_node_live_tcp_testbed_and_deep_nested_reorg() {
     let mut prev_b = [0u8; 32];
     let mut branch_b_blocks = Vec::new();
     for h in 1..=5 {
-        let b = Block {
+        let branch_b_root = node2.store.preview_state_root(&[], &[0; 32]).expect("preview branch B root");
+        let b = mine_block(Block {
             header: BlockHeader {
                 previous_hash: prev_b,
                 height: h,
                 timestamp: 1000 + h * 10,
-                state_root: [(h as u8 + 50); 32],
+                state_root: branch_b_root,
                 transactions_count: 0,
                 aggregate_proof_hash: [(h as u8 + 50); 32],
-                target_bits: INITIAL_TARGET_BITS,
+                coinbase_commitment: [0; 32],
+                target_bits: 0x207fffff,
                 nonce: h * 100,
             },
             public_inputs: Vec::new(),
             aggregate_proof: vec![0x2B; 50],
-        };
+        });
         prev_b = b.header.hash();
         node2.store.commit_block(&b).expect("commit B");
         branch_b_blocks.push(b);
@@ -210,7 +220,7 @@ async fn test_four_node_live_tcp_testbed_and_deep_nested_reorg() {
     };
     template_mgr.update_template(t1.clone());
     let (v1, work1) = template_mgr.get_active_work().unwrap();
-    let mined = work1.mine_solution(0, 10_000).unwrap();
+    let mined = work1.mine_solution([0; 32], 0, 10_000).unwrap();
 
     // New block arrives rapidly -> template version increments to 2
     let mut t2 = t1;
@@ -219,7 +229,8 @@ async fn test_four_node_live_tcp_testbed_and_deep_nested_reorg() {
     template_mgr.update_template(t2);
 
     // Miner submitting solution for obsolete version 1 must be rejected
-    let stale_res = template_mgr.submit_solution(v1, mined.header.nonce);
+    let stale_note = Note::new(mayo_core::MayoAddress([0; 32]), 50, [0; 32]);
+    let stale_res = template_mgr.submit_solution(v1, mined.header.nonce, stale_note, [0; 32]);
     assert!(stale_res.is_err(), "Stale template solution must be rejected under rapid block turnover");
 
     // Clean shutdown of all 4 node tasks

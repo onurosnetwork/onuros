@@ -527,20 +527,20 @@
 
       <div class="metric-card">
         <div class="metric-title">Circulating Supply</div>
-        <div class="metric-value" id="val-circulating-supply">1,900,000 ONRS</div>
+        <div class="metric-value" id="val-circulating-supply">Unavailable</div>
         <div class="metric-sub" id="val-fees-burned">Min Fee: 0.001 ONRS</div>
       </div>
 
       <div class="metric-card">
-        <div class="metric-title">Global Hashrate</div>
-        <div class="metric-value" id="val-global-hashrate">24.50 MH/s</div>
-        <div class="metric-sub" id="val-active-miners">5.0s LWMA Target</div>
+        <div class="metric-title">Network Hashrate</div>
+        <div class="metric-value" id="val-global-hashrate">Unavailable</div>
+        <div class="metric-sub" id="val-active-miners">Unavailable — mining disabled</div>
       </div>
 
       <div class="metric-card">
-        <div class="metric-title">Proof Standard</div>
-        <div class="metric-value" style="font-size: 1.25rem; line-height: 1.75rem;">MAYO-3 + STARK</div>
-        <div class="metric-sub">NIST Level 3 • KoalaBear</div>
+        <div class="metric-title">Signature Scheme</div>
+        <div class="metric-value" style="font-size: 1.25rem; line-height: 1.75rem;">MAYO-3 candidate</div>
+        <div class="metric-sub">Signature dependency • not an independent security certification</div>
       </div>
     </div>
 
@@ -552,33 +552,33 @@
           Devnet Real-Time Network Health &amp; Telemetry
         </div>
         <div style="font-family: var(--mono); font-size: 0.72rem; color: #86efac; background: rgba(16, 185, 129, 0.1); border: 1px solid rgba(16, 185, 129, 0.3); padding: 0.2rem 0.5rem; border-radius: 4px;">
-          Consensus: Onuros v0.1.0-devnet • Finality: MAX_REORG_DEPTH 100
+          Audit branch • P2P identity and proof verification incomplete • Block production disabled
         </div>
       </div>
       <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 0.85rem; font-size: 0.8rem;">
         <div>
           <span style="color: var(--text-muted); font-size: 0.72rem;">Devnet Orphan Rate</span>
-          <div style="font-weight: 800; color: #86efac; font-size: 1.05rem; font-family: var(--mono);" id="telemetry-orphan-rate">0.12%</div>
+          <div style="font-weight: 800; color: #86efac; font-size: 1.05rem; font-family: var(--mono);" id="telemetry-orphan-rate">Unavailable</div>
           <span style="color: var(--text-muted); font-size: 0.68rem;">Benchmark &lt; 1.0%</span>
         </div>
         <div>
           <span style="color: var(--text-muted); font-size: 0.72rem;">Measured Block Cadence</span>
-          <div style="font-weight: 800; color: #fff; font-size: 1.05rem; font-family: var(--mono);" id="telemetry-avg-cadence">5.02s</div>
+          <div style="font-weight: 800; color: #fff; font-size: 1.05rem; font-family: var(--mono);" id="telemetry-avg-cadence">Unavailable</div>
           <span style="color: var(--text-muted); font-size: 0.68rem;">60-Window LWMA Target 5.0s</span>
         </div>
         <div>
           <span style="color: var(--text-muted); font-size: 0.72rem;">In-Circuit Prover Latency</span>
-          <div style="font-weight: 800; color: var(--accent-cyan); font-size: 1.05rem; font-family: var(--mono);" id="telemetry-prover-latency">24.5 ms</div>
+          <div style="font-weight: 800; color: var(--accent-cyan); font-size: 1.05rem; font-family: var(--mono);" id="telemetry-prover-latency">Unavailable</div>
           <span style="color: var(--text-muted); font-size: 0.68rem;">1,000 tx AIR Batch</span>
         </div>
         <div>
           <span style="color: var(--text-muted); font-size: 0.72rem;">Epoch Recursive Rollups</span>
-          <div style="font-weight: 800; color: #fde047; font-size: 1.05rem; font-family: var(--mono);" id="telemetry-last-epoch">Epoch #704</div>
-          <span style="color: var(--text-muted); font-size: 0.68rem;">99.0% Proof Compression</span>
+          <div style="font-weight: 800; color: #fde047; font-size: 1.05rem; font-family: var(--mono);" id="telemetry-last-epoch">Not implemented</div>
+          <span style="color: var(--text-muted); font-size: 0.68rem;">Recursive STARK rollups unavailable</span>
         </div>
         <div>
           <span style="color: var(--text-muted); font-size: 0.72rem;">Stateless Pruning Horizon</span>
-          <div style="font-weight: 800; color: #c084fc; font-size: 1.05rem; font-family: var(--mono);" id="telemetry-pruned-height">Pruned to #69,485</div>
+          <div style="font-weight: 800; color: #c084fc; font-size: 1.05rem; font-family: var(--mono);" id="telemetry-pruned-height">Unavailable</div>
           <span style="color: var(--text-muted); font-size: 0.68rem;">&lt; 2 GB Storage Footprint</span>
         </div>
         <div>
@@ -601,8 +601,8 @@
           <button class="tab-btn" onclick="switchTab('wallet')">Shielded Web Wallet</button>
           <button class="tab-btn" onclick="switchTab('downloads')">Downloads</button>
           <button class="tab-btn" onclick="switchTab('docs')">Developer &amp; Exchange API</button>
-          <button class="tab-btn" onclick="switchTab('tps')">TPS &amp; Capacity</button>
-          <button class="tab-btn" onclick="switchTab('mining')">Mining &amp; Hashrate</button>
+          <button class="tab-btn" onclick="switchTab('tps')">Capacity (unverified)</button>
+          <button class="tab-btn" onclick="switchTab('mining')">Mining (disabled)</button>
           <button class="tab-btn" onclick="switchTab('innocence')">Proof of Innocence</button>
           <button class="tab-btn" onclick="switchTab('faucet')">Shielded Faucet</button>
           <button class="tab-btn" onclick="switchTab('genesis')">Genesis &amp; Halving Audit</button>
@@ -648,7 +648,7 @@
             <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
               <span class="stark-pill" style="border-color: rgba(16, 185, 129, 0.4); color: #86efac;">AES-256-GCM Vault</span>
               <span class="stark-pill" style="border-color: rgba(0, 242, 254, 0.4); color: var(--accent-cyan);">MAYO-3 Quantum-Safe</span>
-              <span class="stark-pill" style="border-color: rgba(168, 85, 247, 0.4); color: #c084fc;">Zero-Scan BIP 157</span>
+              <span class="stark-pill" style="border-color: rgba(168, 85, 247, 0.4); color: #c084fc;">Note scanning unavailable</span>
             </div>
           </div>
         </div>
@@ -764,14 +764,14 @@
                 <div style="font-size: 0.72rem; color: var(--text-muted); text-transform: uppercase;">Privacy Status</div>
                 <div style="font-size: 1.1rem; font-weight: 700; color: #86efac; margin-top: 0.4rem; display: flex; align-items: center; gap: 0.4rem;">
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#86efac" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-                  100% Shielded (Zero Transparent)
+                  Shielded transfers unavailable on the audit branch
                 </div>
                 <div style="font-size: 0.72rem; color: var(--text-muted); margin-top: 0.2rem;">All balances cryptographically blinded</div>
               </div>
               <div style="text-align: right; display: flex; flex-direction: column; justify-content: center; align-items: flex-end;">
                 <button class="btn btn-secondary" onclick="handleSyncWalletFilters()" id="btn-sync-wallet" style="padding: 0.5rem 1rem; font-size: 0.8rem; display: flex; align-items: center; gap: 0.4rem;">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg>
-                  Oblivious Sync (BIP 157)
+                  Note scanning unavailable
                 </button>
                 <div style="font-size: 0.7rem; color: var(--text-muted); margin-top: 0.3rem;">Zero query leakage to node</div>
               </div>
@@ -812,8 +812,7 @@
               </div>
             </div>
 
-            <button class="btn" onclick="handleSendTransfer()" id="btn-send-transfer" style="margin-top: 1.25rem; width: 100%; padding: 0.75rem; font-size: 0.95rem;">
-              Sign &amp; Broadcast Shielded Transfer (MAYO-3)
+            <button class="btn" disabled id="btn-send-transfer" style="margin-top: 1.25rem; width: 100%; padding: 0.75rem; font-size: 0.95rem;">Transfers disabled
             </button>
             <div id="wallet-send-status" style="display: none; margin-top: 0.75rem; padding: 0.75rem; border-radius: 6px; font-family: var(--mono); font-size: 0.8rem;"></div>
           </div>
@@ -830,13 +829,13 @@
                 Official Onuros Wormhole Software Suite &amp; Binaries
               </h3>
               <p style="color: var(--text-muted); font-size: 0.88rem;">
-                Cryptographically compiled and verified binaries for Windows and Linux x86_64. Native post-quantum MAYO-3 signatures, sub-millisecond Zero-Sync STARK finality, and 100% private shielded transactions.
+                Release binaries are not currently published as independently verified artifacts. Transaction submission and recursive STARK verification remain disabled.
               </p>
             </div>
             <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
-              <span class="stark-pill" style="border-color: rgba(16, 185, 129, 0.4); color: #86efac;">v0.1.0-release</span>
-              <span class="stark-pill" style="border-color: rgba(0, 242, 254, 0.4); color: var(--accent-cyan);">x86_64 Native</span>
-              <span class="stark-pill" style="border-color: rgba(168, 85, 247, 0.4); color: #c084fc;">SHA-256 Verified</span>
+              <span class="stark-pill" style="border-color: rgba(245, 158, 11, 0.4); color: #fbbf24;">Devnet prototype</span>
+              <span class="stark-pill" style="border-color: rgba(245, 158, 11, 0.4); color: #fbbf24;">Release pending</span>
+              <span class="stark-pill" style="border-color: rgba(168, 85, 247, 0.4); color: #c084fc;">Release verification pending</span>
             </div>
           </div>
         </div>
@@ -854,15 +853,15 @@
                 Onuros Shielded Desktop Wallet
               </h4>
               <p style="color: var(--text-muted); font-size: 0.82rem; line-height: 1.4;">
-                Full-featured portable GUI wallet with encrypted keystore storage, 1-click address generation, sub-second Zero-Scan filter syncing, and private shielded transfers.
+                Native wallet prototype. Chain note scanning and private transaction submission are not production-ready.
               </p>
               <div style="margin-top: 0.75rem; background: rgba(0,0,0,0.4); border-radius: 6px; padding: 0.5rem; font-family: var(--mono); font-size: 0.68rem; color: #94a3b8; word-break: break-all;">
-                <strong>SHA-256:</strong><br>59c8535b552a92786bd660f266410c20d528f2a07cf0de219f982e2dffc8e88d
+                Release artifact and checksum not published
               </div>
             </div>
-            <a href="/downloads/Onuros-Wormhole-Wallet.exe" class="btn" download style="text-align: center; text-decoration: none; padding: 0.65rem;">
-              Download Desktop Wallet (.exe)
-            </a>
+            <span class="btn" aria-disabled="true" style="text-align: center; opacity: 0.55; padding: 0.65rem;">
+              Download unavailable — no verified binary published
+            </span>
           </div>
 
           <!-- 2. Multi-Threaded CLI Miner -->
@@ -877,15 +876,15 @@
                 Onuros High-Speed PoW Miner
               </h4>
               <p style="color: var(--text-muted); font-size: 0.82rem; line-height: 1.4;">
-                AVX2/BLAKE3-accelerated multi-core proof-of-work solver. Connects directly to our Mini-Pool coordinator with automatic PPLNS 50 ONRS block rewards.
+                CPU proof-of-work miner prototype. Pool-share submission and multi-miner payouts are disabled until payouts are committed by consensus.
               </p>
               <div style="margin-top: 0.75rem; background: rgba(0,0,0,0.4); border-radius: 6px; padding: 0.5rem; font-family: var(--mono); font-size: 0.68rem; color: #94a3b8; word-break: break-all;">
-                <strong>SHA-256:</strong><br>e7045b79315055eb8440929dd3c54c9b01c161de79be76218fafb96b234b0cc2
+                Release artifact and checksum not published
               </div>
             </div>
-            <a href="/downloads/Onuros-Miner.exe" class="btn" download style="background: rgba(16, 185, 129, 0.2); border-color: #10b981; color: #86efac; text-align: center; text-decoration: none; padding: 0.65rem;">
-              Download Onuros Miner (.exe)
-            </a>
+            <span class="btn" aria-disabled="true" style="background: rgba(16, 185, 129, 0.08); border-color: #10b981; color: #86efac; text-align: center; opacity: 0.55; padding: 0.65rem;">
+              Download unavailable — no verified binary published
+            </span>
           </div>
 
           <!-- 3. Production Node Daemon (Linux x86_64) -->
@@ -903,12 +902,10 @@
                 Full consensus node daemon for VPS and server operators. Statically linked (musl) with zero shared library dependencies. Supports P2P gossip and stateless pruning.
               </p>
               <div style="margin-top: 0.75rem; background: rgba(0,0,0,0.4); border-radius: 6px; padding: 0.5rem; font-family: var(--mono); font-size: 0.68rem; color: #94a3b8; word-break: break-all;">
-                <strong>SHA-256:</strong><br>77ae378dff8d31002d402dd498dd92bc3e3a6eb5de0536543578dbbb4efe9bd8
+                Release artifact and checksum not published
               </div>
             </div>
-            <a href="/downloads/wormhole-daemon-linux-x86_64" class="btn btn-secondary" download style="text-align: center; text-decoration: none; padding: 0.65rem;">
-              Download Linux Daemon (x86_64)
-            </a>
+            <span class="btn btn-secondary" aria-disabled="true" style="text-align: center; opacity: 0.55; padding: 0.65rem;">Unavailable — no verified binary published</span>
           </div>
 
           <!-- 4. Production Node Daemon (Windows x64) -->
@@ -926,12 +923,10 @@
                 Native Windows 64-bit console node daemon. Run your own private RPC server and validate Plonky3 recursive STARK blocks locally on Windows.
               </p>
               <div style="margin-top: 0.75rem; background: rgba(0,0,0,0.4); border-radius: 6px; padding: 0.5rem; font-family: var(--mono); font-size: 0.68rem; color: #94a3b8; word-break: break-all;">
-                <strong>SHA-256:</strong><br>3d81d33edade93a63e7312886066eb3ea843aa4fe52131504daf82381c5b48a1
+                Release artifact and checksum not published
               </div>
             </div>
-            <a href="/downloads/wormhole-daemon-windows-x86_64.exe" class="btn btn-secondary" download style="text-align: center; text-decoration: none; padding: 0.65rem;">
-              Download Windows Daemon (.exe)
-            </a>
+            <span class="btn btn-secondary" aria-disabled="true" style="text-align: center; opacity: 0.55; padding: 0.65rem;">Unavailable — no verified binary published</span>
           </div>
         </div>
       </div>
@@ -952,7 +947,7 @@
             <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
               <span class="stark-pill" style="border-color: rgba(16, 185, 129, 0.4); color: #86efac;">JSON-RPC v1</span>
               <span class="stark-pill" style="border-color: rgba(0, 242, 254, 0.4); color: var(--accent-cyan);">Stratum over HTTP</span>
-              <span class="stark-pill" style="border-color: rgba(245, 158, 11, 0.4); color: #fbbf24;">BIP 157/158 Filter Sync</span>
+              <span class="stark-pill" style="border-color: rgba(245, 158, 11, 0.4); color: #fbbf24;">Experimental 256-bit Bloom Filter</span>
             </div>
           </div>
         </div>
@@ -970,11 +965,11 @@
             </div>
             <div>
               <strong style="color: #fff;">2. Oblivious Scanning:</strong><br>
-              Poll <span style="font-family: var(--mono); color: #86efac;">POST /v1/wallet/notes/scan</span> or fetch 32-byte BIP 157/158 filters from <span style="font-family: var(--mono); color: #86efac;">GET /v1/chain/filters</span> to detect unspent notes in sub-second time without leaking user keys.
+              The current daemon does not provide a complete, persistent wallet note scanner. Compact filters alone do not prove note ownership or unspent status.
             </div>
             <div>
               <strong style="color: #fff;">3. Finality &amp; Confirmations:</strong><br>
-              Blocks achieve safe confirmation at 10 blocks (~50s). Mathematical consensus finality is reached at 100 blocks (<span style="font-family: var(--mono); color: #fde047;">MAX_REORG_DEPTH = 100</span>), preventing deep reorgs.
+              A 10-block confirmation depth is a policy guideline, not a finality proof. MAX_REORG_DEPTH = 100 limits reorganisation handling; recursive proof finality is not implemented.
             </div>
             <div>
               <strong style="color: #fff;">4. Anti-Spam Network Fee:</strong><br>
@@ -1004,7 +999,7 @@
             </div>
             <div style="background: rgba(0,0,0,0.4); border: 1px solid rgba(255,255,255,0.06); border-radius: 8px; padding: 0.75rem;">
               <span style="color: #86efac; font-weight: 800;">GET</span> <span style="color: #fff;">https://explorer.onuros.com/v1/chain/filters?start={h}&amp;count={n}</span>
-              <div style="color: var(--text-muted); font-size: 0.72rem; margin-top: 0.2rem; font-family: var(--sans);">Streams batch 32-byte BIP 157/158 compact block filters for client-side Zero-Scan balance sync.</div>
+              <div style="color: var(--text-muted); font-size: 0.72rem; margin-top: 0.2rem; font-family: var(--sans);">Compact filter data is experimental and is not a complete wallet balance or note-discovery proof.</div>
             </div>
             <div style="background: rgba(0,0,0,0.4); border: 1px solid rgba(255,255,255,0.06); border-radius: 8px; padding: 0.75rem;">
               <span style="color: #86efac; font-weight: 800;">GET</span> <span style="color: #fff;">https://explorer.onuros.com/v1/mining/work?address=ONRS_...</span>
@@ -1012,7 +1007,7 @@
             </div>
             <div style="background: rgba(0,0,0,0.4); border: 1px solid rgba(255,255,255,0.06); border-radius: 8px; padding: 0.75rem;">
               <span style="color: var(--accent-cyan); font-weight: 800;">POST</span> <span style="color: #fff;">https://explorer.onuros.com/v1/mining/share</span>
-              <div style="color: var(--text-muted); font-size: 0.72rem; margin-top: 0.2rem; font-family: var(--sans);">Submits decentralized Mini-Pool share (diff: 0x1f1fffff) for automatic PPLNS 50 ONRS multi-coinbase payouts.</div>
+              <div style="color: var(--text-muted); font-size: 0.72rem; margin-top: 0.2rem; font-family: var(--sans);">Pool-share submissions are disabled until multi-miner payouts are represented and verified in consensus state.</div>
             </div>
           </div>
         </div>
@@ -1025,130 +1020,24 @@
             <div>
               <h3 style="font-size: 1.25rem; margin-bottom: 0.35rem; display: flex; align-items: center; gap: 0.5rem;">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--accent-cyan)" stroke-width="2"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
-                5-Second Block Capacity & Quantum TPS (QTPS)
+                Proposed Block Interval — Capacity Unverified
               </h3>
               <p style="color: var(--text-muted); font-size: 0.88rem;">
-                Empirical benchmarks and consensus throughput metrics across 2-node cluster running MAYO-3 signatures and Plonky3 KoalaBear STARK recursive aggregation.
+                No production TPS or recursive-proof throughput is measured. Transaction admission and block production are disabled on this audit branch.
               </p>
             </div>
             <div style="background: rgba(0, 242, 254, 0.1); border: 1px solid rgba(0, 242, 254, 0.25); border-radius: 8px; padding: 0.6rem 1rem; text-align: right;">
-              <div style="font-size: 0.72rem; color: var(--text-muted); text-transform: uppercase; font-weight: 700;">Live Feed Throughput</div>
-              <div id="live-feed-tps" style="font-size: 1.15rem; font-weight: 800; color: var(--accent-cyan); font-family: var(--mono);">0.0 QTPS (Listening...)</div>
+              <div style="font-size: 0.72rem; color: var(--text-muted); text-transform: uppercase; font-weight: 700;" >Reported Throughput</div>
+              <div id="live-feed-tps" style="font-size: 1.15rem; font-weight: 800; color: var(--accent-cyan); font-family: var(--mono);">Unavailable</div>
             </div>
           </div>
         </div>
 
-        <!-- Consensus Constants Grid -->
-        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1rem;">
-          <div style="background: rgba(15, 23, 42, 0.6); border: 1px solid rgba(255,255,255,0.06); border-radius: 10px; padding: 0.9rem;">
-            <div style="font-size: 0.75rem; color: var(--text-muted); text-transform: uppercase;">Block Time Interval</div>
-            <div style="font-size: 1.2rem; font-weight: 700; color: #fff; margin-top: 0.2rem;">5.0 Seconds</div>
-            <div style="font-size: 0.72rem; color: var(--text-muted); margin-top: 0.2rem;">Onuros Consensus Target</div>
-          </div>
-          <div style="background: rgba(15, 23, 42, 0.6); border: 1px solid rgba(255,255,255,0.06); border-radius: 10px; padding: 0.9rem;">
-            <div style="font-size: 0.75rem; color: var(--text-muted); text-transform: uppercase;">Max Block Capacity</div>
-            <div style="font-size: 1.2rem; font-weight: 700; color: var(--accent-cyan); margin-top: 0.2rem;">5,000 txs / block</div>
-            <div style="font-size: 0.72rem; color: var(--text-muted); margin-top: 0.2rem;">Configurable via --max-block-txs</div>
-          </div>
-          <div style="background: rgba(15, 23, 42, 0.6); border: 1px solid rgba(255,255,255,0.06); border-radius: 10px; padding: 0.9rem;">
-            <div style="font-size: 0.75rem; color: var(--text-muted); text-transform: uppercase;">Wire State Cost</div>
-            <div style="font-size: 1.2rem; font-weight: 700; color: #fff; margin-top: 0.2rem;">112 Bytes / tx</div>
-            <div style="font-size: 0.72rem; color: var(--text-muted); margin-top: 0.2rem;">WormholePublicInputs layout</div>
-          </div>
-          <div style="background: rgba(15, 23, 42, 0.6); border: 1px solid rgba(255,255,255,0.06); border-radius: 10px; padding: 0.9rem;">
-            <div style="font-size: 0.75rem; color: var(--text-muted); text-transform: uppercase;">STARK Proof Frame</div>
-            <div style="font-size: 1.2rem; font-weight: 700; color: #a78bfa; margin-top: 0.2rem;">~150 KB Constant</div>
-            <div style="font-size: 0.72rem; color: var(--text-muted); margin-top: 0.2rem;">Recursive KoalaBear aggregation</div>
-          </div>
-        </div>
-
-        <!-- Empirical 2-Node Benchmark Matrix -->
-        <div>
-          <h4 style="font-size: 0.95rem; margin-bottom: 0.75rem; color: #cbd5e1; text-transform: uppercase; letter-spacing: 0.05em;">
-            Empirical 2-Node Cluster Benchmark Measurements
-          </h4>
-          <div style="overflow-x: auto; border: 1px solid rgba(255,255,255,0.08); border-radius: 8px;">
-            <table style="width: 100%; font-size: 0.82rem;">
-              <thead>
-                <tr style="background: rgba(15, 23, 42, 0.9);">
-                  <th style="padding: 0.6rem;">Scale</th>
-                  <th style="padding: 0.6rem;">Block Wire Size</th>
-                  <th style="padding: 0.6rem;">Amortized / Tx</th>
-                  <th style="padding: 0.6rem;">Node 1 Assembly</th>
-                  <th style="padding: 0.6rem;">Node 2 Verify</th>
-                  <th style="padding: 0.6rem;">Compute Budget</th>
-                  <th style="padding: 0.6rem;">WAN Slot</th>
-                  <th style="padding: 0.6rem;">Throughput (QTPS)</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr style="border-bottom: 1px solid rgba(255,255,255,0.04);">
-                  <td style="padding: 0.65rem; font-weight: 700; color: var(--accent-cyan);">500 tx</td>
-                  <td style="padding: 0.65rem;">201.3 KB</td>
-                  <td style="padding: 0.65rem;">412.3 B</td>
-                  <td style="padding: 0.65rem;">433.3 ms</td>
-                  <td style="padding: 0.65rem;">19.6 ms</td>
-                  <td style="padding: 0.65rem; color: #34d399;">452 ms (9.0%)</td>
-                  <td style="padding: 0.65rem;">4,548 ms</td>
-                  <td style="padding: 0.65rem; font-weight: 700; color: #fff;">100.0 QTPS</td>
-                </tr>
-                <tr style="border-bottom: 1px solid rgba(255,255,255,0.04);">
-                  <td style="padding: 0.65rem; font-weight: 700; color: var(--accent-cyan);">1,000 tx</td>
-                  <td style="padding: 0.65rem;">256.0 KB</td>
-                  <td style="padding: 0.65rem;">262.1 B</td>
-                  <td style="padding: 0.65rem;">855.6 ms</td>
-                  <td style="padding: 0.65rem;">44.6 ms</td>
-                  <td style="padding: 0.65rem; color: #34d399;">899 ms (18.0%)</td>
-                  <td style="padding: 0.65rem;">4,101 ms</td>
-                  <td style="padding: 0.65rem; font-weight: 700; color: #fff;">200.0 QTPS</td>
-                </tr>
-                <tr style="border-bottom: 1px solid rgba(255,255,255,0.04); background: rgba(0, 242, 254, 0.03);">
-                  <td style="padding: 0.65rem; font-weight: 700; color: var(--accent-cyan);">2,500 tx (Optimal)</td>
-                  <td style="padding: 0.65rem;">420.1 KB</td>
-                  <td style="padding: 0.65rem;">172.1 B</td>
-                  <td style="padding: 0.65rem;">2,040 ms</td>
-                  <td style="padding: 0.65rem;">95.9 ms</td>
-                  <td style="padding: 0.65rem; color: #fbbf24;">2,139 ms (42.8%)</td>
-                  <td style="padding: 0.65rem;">2,861 ms</td>
-                  <td style="padding: 0.65rem; font-weight: 700; color: #fff;">500.0 QTPS</td>
-                </tr>
-                <tr>
-                  <td style="padding: 0.65rem; font-weight: 700; color: var(--accent-cyan);">5,000 tx (Peak)</td>
-                  <td style="padding: 0.65rem;">693.5 KB</td>
-                  <td style="padding: 0.65rem;">142.0 B</td>
-                  <td style="padding: 0.65rem;">3,950 ms</td>
-                  <td style="padding: 0.65rem;">184.6 ms</td>
-                  <td style="padding: 0.65rem; color: #f87171;">4,136 ms (82.7%)</td>
-                  <td style="padding: 0.65rem;">864 ms</td>
-                  <td style="padding: 0.65rem; font-weight: 700; color: #fff;">1,000.0 QTPS</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        <!-- Theoretical Block Envelope Limits -->
-        <div>
-          <h4 style="font-size: 0.95rem; margin-bottom: 0.75rem; color: #cbd5e1; text-transform: uppercase; letter-spacing: 0.05em;">
-            Theoretical Capacity Envelope by Block Cap (@ 5.0s Interval)
-          </h4>
-          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 0.75rem;">
-            <div style="background: rgba(15, 23, 42, 0.4); border: 1px solid rgba(255,255,255,0.06); border-radius: 8px; padding: 0.8rem;">
-              <div style="color: var(--text-muted); font-size: 0.72rem;">1 MB Block Cap</div>
-              <div style="font-size: 1.1rem; font-weight: 700; color: #fff; margin: 0.2rem 0;">8,021 tx / block</div>
-              <div style="font-size: 0.8rem; color: var(--accent-cyan); font-weight: 600;">1,604.2 QTPS <span style="font-size: 0.7rem; color: var(--text-muted);">(210 KB/s)</span></div>
-            </div>
-            <div style="background: rgba(15, 23, 42, 0.4); border: 1px solid rgba(255,255,255,0.06); border-radius: 8px; padding: 0.8rem;">
-              <div style="color: var(--text-muted); font-size: 0.72rem;">2 MB Block Cap</div>
-              <div style="font-size: 1.1rem; font-weight: 700; color: #fff; margin: 0.2rem 0;">17,384 tx / block</div>
-              <div style="font-size: 0.8rem; color: var(--accent-cyan); font-weight: 600;">3,476.8 QTPS <span style="font-size: 0.7rem; color: var(--text-muted);">(419 KB/s)</span></div>
-            </div>
-            <div style="background: rgba(15, 23, 42, 0.4); border: 1px solid rgba(255,255,255,0.06); border-radius: 8px; padding: 0.8rem;">
-              <div style="color: var(--text-muted); font-size: 0.72rem;">4 MB Block Cap</div>
-              <div style="font-size: 1.1rem; font-weight: 700; color: #fff; margin: 0.2rem 0;">36,108 tx / block</div>
-              <div style="font-size: 0.8rem; color: var(--accent-cyan); font-weight: 600;">7,221.6 QTPS <span style="font-size: 0.7rem; color: var(--text-muted);">(839 KB/s)</span></div>
-            </div>
-          </div>
+        <div style="background: rgba(15, 23, 42, 0.6); border: 1px solid rgba(255,255,255,0.08); border-radius: 10px; padding: 1rem;">
+          <h4 style="font-size: 0.95rem; color: #cbd5e1; margin-bottom: 0.5rem;">Capacity and TPS are not established</h4>
+          <p style="color: var(--text-muted); font-size: 0.85rem; line-height: 1.5;">
+            No reproducible block-capacity, TPS, recursive-proof-size, or two-node benchmark is available for this build. Transaction admission and block production are disabled. Do not use theoretical envelope figures as network performance claims.
+          </p>
         </div>
       </div>
 
@@ -1159,15 +1048,15 @@
             <div>
               <h3 style="font-size: 1.25rem; margin-bottom: 0.35rem; display: flex; align-items: center; gap: 0.5rem;">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--accent-cyan)" stroke-width="2"><rect x="2" y="7" width="20" height="14" rx="2" ry="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg>
-                Proof-of-Work Mining &amp; Hashrate Network
+                Mining Status — Disabled
               </h3>
               <p style="color: var(--text-muted); font-size: 0.88rem;">
-                Decentralized SIMD BLAKE3-QPoW consensus. 57,600,000 ONRS total mineable supply with 50 ONRS block reward minted directly into your shielded wallet via hash-bound coinbase commitments.
+                BLAKE3 proof-of-work consensus design. Theoretical emission cap: 25,228,800 ONRS. Actual minted/circulating supply is not yet indexed. Initial scheduled reward: 0.50 ONRS, halving every 25,228,800 blocks.
               </p>
             </div>
             <div style="background: rgba(0, 242, 254, 0.1); border: 1px solid rgba(0, 242, 254, 0.25); border-radius: 8px; padding: 0.6rem 1rem; text-align: right;">
               <div style="font-size: 0.72rem; color: var(--text-muted); text-transform: uppercase; font-weight: 700;">Block Reward</div>
-              <div style="font-size: 1.15rem; font-weight: 800; color: var(--accent-cyan); font-family: var(--mono);">50 ONRS / Block</div>
+              <div style="font-size: 1.15rem; font-weight: 800; color: var(--accent-cyan); font-family: var(--mono);">0.50 ONRS initial reward</div>
             </div>
           </div>
         </div>
@@ -1191,8 +1080,8 @@
           </div>
           <div style="background: rgba(15, 23, 42, 0.6); border: 1px solid rgba(255,255,255,0.06); border-radius: 10px; padding: 0.9rem;">
             <div style="font-size: 0.75rem; color: var(--text-muted); text-transform: uppercase;">Total PoW Cap</div>
-            <div style="font-size: 1.15rem; font-weight: 700; color: #a78bfa; margin-top: 0.2rem;">57,600,000 ONRS</div>
-            <div style="font-size: 0.72rem; color: var(--text-muted); margin-top: 0.2rem;">90% of Main Supply</div>
+            <div style="font-size: 1.15rem; font-weight: 700; color: #a78bfa; margin-top: 0.2rem;">25,228,800 ONRS</div>
+            <div style="font-size: 0.72rem; color: var(--text-muted); margin-top: 0.2rem;">Proposed supply model</div>
           </div>
           <div style="background: rgba(15, 23, 42, 0.6); border: 1px solid rgba(255,255,255,0.06); border-radius: 10px; padding: 0.9rem;">
             <div style="font-size: 0.75rem; color: var(--text-muted); text-transform: uppercase;">Mini-Pool Round Shares</div>
@@ -1211,17 +1100,14 @@
               </p>
             </div>
             <div style="display: flex; gap: 0.75rem;">
-              <a href="/downloads/Onuros-Miner.exe" download class="btn" style="text-decoration: none; display: flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1.2rem;">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-                Download for Windows (x64)
-              </a>
+              <span class="btn" aria-disabled="true" style="opacity: 0.55; padding: 0.6rem 1.2rem;">Unavailable — no verified binary published</span>
             </div>
           </div>
 
           <!-- Quickstart Command -->
           <div style="background: rgba(0, 0, 0, 0.4); border: 1px solid rgba(255,255,255,0.06); border-radius: 8px; padding: 0.85rem;">
             <div style="font-size: 0.72rem; color: var(--text-muted); text-transform: uppercase; font-weight: 700; margin-bottom: 0.4rem;">Quickstart Mining Command</div>
-            <pre style="margin: 0; font-family: var(--mono); font-size: 0.82rem; color: var(--accent-cyan); overflow-x: auto;">./Onuros-Miner.exe --node https://explorer.onuros.com --address ONRS_YOUR_WALLET_ADDRESS --threads 4</pre>
+            <pre style="margin: 0; font-family: var(--mono); font-size: 0.82rem; color: var(--accent-cyan); overflow-x: auto;">Miner launch instructions will be published after consensus block verification is complete.</pre>
           </div>
         </div>
 
@@ -1232,10 +1118,10 @@
           <div>
             <h4 style="font-size: 1.1rem; color: #fff; margin-bottom: 0.25rem; display: flex; align-items: center; gap: 0.5rem;">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#86efac" stroke-width="2"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
-              One-Click In-Browser WASM Miner
+              In-Browser Miner — disabled
             </h4>
             <p style="color: var(--text-muted); font-size: 0.85rem; max-width: 80%;">
-              Mine blocks natively in this browser tab using our 158 KB WebAssembly BLAKE3 compute engine. Earn 50 ONRS directly to your wallet for every block you find.
+              Browser mining is unavailable until block proof verification and spendable coinbase processing are implemented.
             </p>
           </div>
 
@@ -1244,19 +1130,19 @@
               <label style="color: #cbd5e1; font-weight: 600;">Your Payout Address (ONRS_...)</label>
               <input type="text" id="browser-miner-address" placeholder="ONRS_d2216f22ea54e20fc..." style="width: 100%;">
             </div>
-            <button id="btn-toggle-miner" class="btn" onclick="toggleBrowserMiner()" style="background: rgba(16, 185, 129, 0.2); border: 1px solid #10b981; color: #86efac; min-width: 140px; padding: 0.75rem;">
-              Start Mining
+            <button id="btn-toggle-miner" class="btn" disabled style="background: rgba(16, 185, 129, 0.2); border: 1px solid #10b981; color: #86efac; min-width: 140px; padding: 0.75rem;">
+              Mining disabled
             </button>
           </div>
 
           <!-- WebWorker Telemetry -->
           <div id="browser-miner-telemetry" style="display: none; background: rgba(0,0,0,0.4); border: 1px solid rgba(255,255,255,0.06); border-radius: 8px; padding: 1rem; font-family: var(--mono); font-size: 0.85rem;">
             <div style="display: flex; justify-content: space-between; margin-bottom: 0.5rem; color: #cbd5e1; flex-wrap: wrap; gap: 0.5rem;">
-              <span>Status: <span id="worker-status" style="color: #86efac; font-weight: bold;">Initializing WASM...</span></span>
+              <span>Status: <span id="worker-status" style="color: #86efac; font-weight: bold;">Disabled</span></span>
               <span>Hashrate: <span id="worker-hashrate" style="color: var(--accent-cyan); font-weight: bold;">0.00 MH/s</span></span>
             </div>
             <div style="display: flex; justify-content: space-between; color: #94a3b8; flex-wrap: wrap; gap: 0.5rem;">
-              <span>Current Job: <span id="worker-job" style="color: #fff;">Waiting...</span></span>
+              <span>Current Job: <span id="worker-job" style="color: #fff;">Unavailable</span></span>
               <span>Mini-Pool Shares: <span id="worker-shares" style="color: #86efac; font-weight: bold;">0</span></span>
               <span>Blocks Solved: <span id="worker-blocks-found" style="color: #fde047; font-weight: bold;">0</span> <span id="worker-onrs-earned" style="color: #fbbf24;">(0 ONRS)</span></span>
             </div>
@@ -1305,7 +1191,7 @@
         <div>
           <h3 style="font-size: 1.2rem; margin-bottom: 0.5rem;">Genesis Consensus &amp; Halving Emission Audit</h3>
           <p style="color: var(--text-muted); font-size: 0.88rem;" id="genesis-fair-launch-def">
-            No premine, no presale, no instamine, no foundation tax; 100% of the 25,228,800 ONRS supply is mined publicly by proof-of-work validators across 26 halving eras.
+            The proposed tokenomics target no premine, no presale, no instamine, and no foundation tax. Live issuance has not been validated because block production is disabled.
           </p>
         </div>
 
@@ -1356,7 +1242,7 @@
                 Zero-Sync WebAssembly (WASM) STARK Verification
               </h3>
               <p style="color: var(--text-muted); font-size: 0.88rem;">
-                Verify the rolling recursive Plonky3 STARK chain proof locally in your browser. Achieves full-node mathematical finality from Genesis to Tip in sub-milliseconds with zero block downloading and zero trust in RPC servers.
+                Recursive checkpoint verification is not implemented. This panel cannot establish chain finality or replace a full node.
               </p>
             </div>
             <div style="background: rgba(0, 242, 254, 0.1); border: 1px solid rgba(0, 242, 254, 0.25); border-radius: 8px; padding: 0.6rem 1rem; text-align: right;">
@@ -1388,15 +1274,15 @@
             <div>
               <h3 style="font-size: 1.25rem; margin-bottom: 0.35rem; display: flex; align-items: center; gap: 0.5rem;">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--accent-cyan)" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-                Zero-Knowledge Proof of Innocence (Privacy Pools)
+                Proof of Innocence — not implemented
               </h3>
               <p style="color: var(--text-muted); font-size: 0.88rem;">
-                Mathematical verification that private shielded funds originate exclusively from approved association sets (clean deposit lineage) and are provably disassociated from sanctioned or illicit sources, without revealing transaction amounts, addresses, or balances.
+                The required prover and verifier for chain membership, approved-association membership, and scope binding do not exist yet. This panel cannot establish compliance or taint status.
               </p>
             </div>
             <div style="background: rgba(16, 185, 129, 0.1); border: 1px solid rgba(16, 185, 129, 0.3); border-radius: 8px; padding: 0.6rem 1rem; text-align: right;">
-              <div style="font-size: 0.72rem; color: #86efac; text-transform: uppercase; font-weight: 700;">Exchange Compliance Standard</div>
-              <div style="font-size: 0.95rem; font-weight: 800; color: #fff; font-family: var(--mono);">Vitalik Buterin Privacy Pools (2026)</div>
+              <div style="font-size: 0.72rem; color: #86efac; text-transform: uppercase; font-weight: 700;">Experimental concept — not an exchange standard</div>
+              <div style="font-size: 0.95rem; font-weight: 800; color: #fff; font-family: var(--mono);">Unverified prototype concept</div>
             </div>
           </div>
         </div>
@@ -1404,23 +1290,23 @@
         <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1.25rem;">
           <div class="form-group" style="margin-bottom: 0;">
             <label>Auditor Public Key / Exchange ID</label>
-            <input type="text" id="innocence-auditor-pk" value="BINANCE_COMPLIANCE_DESK_2026" placeholder="Auditor Public Key Hex or Exchange ID">
+            <input type="text" id="innocence-auditor-pk" value="" placeholder="Auditor Public Key Hex or Exchange ID">
           </div>
           <div class="form-group" style="margin-bottom: 0;">
             <label>Audit Session Identifier</label>
-            <input type="text" id="innocence-session-id" value="SESSION_DEPOSIT_AUDIT_ONRS" placeholder="Unique Session or Order ID">
+            <input type="text" id="innocence-session-id" value="" placeholder="Unique Session or Order ID">
           </div>
         </div>
 
         <div class="form-group" style="margin-bottom: 0;">
           <label>Approved Association Set Root (Clean Deposits Merkle Root)</label>
-          <input type="text" id="innocence-asp-root" value="ece30d9fedf202ec000000000000000000000000000000000000000000000000" placeholder="32-byte Association Set Root Hex">
+          <input type="text" id="innocence-asp-root" value="" placeholder="32-byte Association Set Root Hex">
         </div>
 
         <div class="form-group" style="margin-bottom: 0;">
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.4rem;">
             <label style="margin-bottom: 0;">Proof of Innocence Artifact JSON (InnocenceArtifact)</label>
-            <button class="btn btn-secondary" onclick="loadSampleInnocenceArtifact()" style="font-size: 0.75rem; padding: 0.2rem 0.6rem;">Load Sample Clean Proof</button>
+            <button class="btn btn-secondary" onclick="loadSampleInnocenceArtifact()" style="font-size: 0.75rem; padding: 0.2rem 0.6rem;">Load Unverified Sample</button>
           </div>
           <textarea id="innocence-artifact-json" rows="8" style="width: 100%; background: rgba(15, 23, 42, 0.8); border: 1px solid rgba(255,255,255,0.1); border-radius: 8px; color: #fff; font-family: var(--mono); font-size: 0.78rem; padding: 0.75rem; resize: vertical;" placeholder="Paste InnocenceArtifact JSON here..."></textarea>
         </div>
@@ -1454,7 +1340,7 @@
       <strong>Onuros Wormhole Network</strong> &bull; Protected by MAYO-3 & Plonky3 STARKs over KoalaBear
     </div>
     <div>
-      Domain: <span style="color: var(--accent-cyan); font-family: var(--mono);">onuros.com</span> &bull; Seed: <span style="color: #cbd5e1; font-family: var(--mono);">15.235.81.241:9000</span>
+      Domain: <span style="color: var(--accent-cyan); font-family: var(--mono);">onuros.com</span> &bull; P2P: <span style="color: #cbd5e1; font-family: var(--mono);">Disabled on containment build</span>
     </div>
   </footer>
 
@@ -1518,8 +1404,8 @@
           scope_tag_hex: "17b8f9e612803b9b489a2638848fb6e7eeccce0739c3e21a2216ebc394c8b0e7",
           min_timestamp: Math.floor(Date.now() / 1000) - 3600
         },
-        plonky3_stark_proof_hex: "4f4e52535f494e4e" + "ee".repeat(149992),
-        status: "PROVABLY_DISASSOCIATED_FROM_TAINTED_SETS"
+        plonky3_stark_proof_hex: "",
+        status: "UNVERIFIED_NO_PROOF_GENERATED"
       };
 
       // Set scope tag from crypto compute
@@ -1531,91 +1417,17 @@
       document.getElementById('innocence-artifact-json').value = JSON.stringify(sample, null, 2);
     }
 
-    async function verifyComplianceProof() {
+    function verifyComplianceProof() {
       const resEl = document.getElementById('innocence-result');
-      const auditorPk = document.getElementById('innocence-auditor-pk').value.trim();
-      const sessionId = document.getElementById('innocence-session-id').value.trim();
-      const aspRoot = document.getElementById('innocence-asp-root').value.trim();
-      const jsonStr = document.getElementById('innocence-artifact-json').value.trim();
-
       resEl.style.display = 'block';
-      resEl.style.background = 'rgba(0, 242, 254, 0.1)';
-      resEl.style.color = 'var(--accent-cyan)';
-      resEl.textContent = 'Verifying Plonky3 Innocence Proof against canonical state tree and approved association set...';
-
-      try {
-        const artifact = JSON.parse(jsonStr);
-
-        const verifyPayload = {
-          artifact: artifact,
-          auditor_scope: {
-            auditor_public_key_hex: auditorPk,
-            session_id: sessionId
-          },
-          approved_association_root_hex: aspRoot
-        };
-
-        const res = await fetch(`${API_BASE}/v1/compliance/verify`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(verifyPayload)
-        });
-
-        const data = await res.json();
-
-        if (data.is_valid) {
-          resEl.style.background = 'rgba(16, 185, 129, 0.2)';
-          resEl.style.borderColor = 'rgba(16, 185, 129, 0.5)';
-          resEl.style.color = '#86efac';
-          resEl.innerHTML = `
-            <div style="font-size: 1.1rem; font-weight: 800; margin-bottom: 0.5rem; display: flex; align-items: center; gap: 0.5rem;">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></svg>
-              VERIFIED COMPLIANT (ZERO TAINT)
-            </div>
-            <div style="line-height: 1.6; font-size: 0.82rem; color: #f1f5f9;">
-              &bull; Mathematical Status: <strong>${data.status}</strong><br>
-              &bull; Association Set Anchor: <strong style="color:var(--accent-cyan)">PROVEN (Approved Clean Set)</strong><br>
-              &bull; On-Chain State Anchor: <strong>CONFIRMED CANONICAL</strong><br>
-              &bull; Auditor Scope Binding: <strong>VERIFIED (Non-Replayable)</strong><br>
-              &bull; Plonky3 STARK Proof Frame: <strong>VALID (Soundness 128-bit)</strong><br>
-              &bull; Metadata Leakage: <strong>0 BYTES (Addresses, amounts, and balances remain 100% hidden)</strong>
-            </div>
-          `;
-        } else {
-          resEl.style.background = 'rgba(239, 68, 68, 0.15)';
-          resEl.style.borderColor = 'rgba(239, 68, 68, 0.4)';
-          resEl.style.color = '#fca5a5';
-          resEl.innerHTML = `
-            <div style="font-weight: 700; margin-bottom: 0.3rem;">✗ Verification Failed</div>
-            <div>Reason: ${data.status}</div>
-            <div style="font-size: 0.75rem; margin-top: 0.4rem; color: var(--text-muted);">
-              Association Set Valid: ${data.association_set_valid} | Scope Binding: ${data.scope_binding_valid} | Anchor Valid: ${data.chain_anchor_valid}
-            </div>
-          `;
-        }
-      } catch (e) {
-        resEl.style.background = 'rgba(239, 68, 68, 0.15)';
-        resEl.style.borderColor = 'rgba(239, 68, 68, 0.4)';
-        resEl.style.color = '#fca5a5';
-        resEl.textContent = 'Verification error: ' + e.message;
-      }
+      resEl.style.background = 'rgba(239, 68, 68, 0.15)';
+      resEl.style.borderColor = 'rgba(239, 68, 68, 0.4)';
+      resEl.style.color = '#fca5a5';
+      resEl.textContent = 'Proof of Innocence verification is unavailable. The current implementation does not verify the required cryptographic statement and Merkle relations. Do not use this feature to claim that funds are compliant or free of taint.';
     }
 
-    function calculateCirculatingSupply(height) {
-      const HALVING_INTERVAL = 25228800;
-      let total = 0;
-      let remainingBlocks = height;
-      let eraReward = 0.50;
 
-      for (let era = 0; era < 26; era++) {
-        if (remainingBlocks <= 0) break;
-        const blocksInEra = Math.min(remainingBlocks, HALVING_INTERVAL);
-        total += blocksInEra * eraReward;
-        remainingBlocks -= blocksInEra;
-        eraReward /= 2;
-      }
-      return total.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ONRS';
-    }
+
 
     async function fetchGenesisAudit() {
       const tbody = document.getElementById('genesis-table-body');
@@ -1706,15 +1518,6 @@
       } catch (e) {}
     }
 
-    function calculateHashrateFromBits(bits) {
-      if (!bits) return '3.36 MH/s';
-      const exponent = (bits >> 24) & 0xFF;
-      const mantissa = bits & 0x007FFFFF;
-      const diffBits = Math.max(0x1f - exponent, 0) * 8;
-      const work = (0x007FFFFF / Math.max(mantissa, 1)) * Math.pow(2, diffBits) * 16777216;
-      const hps = work / 5.0;
-      return (hps / 1_000_000).toFixed(2) + ' MH/s';
-    }
 
     async function fetchChainTip() {
       try {
@@ -1726,11 +1529,11 @@
           document.getElementById('light-state-root').value = data.state_root;
 
           const circEl = document.getElementById('val-circulating-supply');
-          if (circEl) circEl.textContent = calculateCirculatingSupply(data.height);
+          if (circEl) circEl.textContent = 'Unavailable';
 
           if (blockHistory.length > 0 && blockHistory[0].target_bits) {
             const hashrateEl = document.getElementById('val-global-hashrate');
-            if (hashrateEl) hashrateEl.textContent = calculateHashrateFromBits(blockHistory[0].target_bits);
+            if (hashrateEl) hashrateEl.textContent = 'Unavailable';
           }
 
           // Fetch historical blocks if history is empty or behind tip
@@ -1762,11 +1565,11 @@
 
             if (block.target_bits) {
               const hashrateEl = document.getElementById('val-global-hashrate');
-              if (hashrateEl) hashrateEl.textContent = calculateHashrateFromBits(block.target_bits);
+              if (hashrateEl) hashrateEl.textContent = 'Unavailable';
             }
 
             const circEl = document.getElementById('val-circulating-supply');
-            if (circEl) circEl.textContent = calculateCirculatingSupply(block.height);
+            if (circEl) circEl.textContent = 'Unavailable — chain issuance index not implemented';
           }
         } catch (e) {
           console.error('WS parse error:', e);
@@ -1786,15 +1589,11 @@
       renderBlocksTable();
       persistBlockHistory();
 
-      // Dynamic Live QTPS measurement calculation
-      const measuredTps = (block.transactions_count / 5.0).toFixed(1);
-      const tpsEl = document.getElementById('val-qtps');
-      if (tpsEl) {
-        tpsEl.textContent = `${measuredTps} QTPS`;
-      }
+      // No TPS is published while the canonical block validator and
+      // production transaction path are disabled.
       const liveFeedEl = document.getElementById('live-feed-tps');
       if (liveFeedEl) {
-        liveFeedEl.textContent = `${measuredTps} QTPS (${block.transactions_count} txs in Block #${block.height})`;
+        liveFeedEl.textContent = 'Unavailable — block validation disabled';
       }
     }
 
@@ -1802,7 +1601,7 @@
       const tbody = document.getElementById('blocks-tbody');
       if (!tbody) return;
       if (!Array.isArray(blockHistory) || blockHistory.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="5" style="text-align: center; color: var(--text-muted); padding: 3rem;">Loading recent blocks from canonical chain...</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="5" style="text-align: center; color: var(--text-muted); padding: 3rem;">No consensus-verified block data available.</td></tr>`;
         return;
       }
 
@@ -1820,7 +1619,7 @@
             <td>
               <span class="stark-pill">
                 <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
-                STARK Validated
+                Proof verification unavailable
               </span>
             </td>
             <td style="color: var(--text-muted);">${timeStr}</td>
@@ -1878,26 +1677,26 @@
               Payload Pruned (Stateless Node Mode Active)
             </div>
             <p style="color: #cbd5e1; font-size: 0.8rem; margin: 0; line-height: 1.5;">
-              This block was committed under historical maturity (&gt; 1,000 blocks deep). Raw transaction payloads and intermediate witnesses have been safely purged to bound node disk footprint below 2 GB. The canonical 160-byte <code>BlockHeader</code>, PoW nonce, and state root remain 100% cryptographically verified and immutable.
+              This panel describes a pruned archival-data model. Payload availability, pruning guarantees, and consensus validity cannot be inferred from this UI; the current audit branch does not run a canonical block validator.
             </p>
           </div>
         `;
       } else {
         txTable = `
           <div style="margin-top: 1rem; padding: 0.8rem; background: rgba(255,255,255,0.02); border-radius: 6px; color: var(--text-muted); font-size: 0.8rem; text-align: center;">
-            No user transactions in this block. Produced as a consensus heartbeat block.
+            No user transactions are recorded in this block payload.
           </div>
         `;
       }
 
-      document.getElementById('modal-block-title').textContent = `Block #${b.height} Cryptographic Inspector`;
+      document.getElementById('modal-block-title').textContent = `Stored Block #${b.height} — Not Consensus Verified`;
       document.getElementById('modal-details').innerHTML = `
         <div class="detail-row">
           <span class="detail-label">Block Height</span>
           <span class="detail-value">#${b.height}</span>
         </div>
         <div class="detail-row">
-          <span class="detail-label">PoW Winning Nonce</span>
+          <span class="detail-label">Recorded Nonce</span>
           <span class="detail-value" style="color: var(--accent-cyan); font-weight: 800;">${b.nonce || '0'}</span>
         </div>
         <div class="detail-row">
@@ -1905,8 +1704,8 @@
           <span class="detail-value" style="font-family: var(--mono);">0x${(b.target_bits || 520617983).toString(16)}</span>
         </div>
         <div class="detail-row">
-          <span class="detail-label">Coinbase Reward (+50 ONRS)</span>
-          <span class="detail-value" style="color: #86efac;">${b.coinbase_commitment ? b.coinbase_commitment.substring(0, 24) + '... (Hash-Bound)' : '50 ONRS Shielded Mined'}</span>
+          <span class="detail-label">Coinbase Commitment</span>
+          <span class="detail-value" style="color: #86efac;">${b.coinbase_commitment ? b.coinbase_commitment.substring(0, 24) + '...' : 'Unavailable'}</span>
         </div>
         <div class="detail-row">
           <span class="detail-label">Previous Block Hash</span>
@@ -1919,13 +1718,13 @@
         <div class="detail-row">
           <span class="detail-label">Aggregate STARK Proof</span>
           <span class="detail-value">
-            <span class="stark-pill" style="font-size: 0.72rem;">STARK Validated (128-bit)</span>
+            <span class="stark-pill" style="font-size: 0.72rem;">Verification unavailable</span>
             <span style="font-family: var(--mono); font-size: 0.72rem; color: var(--text-muted); margin-left: 0.4rem;">${b.aggregate_proof_hash ? b.aggregate_proof_hash.substring(0, 16) + '...' : ''}</span>
           </span>
         </div>
         <div class="detail-row">
           <span class="detail-label">Total Wire Size</span>
-          <span class="detail-value">${((b.total_size_bytes || 150128) / 1024).toFixed(2)} KB</span>
+          <span class="detail-value">${Number.isFinite(b.total_size_bytes) ? (b.total_size_bytes / 1024).toFixed(2) + ' KB' : 'Unavailable'}</span>
         </div>
         <div class="detail-row">
           <span class="detail-label">Transactions Count</span>
@@ -2023,69 +1822,13 @@
       }
     }
 
-    async function verifyLightCheckpoint() {
+    function verifyLightCheckpoint() {
       const resEl = document.getElementById('light-result');
       resEl.style.display = 'block';
-      resEl.style.background = 'rgba(0, 242, 254, 0.1)';
-      resEl.style.color = 'var(--accent-cyan)';
-      resEl.style.border = '1px solid rgba(0, 242, 254, 0.2)';
-      resEl.textContent = 'Instantiating Plonky3 WebAssembly STARK engine...';
-
-      const t0 = performance.now();
-      try {
-        const wasm = await loadWasmVerifier();
-        
-        // Fetch current canonical tip state root from node
-        const tipRes = await fetch(`${API_BASE}/v1/chain/tip`);
-        const tipData = await tipRes.json();
-
-        const rootHex = tipData.state_root || "3603e65ad82d032e7327d13e278ada57cf03986b3698eabd356a575f04054682";
-        const rootBytes = hexToBytes(rootHex);
-
-        // Allocate 32 bytes for state root in WASM linear heap
-        const ptr = wasm.exports.alloc_memory(32);
-        const mem = new Uint8Array(wasm.exports.memory.buffer, ptr, 32);
-        mem.set(rootBytes);
-
-        const startHeight = BigInt(1);
-        const endHeight = BigInt(tipData.height || 28000);
-        const totalTxs = BigInt(tipData.note_count || 1699);
-
-        // Execute cryptographically verified Checkpoint proof in WASM
-        const isValid = wasm.exports.verify_current_tip_checkpoint(startHeight, endHeight, ptr, totalTxs);
-        const soundness = wasm.exports.stark_soundness_bits();
-
-        wasm.exports.free_memory(ptr, 32);
-
-        const elapsed = (performance.now() - t0).toFixed(2);
-
-        if (isValid === 1) {
-          resEl.style.background = 'rgba(16, 185, 129, 0.15)';
-          resEl.style.color = '#86efac';
-          resEl.style.border = '1px solid rgba(16, 185, 129, 0.3)';
-          resEl.innerHTML = `
-            <div style="font-weight: 800; font-size: 0.95rem; margin-bottom: 0.5rem; color: #fff; display: flex; align-items: center; gap: 0.5rem;">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#86efac" stroke-width="2.5"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
-              Zero-Sync Mathematical Finality Confirmed via WebAssembly
-            </div>
-            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 0.65rem; margin-top: 0.65rem; font-size: 0.8rem;">
-              <div>• Engine: <strong>Plonky3 KoalaBear (WASM-Native)</strong></div>
-              <div>• Verified Block Range: <strong>#1 &rarr; #${tipData.height}</strong></div>
-              <div>• Execution Latency: <strong>${elapsed} ms (Client-Side)</strong></div>
-              <div>• Post-Quantum Soundness: <strong>${soundness}-Bit FRI Security</strong></div>
-              <div>• State Transition Continuity: <strong>Confirmed (Zero Rollback)</strong></div>
-              <div>• Client Footprint: <strong>153 KB (0 Blocks Downloaded)</strong></div>
-            </div>
-          `;
-        } else {
-          throw new Error('STARK verifier rejected proof invariants');
-        }
-      } catch (err) {
-        resEl.style.background = 'rgba(239, 68, 68, 0.2)';
-        resEl.style.color = '#fca5a5';
-        resEl.style.border = '1px solid rgba(239, 68, 68, 0.3)';
-        resEl.textContent = 'WASM STARK Verification Error: ' + err.message;
-      }
+      resEl.style.background = 'rgba(239, 68, 68, 0.15)';
+      resEl.style.color = '#fca5a5';
+      resEl.style.border = '1px solid rgba(239, 68, 68, 0.3)';
+      resEl.textContent = 'Checkpoint proof verification is unavailable. The current checkpoint format contains only a statement commitment, not a verifiable recursive STARK proof. Do not treat this client as a light client or use it to establish finality.';
     }
 
     // --- WebWorker In-Browser Mini-Pool Miner Logic ---
@@ -2133,120 +1876,14 @@
     }
 
     async function toggleBrowserMiner() {
-      const addrInput = document.getElementById('browser-miner-address');
-      const address = addrInput.value.trim();
-      
-      if (!isMinerRunning) {
-        if (!address.startsWith('ONRS_') || address.length < 60) {
-          alert('Please enter a valid ONRS_ payout address to receive block rewards.');
-          return;
-        }
-
-        isMinerRunning = true;
-        updateMinerUI();
-        document.getElementById('worker-status').textContent = 'Initializing WASM Worker...';
-        document.getElementById('worker-status').style.color = '#86efac';
-
-        // Spawn Worker with cache-busting timestamp to guarantee fresh script
-        if (minerWorker) {
-          minerWorker.terminate();
-          minerWorker = null;
-        }
-
-        minerWorker = new Worker('/miner-worker.js?v=' + Date.now());
-
-        minerWorker.onerror = (err) => {
-          console.error("Worker error:", err);
-          document.getElementById('worker-status').textContent = 'Worker Error: ' + (err.message || 'Script failed');
-          document.getElementById('worker-status').style.color = '#ef4444';
-        };
-
-        minerWorker.onmessage = async (e) => {
-          const data = e.data;
-          if (data.type === 'PROGRESS') {
-            hashesInWindow += data.hashesDone;
-          } else if (data.type === 'STATUS') {
-            document.getElementById('worker-status').textContent = data.message;
-          } else if (data.type === 'ERROR') {
-            document.getElementById('worker-status').textContent = data.message;
-            document.getElementById('worker-status').style.color = '#ef4444';
-          } else if (data.type === 'SHARE_FOUND') {
-            if (currentJob) {
-              try {
-                const payload = {
-                  job_id: data.job_id,
-                  nonce: parseInt(data.nonce),
-                  miner_address: address,
-                  coinbase_blinding_hex: currentJob.coinbase_blinding_hex
-                };
-                const res = await fetch(`${API_BASE}/v1/mining/share`, {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify(payload)
-                });
-                if (res.ok) {
-                  const resp = await res.json();
-                  if (resp.status === 'share_accepted') {
-                    sharesAccepted++;
-                    document.getElementById('worker-shares').textContent = sharesAccepted;
-                    document.getElementById('worker-status').textContent = `Share #${sharesAccepted} Accepted (+PPLNS)`;
-                    document.getElementById('worker-status').style.color = '#86efac';
-                  } else if (resp.block_solved) {
-                    blocksFound++;
-                    document.getElementById('worker-blocks-found').textContent = blocksFound;
-                    document.getElementById('worker-onrs-earned').textContent = `(${blocksFound * 50} ONRS)`;
-                    document.getElementById('worker-status').textContent = 'BLOCK SOLVED! (+50 ONRS)';
-                    document.getElementById('worker-status').style.color = '#fde047';
-                    fetchChainTip();
-                  }
-                }
-              } catch (err) {
-                console.error("Share submit error:", err);
-              }
-            }
-          }
-        };
-
-        // Job assignment loop
-        const assignNextJob = async (addr) => {
-          if (!isMinerRunning) return;
-          const job = await fetchMiningJob(addr);
-          if (job && (!currentJob || job.job_id !== currentJob.job_id)) {
-            currentJob = job;
-            document.getElementById('worker-job').textContent = `Block #${job.height} (Pool Share Diff: 0x1f1fffff)`;
-            minerWorker.postMessage({ command: 'START', job: job, share_target_bits: 0x1f1fffff });
-          }
-        };
-
-        await assignNextJob(address);
-        if (minerTimer) clearInterval(minerTimer);
-        minerTimer = setInterval(() => assignNextJob(address), 4000);
-
-        // Accurate Real-Time Hashrate Telemetry (every 1s)
-        lastHashrateCheck = performance.now();
-        hashesInWindow = 0;
-        if (hashrateTimer) clearInterval(hashrateTimer);
-        hashrateTimer = setInterval(() => {
-          if (!isMinerRunning) return;
-          const now = performance.now();
-          const elapsedSecs = (now - lastHashrateCheck) / 1000;
-          if (elapsedSecs > 0.4) {
-            const mhs = ((hashesInWindow / elapsedSecs) / 1_000_000).toFixed(2);
-            document.getElementById('worker-hashrate').textContent = `${mhs} MH/s`;
-            hashesInWindow = 0;
-            lastHashrateCheck = now;
-          }
-        }, 1000);
-
-      } else {
-        isMinerRunning = false;
-        if (minerWorker) {
-          minerWorker.terminate();
-          minerWorker = null;
-        }
-        if (minerTimer) clearInterval(minerTimer);
-        if (hashrateTimer) clearInterval(hashrateTimer);
-        updateMinerUI();
+      isMinerRunning = false;
+      const telemetry = document.getElementById('browser-miner-telemetry');
+      const status = document.getElementById('worker-status');
+      updateMinerUI();
+      if (telemetry) telemetry.style.display = 'block';
+      if (status) {
+        status.textContent = 'Unavailable: pool payouts are not committed by the current consensus block/state format.';
+        status.style.color = '#fca5a5';
       }
     }
 
@@ -2611,122 +2248,28 @@
 
     async function handleSyncWalletFilters() {
       if (!sessionKeypair) return;
+      sessionNotes = [];
+      updateWalletDashboard();
       const syncBtn = document.getElementById('btn-sync-wallet');
-      if (syncBtn) syncBtn.innerHTML = 'Syncing...';
-
-      try {
-        const scanRes = await fetch(`${API_BASE}/v1/wallet/notes/scan`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ address: sessionKeypair.address })
-        });
-        if (scanRes.ok) {
-          const scanData = await scanRes.json();
-          sessionNotes = scanData.notes || [];
-        }
-        updateWalletDashboard();
-      } catch (err) {
-        console.warn("Sync error:", err);
-      } finally {
-        if (syncBtn) syncBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg> Oblivious Sync (BIP 157)';
-      }
+      if (syncBtn) syncBtn.textContent = 'Note scanning unavailable';
+      alert('Wallet note scanning is not production-ready. The daemon currently lacks a complete persistent note index and authenticated scan-tag verification; no balance can be confirmed.');
     }
+
 
     function updateWalletDashboard() {
       if (!sessionKeypair) return;
       document.getElementById('wallet-active-address').textContent = sessionKeypair.address;
-      const totalAtomic = sessionNotes.reduce((acc, n) => acc + (n.value || 0), 0);
-      const onrs = (totalAtomic / 100000000).toFixed(4);
-      document.getElementById('wallet-balance-onrs').textContent = `${onrs} ONRS`;
-      document.getElementById('wallet-notes-count').textContent = `${sessionNotes.length} Unspent Shielded Note(s)`;
+      document.getElementById('wallet-balance-onrs').textContent = 'Unavailable';
+      document.getElementById('wallet-notes-count').textContent = 'Note scanning not implemented';
     }
 
     async function handleSendTransfer() {
-      if (!sessionKeypair) return;
-      const recipient = document.getElementById('wallet-send-recipient').value.trim();
-      const amountVal = parseFloat(document.getElementById('wallet-send-amount').value);
       const statusEl = document.getElementById('wallet-send-status');
-
-      if (!recipient.startsWith('ONRS_') || recipient.length < 60) {
-        alert('Please enter a valid recipient ONRS_ address.');
-        return;
-      }
-      if (isNaN(amountVal) || amountVal <= 0) {
-        alert('Please enter a valid amount.');
-        return;
-      }
-
-      const feeAtomic = 100000; // 0.001 ONRS mandatory anti-DDoS fee
-      const amountAtomic = Math.floor(amountVal * 100000000);
-      const totalRequired = amountAtomic + feeAtomic;
-      const fundingNote = sessionNotes.find(n => n.value >= totalRequired);
-      if (!fundingNote) {
-        alert(`Insufficient balance. You need a note with at least ${(totalRequired / 100000000).toFixed(4)} ONRS (including the 0.001 ONRS network anti-DDoS fee).`);
-        return;
-      }
-
+      if (!statusEl) return;
       statusEl.style.display = 'block';
-      statusEl.style.background = 'rgba(0, 242, 254, 0.1)';
-      statusEl.style.color = 'var(--accent-cyan)';
-      statusEl.textContent = 'Signing shielded transfer with post-quantum MAYO-3 in WebAssembly...';
-
-      try {
-        const proofRes = await fetch(`${API_BASE}/v1/chain/proof/leaf/${fundingNote.leaf_index || 0}`);
-        let proofData = { siblings: new Array(32).fill("00".repeat(32)), anchor: "3603e65ad82d032e7327d13e278ada57cf03986b3698eabd356a575f04054682" };
-        if (proofRes.ok) {
-          proofData = await proofRes.json();
-        }
-
-        const wasm = await loadWasmVerifier();
-        const transferReq = {
-          entropy_hex: sessionKeypair.entropy_hex,
-          input_value: fundingNote.value,
-          input_blinding_hex: fundingNote.blinding_hex || "00".repeat(32),
-          spending_secret_hex: fundingNote.spending_secret_hex || "00".repeat(32),
-          merkle_leaf_index: fundingNote.leaf_index || 0,
-          anchor_hex: proofData.anchor || "3603e65ad82d032e7327d13e278ada57cf03986b3698eabd356a575f04054682",
-          merkle_siblings_hex: proofData.siblings || new Array(32).fill("00".repeat(32)),
-          recipient_address: recipient,
-          amount: amountAtomic,
-          is_gasless: false
-        };
-
-        const jsonStr = JSON.stringify(transferReq);
-        const encoded = new TextEncoder().encode(jsonStr);
-
-        const ptr = wasm.exports.alloc_memory(encoded.length);
-        new Uint8Array(wasm.exports.memory.buffer, ptr, encoded.length).set(encoded);
-        const resPtr = wasm.exports.wasm_wallet_create_transfer(ptr, encoded.length);
-        wasm.exports.free_memory(ptr, encoded.length);
-
-        const submitJsonStr = readWasmString(wasm, resPtr);
-        const submitPayload = JSON.parse(submitJsonStr);
-
-        if (submitPayload.error) {
-          throw new Error(submitPayload.error);
-        }
-
-        const submitRes = await fetch(`${API_BASE}/v1/tx/submit`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(submitPayload)
-        });
-
-        if (submitRes.ok) {
-          const txRes = await submitRes.json();
-          statusEl.style.background = 'rgba(16, 185, 129, 0.15)';
-          statusEl.style.color = '#86efac';
-          statusEl.innerHTML = `<strong>✓ Shielded Transfer Broadcasted!</strong><br>Tx Hash: ${txRes.tx_hash}<br>Network Fee Paid: 0.001 ONRS (Anti-Spam Security)`;
-          handleSyncWalletFilters();
-        } else {
-          const errText = await submitRes.text();
-          throw new Error(errText);
-        }
-      } catch (err) {
-        statusEl.style.background = 'rgba(239, 68, 68, 0.2)';
-        statusEl.style.color = '#fca5a5';
-        statusEl.textContent = 'Transfer Failed: ' + err.message;
-      }
+      statusEl.style.background = 'rgba(239, 68, 68, 0.2)';
+      statusEl.style.color = '#fca5a5';
+      statusEl.textContent = 'Transfers are disabled. The node does not yet verify the complete private transaction proof and mempool admission relation. No witness or spending secret was sent.';
     }
 
     async function fetchPoolStats() {
@@ -2747,32 +2290,33 @@
     }
 
     async function fetchNetworkStats() {
+      const unavailable = (value, suffix = '') => value === null || value === undefined
+        ? 'Unavailable'
+        : Number(value).toFixed(2) + suffix;
       try {
         const res = await fetch(`${API_BASE}/v1/network/stats`);
         if (res.ok) {
           const stats = await res.json();
           const orphanEl = document.getElementById('telemetry-orphan-rate');
-          if (orphanEl) orphanEl.textContent = stats.devnet_orphan_rate_pct.toFixed(2) + '%';
+          if (orphanEl) orphanEl.textContent = unavailable(stats.devnet_orphan_rate_pct, '%');
 
           const cadenceEl = document.getElementById('telemetry-avg-cadence');
-          if (cadenceEl) cadenceEl.textContent = stats.average_block_time_secs.toFixed(2) + 's';
+          if (cadenceEl) cadenceEl.textContent = unavailable(stats.average_block_time_secs, 's');
 
           const proverEl = document.getElementById('telemetry-prover-latency');
-          if (proverEl) proverEl.textContent = stats.in_circuit_proving_time_ms.toFixed(1) + ' ms';
+          if (proverEl) proverEl.textContent = unavailable(stats.in_circuit_proving_time_ms, ' ms');
 
           const epochEl = document.getElementById('telemetry-last-epoch');
-          if (epochEl) epochEl.textContent = 'Epoch #' + stats.last_epoch;
+          if (epochEl) epochEl.textContent = 'Index #' + (stats.last_epoch ?? 0) + ' • recursive proof unavailable';
 
           const pruneEl = document.getElementById('telemetry-pruned-height');
-          if (pruneEl) pruneEl.textContent = 'Pruned to #' + stats.stateless_pruned_height.toLocaleString();
+          if (pruneEl) pruneEl.textContent = 'Pruned to #' + Number(stats.stateless_pruned_height || 0).toLocaleString();
 
           const mempoolEl = document.getElementById('telemetry-mempool');
-          if (mempoolEl) mempoolEl.textContent = `${stats.mempool_pending_txs} / ${stats.mempool_max_capacity.toLocaleString()} txs`;
+          if (mempoolEl) mempoolEl.textContent = `${stats.mempool_pending_txs} / ${Number(stats.mempool_max_capacity).toLocaleString()} txs`;
 
           const hashrateEl = document.getElementById('val-global-hashrate');
-          if (hashrateEl && stats.estimated_network_hashrate_mhs) {
-            hashrateEl.textContent = stats.estimated_network_hashrate_mhs.toFixed(2) + ' MH/s';
-          }
+          if (hashrateEl) hashrateEl.textContent = unavailable(stats.estimated_network_hashrate_mhs, ' MH/s');
         }
       } catch (e) {
         console.warn('Telemetry poll error:', e);

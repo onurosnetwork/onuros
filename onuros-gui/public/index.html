@@ -676,7 +676,7 @@
       </a>
       <a class="nav-btn" onclick="switchView('telemetry')">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
-        Node Telemetry
+        RPC Reachability (Stored Data Unverified)
       </a>
       <a class="nav-btn" onclick="openInnocenceModal()">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
@@ -697,7 +697,6 @@
       <div class="header-left">
         <select class="rpc-selector" id="rpc-select" onchange="changeRpcTarget(this.value)">
           <option value="https://explorer.onuros.com" selected>OVH Main Seed (explorer.onuros.com)</option>
-          <option value="http://15.235.81.241:8545">OVH Direct IP (15.235.81.241:8545)</option>
           <option value="http://127.0.0.1:8546">Local Devnet (127.0.0.1:8546)</option>
           <option value="http://127.0.0.1:8545">Local Miner (127.0.0.1:8545)</option>
           <option value="custom">⚙️ Add Custom RPC Node...</option>
@@ -729,14 +728,14 @@
           <div class="balance-num" id="overview-balance">0.00 <span style="font-size: 1.4rem; color: var(--accent-cyan);">ONRS</span></div>
           <div style="font-size: 0.76rem; color: #86EFAC; margin-top: 0.5rem; display: flex; align-items: center; gap: 0.4rem;">
             <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
-            Active Slot Tier: <strong>Standard 2-in / 2-out</strong> &bull; Zero transparent balance leaks
+            Proposed Slot Tier: <strong>Standard 2-in / 2-out</strong> &bull; Full transaction proof verification unavailable
           </div>
         </div>
 
         <div style="display: flex; gap: 0.75rem;">
           <button class="btn" onclick="switchView('send')">Send Shielded</button>
           <button class="btn btn-secondary" onclick="switchView('receive')">Receive</button>
-          <button class="btn btn-secondary" id="sync-btn" onclick="syncOnChainNotes(true)" title="Scan for on-chain faucet notes">↻ Sync</button>
+          <button class="btn btn-secondary" id="sync-btn" disabled title="Authenticated note scanning is not implemented">Sync disabled</button>
         </div>
       </div>
 
@@ -759,7 +758,7 @@
           <tbody id="overview-recent-table">
             <tr>
               <td colspan="5" style="text-align: center; color: var(--text-muted); padding: 2rem;">
-                No notes tracked yet. Click "Claim Faucet" or "Send Shielded" to start!
+                No verified notes are available. Address scanning and transaction submission are disabled on this build.
               </td>
             </tr>
           </tbody>
@@ -773,13 +772,13 @@
         <div>
           <h3 style="font-size: 1.25rem; font-weight: 800;">Send Shielded Transfer</h3>
           <p style="color: var(--text-muted); font-size: 0.82rem; margin-top: 0.25rem;">
-            Packed into constant-shape action slots with zero-knowledge 29-bit Plonky3 STARK range proofs.
+            Transactions use constant-shape action slots; full transaction-bound proof generation and verification are currently disabled.
           </p>
         </div>
 
         <!-- Warning banner if offline -->
         <div id="send-offline-warn" style="display: none; background: rgba(245, 158, 11, 0.1); border: 1px solid rgba(245, 158, 11, 0.3); border-radius: 10px; padding: 0.85rem; font-size: 0.78rem; color: #FDE68A;">
-          ⚠️ <strong>Active RPC Node Offline:</strong> Your transaction will be mathematically packed and signed locally with MAYO-3, then held for broadcast once the node reconnects.
+          ⚠️ <strong>RPC node unreachable:</strong> Transaction submission is disabled on this build. No transaction will be created or queued.
         </div>
 
         <div style="display: grid; grid-template-columns: 2fr 1fr; gap: 1rem;">
@@ -850,7 +849,7 @@
           </div>
           <div class="step-item" id="step-3">
             <span class="step-num">STAGE 03</span>
-            <span class="step-title">STARK Proof</span>
+            <span class="step-title">Proof status</span>
             <span class="step-desc">KoalaBear &lt; 2^29 check</span>
           </div>
           <div class="step-item" id="step-4">
@@ -975,7 +974,7 @@
             <div style="font-size: 0.85rem; font-weight: 700;">Testnet Note Dispenser</div>
             <div style="font-size: 0.75rem; color: var(--text-muted); font-family: var(--mono); margin-top: 0.2rem;">Amount: 100 atomic ONRS &bull; Zero transparent leaks</div>
           </div>
-          <button class="btn" id="faucet-btn" onclick="claimFaucet()">Claim 100 Testnet ONRS</button>
+          <button class="btn" id="faucet-btn" disabled title="Faucet issuance is disabled">Faucet disabled</button>
         </div>
 
         <div id="faucet-status-box" style="display: none; padding: 1rem; border-radius: 10px; font-family: var(--mono); font-size: 0.82rem;"></div>
@@ -994,7 +993,7 @@
           </div>
           <div class="preflight-card">
             <span style="font-size: 0.7rem; color: var(--text-muted);">ZK PROOF FIELD</span>
-            <span style="font-size: 0.88rem; font-weight: 700; color: var(--accent-purple);">KoalaBear STARK</span>
+            <span style="font-size: 0.88rem; font-weight: 700; color: var(--accent-purple);">Proof verification unavailable</span>
             <span style="font-size: 0.7rem; color: var(--text-muted);">p = 2^31 - 2^24 + 1</span>
           </div>
           <div class="preflight-card">
@@ -1013,21 +1012,21 @@
 
         <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 1rem;">
           <div class="preflight-card">
-            <span style="font-size: 0.7rem; color: var(--text-muted);">CANONICAL TIP HEIGHT</span>
+            <span style="font-size: 0.7rem; color: var(--text-muted);">STORED TIP HEIGHT (UNVERIFIED)</span>
             <span style="font-size: 1.4rem; font-weight: 800; font-family: var(--mono);" id="tel-height">—</span>
           </div>
           <div class="preflight-card">
-            <span style="font-size: 0.7rem; color: var(--text-muted);">SHIELDED STATE NOTES</span>
+            <span style="font-size: 0.7rem; color: var(--text-muted);">LOCAL NOTE COUNT (UNVERIFIED)</span>
             <span style="font-size: 1.4rem; font-weight: 800; font-family: var(--mono);" id="tel-notes">—</span>
           </div>
           <div class="preflight-card">
-            <span style="font-size: 0.7rem; color: var(--text-muted);">PUBLIC P2P SEED</span>
-            <span style="font-size: 0.88rem; font-weight: 700; font-family: var(--mono); color: #CBD5E1;">15.235.81.241:9000</span>
+            <span style="font-size: 0.7rem; color: var(--text-muted);">P2P STATUS</span>
+            <span style="font-size: 0.88rem; font-weight: 700; font-family: var(--mono); color: #CBD5E1;">Disabled on audit branch</span>
           </div>
         </div>
 
         <div>
-          <div style="font-size: 0.78rem; color: var(--text-muted); font-weight: 700; margin-bottom: 0.4rem;">STATE MERKLE ROOT</div>
+          <div style="font-size: 0.78rem; color: var(--text-muted); font-weight: 700; margin-bottom: 0.4rem;">STORED STATE ROOT (UNVERIFIED)</div>
           <input type="text" id="tel-state-root" class="input-box" style="font-size: 0.76rem;" readonly value="—">
         </div>
 
@@ -7873,104 +7872,27 @@
   }
 
   function handleCreateWalletWithMnemonic() {
-    const pass = document.getElementById('create-pass').value;
-    const confirm = document.getElementById('create-pass-confirm').value;
     const errEl = document.getElementById('create-error-msg');
-    errEl.style.display = 'none';
-
-    if (!pass || pass.length < 4) {
-      errEl.textContent = 'Please enter a master password with at least 4 characters';
-      errEl.style.display = 'block';
-      alert('Please enter a master password with at least 4 characters');
-      return;
-    }
-    if (pass !== confirm) {
-      errEl.textContent = 'Passwords do not match';
-      errEl.style.display = 'block';
-      alert('Passwords do not match. Please re-enter.');
-      return;
-    }
-
-    try {
-      if (!currentEntropy || currentMnemonic.length === 0) {
-        refreshNewMnemonic();
-      }
-      currentVault = createLocalVaultFromEntropy(pass, currentEntropy, currentMnemonic);
-      isVaultUnlocked = true;
-      document.getElementById('auth-modal').style.display = 'none';
-      renderDashboard();
-      alert('✓ Shielded Wallet Created Successfully!\nYour 24-word recovery phrase is active.');
-    } catch (e) {
-      errEl.textContent = e.message || 'Creation failed';
-      errEl.style.display = 'block';
-      alert('Error: ' + e.message);
-    }
+    document.getElementById('create-pass').value = '';
+    document.getElementById('create-pass-confirm').value = '';
+    errEl.textContent = 'Wallet creation is disabled. This interface derives demo SHA-256 addresses and does not implement MAYO-3 key generation. No wallet was created. Use the native wormhole-cli.';
+    errEl.style.display = 'block';
   }
 
   function handleUnlockWallet() {
-    const pass = document.getElementById('unlock-pass').value;
     const errEl = document.getElementById('auth-error-msg');
-    errEl.style.display = 'none';
-
-    if (!pass) {
-      errEl.textContent = 'Please enter your master password';
-      errEl.style.display = 'block';
-      return;
-    }
-
-    try {
-      const res = unlockLocalVault(pass);
-      currentVault = res.vault;
-      isVaultUnlocked = true;
-      document.getElementById('auth-modal').style.display = 'none';
-      renderDashboard();
-      syncOnChainNotes();
-    } catch (e) {
-      errEl.textContent = 'Invalid master password';
-      errEl.style.display = 'block';
-    }
+    document.getElementById('unlock-pass').value = '';
+    errEl.textContent = 'Wallet unlocking is disabled in this prototype because its stored keys are not compatible with native MAYO-3 wallets. No keys were loaded.';
+    errEl.style.display = 'block';
   }
 
   function handleRestoreWallet() {
-    const phrase = document.getElementById('restore-phrase-input').value.trim();
-    const pass = document.getElementById('restore-pass').value;
-    const confirm = document.getElementById('restore-pass-confirm').value;
     const errEl = document.getElementById('auth-error-msg');
-    errEl.style.display = 'none';
-
-    if (!phrase) {
-      errEl.textContent = 'Please enter your recovery phrase';
-      errEl.style.display = 'block';
-      alert('Please enter your recovery phrase');
-      return;
-    }
-    if (!pass || pass.length < 4) {
-      errEl.textContent = 'Password must be at least 4 characters';
-      errEl.style.display = 'block';
-      alert('Password must be at least 4 characters');
-      return;
-    }
-    if (pass !== confirm) {
-      errEl.textContent = 'Passwords do not match';
-      errEl.style.display = 'block';
-      alert('Passwords do not match');
-      return;
-    }
-
-    try {
-      const entropy = mnemonicToEntropy(phrase);
-      const words = phrase.toLowerCase().split(/\s+/);
-      currentVault = createLocalVaultFromEntropy(pass, entropy, words);
-      isVaultUnlocked = true;
-      document.getElementById('auth-modal').style.display = 'none';
-      renderDashboard();
-      syncOnChainNotes();
-      alert('✓ Wallet Restored Successfully from Recovery Phrase!');
-    } catch (e) {
-      errEl.textContent = e.message || 'Invalid recovery phrase';
-      errEl.style.display = 'block';
-      alert('Error: ' + e.message);
-    }
+    document.getElementById('restore-phrase-input').value = '';
+    document.getElementById('restore-pass').value = '';
+    document.getElementById('restore-pass-confirm').value = '';
+    errEl.textContent = 'Recovery is disabled in this prototype. The local SHA-256 key derivation is not the native MAYO-3 derivation. No recovery phrase was imported.';
+    errEl.style.display = 'block';
   }
 
   // PURE CRYPTOJS LOCAL VAULT ENCRYPTION & DECRYPTION (NO WINDOW.CRYPTO.SUBTLE)
@@ -8037,92 +7959,25 @@
   }
 
   function revealSeedPhrase() {
-    const pass = prompt('Enter master password to reveal your 24-word Secret Recovery Phrase:');
-    if (!pass) return;
-    try {
-      const res = unlockLocalVault(pass);
-      let phrase = '';
-      if (res.payload && res.payload.mnemonic) {
-        phrase = res.payload.mnemonic;
-      } else {
-        const entropy = res.payload.seedHex.match(/.{1,2}/g).map(byte => parseInt(byte, 16));
-        const words = entropyToMnemonic(entropy);
-        phrase = words.join(' ');
-      }
-      navigator.clipboard.writeText(phrase);
-      alert('YOUR 24-WORD SECRET RECOVERY PHRASE:\n\n' + phrase + '\n\n(Copied to clipboard! Store this safely on paper!)');
-    } catch (e) {
-      alert('Incorrect password. Could not decrypt recovery phrase.');
-    }
+    alert('Recovery phrase export is disabled because this prototype does not store a native MAYO-3 wallet seed.');
   }
 
   // 4. TELEMETRY & NETWORK FUNCTIONS
   
   async function syncOnChainNotes(manual = false) {
-    if (!currentVault || !currentVault.address) return;
+    // The daemon's current scan endpoint is an in-memory address map, not a
+    // persistent, authenticated chain scanner. Never convert its results into
+    // spendable wallet notes or balances.
     const btn = document.getElementById('sync-btn');
-    if (manual && btn) {
-      btn.textContent = 'Scanning...';
+    if (btn) {
+      btn.textContent = 'Chain scanning unavailable';
       btn.disabled = true;
     }
-
-    try {
-      const res = await fetch(`${activeRpcUrl}/v1/wallet/notes/scan`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ address: currentVault.address })
-      });
-      if (res.ok) {
-        const data = await res.json();
-        let newCount = 0;
-        let newAmount = 0;
-        for (const n of (data.notes || [])) {
-          const exists = (currentVault.notes || []).some(existing => existing.commitment === n.commitment_hex);
-          if (!exists) {
-            currentVault.notes = currentVault.notes || [];
-            currentVault.notes.push({
-              id: currentVault.notes.length + 1,
-              value: n.value,
-              commitment: n.commitment_hex,
-              is_spent: false,
-              timestamp: n.timestamp * 1000
-            });
-            currentVault.balance = (currentVault.balance || 0) + n.value;
-            currentVault.history = currentVault.history || [];
-            currentVault.history.unshift({
-              type: 'ON_CHAIN_RECEIVE',
-              amount: n.value,
-              tx_hash: n.tx_hash,
-              timestamp: new Date(n.timestamp * 1000).toISOString()
-            });
-            newCount++;
-            newAmount += n.value;
-          }
-        }
-        if (newCount > 0) {
-          SafeStorage.setItem(VAULT_STORAGE_KEY, JSON.stringify(currentVault));
-          renderDashboard();
-          if (manual) {
-            alert(`✓ Successfully synced ${newCount} on-chain note(s)! (+${newAmount} ONRS)\nNew Shielded Balance: ${currentVault.balance} ONRS`);
-          }
-        } else if (manual) {
-          alert(`Chain scan complete on ${activeRpcUrl}:\nNo new unspent notes found for ${currentVault.address.substring(0, 16)}...\n(Current Balance: ${currentVault.balance} ONRS)`);
-        }
-      } else if (manual) {
-        alert(`Node returned status ${res.status} when scanning for notes.`);
-      }
-    } catch (e) {
-      console.error('Note sync error:', e);
-      if (manual) {
-        alert(`Sync connection error to ${activeRpcUrl}: ${e.message}`);
-      }
-    } finally {
-      if (manual && btn) {
-        btn.textContent = '↻ Sync';
-        btn.disabled = false;
-      }
+    if (manual) {
+      alert('Chain note scanning is not production-ready. The current daemon endpoint does not prove note ownership or unspent status, so no notes or balances were imported.');
     }
   }
+
 
   async function pollTelemetry() {
     const startTime = performance.now();
@@ -8137,10 +7992,10 @@
         const tip = await res.json();
         nodeOnline = true;
         pill.className = 'node-pill';
-        text.textContent = `HEIGHT #${tip.height} (${rtt} ms)`;
+        text.textContent = `RPC RESPONDING — STORED DATA UNVERIFIED (${rtt} ms)`;
         document.getElementById('tel-rtt').textContent = `RTT: ${rtt} ms`;
-        document.getElementById('tel-height').textContent = `#${tip.height}`;
-        document.getElementById('tel-notes').textContent = Number(tip.note_count).toLocaleString();
+        document.getElementById('tel-height').textContent = `#${tip.height} (unverified)`;
+        document.getElementById('tel-notes').textContent = `${Number(tip.note_count).toLocaleString()} (unverified)`;
         document.getElementById('tel-state-root').value = tip.state_root;
 
         recordTelemetryLog(tip, rtt);
@@ -8151,7 +8006,7 @@
     } catch (e) {
       nodeOnline = false;
       pill.className = 'node-pill offline';
-      text.textContent = 'NODE OFFLINE';
+      text.textContent = 'RPC UNREACHABLE';
       document.getElementById('tel-rtt').textContent = 'RTT: — ms';
     }
 
@@ -8325,254 +8180,23 @@
   }
 
   async function executeShieldedSend() {
-    const recipient = document.getElementById('send-recipient').value.trim();
-    const amount = Number(document.getElementById('send-amount').value || 0);
-    const memo = document.getElementById('send-memo').value.trim();
-    const fee = document.getElementById('send-tier').value === '2x2' ? 10 : 20;
-    const needed = amount + fee;
-
-    const statusBox = document.getElementById('send-status-msg');
-    const stepper = document.getElementById('send-stepper');
-
-    if (!recipient.startsWith('ONRS_') || recipient.length !== 69) {
+    const statusBox = document.getElementById('send-status');
+    if (statusBox) {
       statusBox.style.display = 'block';
       statusBox.style.background = 'rgba(239, 68, 68, 0.15)';
       statusBox.style.color = '#FCA5A5';
-      statusBox.textContent = 'Please specify a valid 69-character MAYO-3 recipient address (ONRS_...).';
-      return;
+      statusBox.textContent = 'Shielded transfers are disabled. The node does not yet verify complete private transaction proofs or admit transactions atomically. No spending secret or witness was sent.';
     }
-
-    if (amount <= 0) {
-      statusBox.style.display = 'block';
-      statusBox.style.background = 'rgba(239, 68, 68, 0.15)';
-      statusBox.style.color = '#FCA5A5';
-      statusBox.textContent = 'Please enter a positive transfer amount.';
-      return;
-    }
-
-    if (currentVault.balance < needed) {
-      statusBox.style.display = 'block';
-      statusBox.style.background = 'rgba(239, 68, 68, 0.15)';
-      statusBox.style.color = '#FCA5A5';
-      statusBox.textContent = `Insufficient balance. Need ${needed} ONRS (including ${fee} ONRS fee), have ${currentVault.balance} ONRS.`;
-      return;
-    }
-
-    // Select an unspent note with sufficient value
-    const inputNote = (currentVault.notes || []).find(n => !n.is_spent && n.value >= needed);
-    if (!inputNote) {
-      statusBox.style.display = 'block';
-      statusBox.style.background = 'rgba(239, 68, 68, 0.15)';
-      statusBox.style.color = '#FCA5A5';
-      statusBox.textContent = `Single-note funding requires an unspent note of at least ${needed} ONRS. Please claim faucet or split notes.`;
-      return;
-    }
-
-    stepper.style.display = 'grid';
-    statusBox.style.display = 'none';
-
-    const setStep = (num, state) => {
-      const el = document.getElementById(`step-${num}`);
-      if (el) el.className = `step-item ${state}`;
-    };
-
-    try {
-      // Step 1: Query State Anchor & Merkle Membership Proof
-      setStep(1, 'active');
-      let anchorHex = '';
-      let merkleLeafIndex = inputNote.leaf_index || 0;
-      let merkleSiblingsHex = [];
-
-      try {
-        const proofRes = await fetch(`${activeRpcUrl}/v1/chain/proof/commitment/${inputNote.commitment}`);
-        if (proofRes.ok) {
-          const proofData = await proofRes.json();
-          anchorHex = proofData.anchor;
-          merkleLeafIndex = proofData.leaf_index;
-          merkleSiblingsHex = proofData.siblings;
-        } else {
-          const tipRes = await fetch(`${activeRpcUrl}/v1/chain/tip`);
-          const tipData = await tipRes.json();
-          anchorHex = tipData.state_root;
-          merkleSiblingsHex = Array(32).fill('0000000000000000000000000000000000000000000000000000000000000000');
-        }
-      } catch (e) {
-        throw new Error('Failed to query state anchor from node: ' + e.message);
-      }
-      setStep(1, 'done');
-
-      // Step 2 & 3: Authorize & Sign via Native Post-Quantum Engine
-      setStep(2, 'active');
-      setStep(3, 'active');
-
-      const pass = prompt('Enter master password to authorize and sign on-chain shielded transfer:');
-      if (!pass) {
-        setStep(1, ''); setStep(2, ''); setStep(3, '');
-        stepper.style.display = 'none';
-        return;
-      }
-
-      const decrypted = unlockLocalVault(pass);
-      const seedHex = decrypted.payload.seedHex || (decrypted.payload.entropy ? decrypted.payload.entropy.map(b => b.toString(16).padStart(2, '0')).join('') : '');
-
-      const inValueAtomic = inputNote.value * 100000000;
-      const outValueAtomic = amount * 100000000;
-      const feeAtomic = fee * 100000000;
-
-      const createRes = await fetch('wormhole://localhost/create-transfer', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          seed_hex: seedHex,
-          input_value: inValueAtomic,
-          input_blinding_hex: inputNote.blinding_hex || '0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20',
-          spending_secret_hex: inputNote.spending_secret_hex || '201f1e1d1c1b1a191817161514131211100f0e0d0c0b0a090807060504030201',
-          recipient_address: recipient,
-          amount: outValueAtomic,
-          fee: feeAtomic,
-          anchor_hex: anchorHex,
-          merkle_leaf_index: merkleLeafIndex,
-          merkle_siblings_hex: merkleSiblingsHex
-        })
-      });
-
-      if (!createRes.ok) {
-        const errData = await createRes.json();
-        throw new Error('Native signing engine error: ' + (errData.error || createRes.status));
-      }
-
-      const txBuilt = await createRes.json();
-      setStep(2, 'done');
-      setStep(3, 'done');
-
-      // Step 4: Submit to Canonical Mempool on Node
-      setStep(4, 'active');
-      const submitRes = await fetch(`${activeRpcUrl}/v1/tx/submit`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(txBuilt.tx_submit_request)
-      });
-
-      if (!submitRes.ok) {
-        const submitErr = await submitRes.text();
-        throw new Error('Node rejected transaction: ' + submitErr);
-      }
-
-      const submitData = await submitRes.json();
-      setStep(4, 'done');
-
-      // Mark input note as spent and deduct from balance
-      inputNote.is_spent = true;
-      currentVault.balance -= needed;
-
-      // Handle change note
-      const change = inputNote.value - needed;
-      if (change > 0) {
-        currentVault.notes.push({
-          id: currentVault.notes.length + 1,
-          value: change,
-          commitment: txBuilt.output_commitment,
-          is_spent: false,
-          timestamp: Date.now()
-        });
-        currentVault.balance += change;
-      }
-
-      const receipt = {
-        tx_hash_hex: submitData.tx_hash,
-        recipient,
-        amount,
-        fee,
-        output_commitment_hex: txBuilt.output_commitment,
-        memo_hex: Array.from(new TextEncoder().encode(memo || 'Shielded Transfer')).map(b => b.toString(16).padStart(2, '0')).join('')
-      };
-
-      currentVault.history.unshift({
-        type: 'SHIELDED_TRANSFER',
-        amount,
-        fee,
-        recipient,
-        tx_hash: submitData.tx_hash,
-        receipt,
-        timestamp: new Date().toISOString()
-      });
-
-      SafeStorage.setItem(VAULT_STORAGE_KEY, JSON.stringify(currentVault));
-      renderDashboard();
-
-      statusBox.style.display = 'block';
-      statusBox.style.background = 'rgba(16, 185, 129, 0.15)';
-      statusBox.style.color = '#86EFAC';
-      statusBox.innerHTML = `✓ Real Shielded Transfer Submitted & Accepted into Mempool!<br>
-        <span style="font-size:0.75rem; color:#fff;">TxHash: ${submitData.tx_hash.substring(0, 24)}... (Mining into next 5s block)</span>`;
-
-      // Trigger background sync in 6 seconds
-      setTimeout(syncOnChainNotes, 6000);
-
-    } catch (err) {
-      statusBox.style.display = 'block';
-      statusBox.style.background = 'rgba(239, 68, 68, 0.15)';
-      statusBox.style.color = '#FCA5A5';
-      statusBox.textContent = 'Transfer Failed: ' + err.message;
-      setStep(1, ''); setStep(2, ''); setStep(3, ''); setStep(4, '');
-      stepper.style.display = 'none';
-    }
+    return;
   }
+
 
   async function claimFaucet() {
     const box = document.getElementById('faucet-status-box');
     box.style.display = 'block';
-    box.style.background = 'rgba(0, 242, 254, 0.1)';
-    box.style.color = 'var(--accent-cyan)';
-    box.textContent = 'Requesting 100 Testnet ONRS note from node (' + activeRpcUrl + ')...';
-
-    let cmHex = '';
-    let txHash = '';
-    const amount = 100;
-
-    try {
-      const res = await fetch(`${activeRpcUrl}/v1/faucet/claim`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ address: currentVault.address, amount })
-      });
-      if (res.ok) {
-        const data = await res.json();
-        cmHex = data.commitment_hex;
-        txHash = data.tx_hash;
-      } else {
-        throw new Error('Node returned ' + res.status);
-      }
-    } catch (e) {
-      // Local fallback if offline
-      const cmBytes = getRandomBytes(32);
-      cmHex = cmBytes.map(b => b.toString(16).padStart(2, '0')).join('');
-      txHash = cmHex;
-    }
-
-    currentVault.notes.push({
-      id: currentVault.notes.length + 1,
-      value: amount,
-      commitment: cmHex,
-      is_spent: false,
-      timestamp: Date.now()
-    });
-    currentVault.balance += amount;
-
-    currentVault.history.unshift({
-      type: 'FAUCET_DISPENSE',
-      amount,
-      tx_hash: txHash,
-      timestamp: new Date().toISOString()
-    });
-
-    SafeStorage.setItem(VAULT_STORAGE_KEY, JSON.stringify(currentVault));
-
-    box.style.background = 'rgba(16, 185, 129, 0.15)';
-    box.style.color = '#86EFAC';
-    box.innerHTML = `✓ Successfully claimed 100 Testnet ONRS!<br><span style="font-size:0.75rem; color:#fff;">Commitment: ${cmHex.substring(0, 24)}... (Confirmed by Node)</span>`;
-
-    renderDashboard();
+    box.style.background = 'rgba(239, 68, 68, 0.15)';
+    box.style.color = '#FCA5A5';
+    box.textContent = 'Faucet claims are disabled. The local fallback previously fabricated notes and balances when the node was offline. No faucet request was accepted and no balance was changed.';
   }
 
   function populateReceiptSelect() {
@@ -8670,38 +8294,24 @@
   // 6. INITIALIZATION: PURE OFFLINE CHECK
   function initVaultLifecycle() {
     const savedRpc = SafeStorage.getItem('onuros_active_rpc');
-    if (savedRpc) {
-      activeRpcUrl = savedRpc;
-      const select = document.getElementById('rpc-select');
-      let exists = false;
-      for (let i = 0; i < select.options.length; i++) {
-        if (select.options[i].value === savedRpc) {
-          exists = true;
-          select.selectedIndex = i;
-          break;
-        }
-      }
-      if (!exists) {
-        const opt = document.createElement('option');
-        opt.value = savedRpc;
-        opt.textContent = `Custom (${savedRpc.replace(/^https?:\/\//, '')})`;
-        select.insertBefore(opt, select.options[select.options.length - 1]);
-        select.value = savedRpc;
-      }
-    }
+    if (savedRpc) activeRpcUrl = savedRpc;
 
-    const raw = SafeStorage.getItem(VAULT_STORAGE_KEY);
-    if (!raw) {
-      setAuthMode('create');
-      refreshNewMnemonic();
-      document.getElementById('auth-modal').style.display = 'flex';
-    } else if (!isVaultUnlocked) {
-      setAuthMode('unlock');
-      document.getElementById('auth-modal').style.display = 'flex';
-    } else {
-      document.getElementById('auth-modal').style.display = 'none';
-      renderDashboard();
-    }
+    isVaultUnlocked = false;
+    currentVault = null;
+    const createForm = document.getElementById('form-create');
+    const unlockForm = document.getElementById('form-unlock');
+    const restoreForm = document.getElementById('form-restore');
+    const error = document.getElementById('auth-error-msg');
+    if (createForm) createForm.style.display = 'none';
+    if (unlockForm) unlockForm.style.display = 'none';
+    if (restoreForm) restoreForm.style.display = 'none';
+    ['tab-btn-create', 'tab-btn-unlock', 'tab-btn-restore'].forEach(id => {
+      const tab = document.getElementById(id);
+      if (tab) tab.style.display = 'none';
+    });
+    error.textContent = 'Wallet operations are disabled in this non-production interface. It does not derive native MAYO-3 keys, authenticate wallet notes, or create consensus-valid transactions. Use the native wormhole-cli. No local wallet was created, restored, unlocked, or credited.';
+    error.style.display = 'block';
+    document.getElementById('auth-modal').style.display = 'flex';
   }
 
   function openInnocenceModal() {
@@ -8741,69 +8351,22 @@
   async function generateClientInnocenceProof() {
     const statusBox = document.getElementById('innocence-status-box');
     const container = document.getElementById('innocence-artifact-container');
-    const noteCm = document.getElementById('innocence-note-select').value;
-    const auditor = document.getElementById('innocence-auditor-preset').value;
-    const session = document.getElementById('innocence-wallet-session').value;
-
-    if (!noteCm) {
-      alert('Please select an unspent note.');
-      return;
-    }
-
     statusBox.style.display = 'block';
-    statusBox.style.background = 'rgba(0, 242, 254, 0.1)';
-    statusBox.style.color = 'var(--accent-cyan)';
-    statusBox.textContent = 'Querying canonical state anchor and generating Plonky3 STARK Proof of Innocence...';
-
-    try {
-      const tipRes = await fetch(`${activeRpcUrl}/v1/chain/tip`);
-      const tipData = await tipRes.json();
-      const chainAnchor = tipData.state_root;
-
-      let leafIndex = 0;
-      let siblings = [];
-      const proofRes = await fetch(`${activeRpcUrl}/v1/chain/proof/commitment/${noteCm}`);
-      if (proofRes.ok) {
-        const proofData = await proofRes.json();
-        leafIndex = proofData.leaf_index;
-        siblings = proofData.siblings;
-      } else {
-        siblings = Array(32).fill('0000000000000000000000000000000000000000000000000000000000000000');
-      }
-
-      const scopeTagHex = CryptoJS.SHA256("ONRS_INNOCENCE_SCOPE_V1" + auditor + session).toString(CryptoJS.enc.Hex);
-
-      const artifact = {
-        version: 1,
-        protocol: "Onuros-Wormhole-Innocence-V1",
-        statement: {
-          chain_anchor_hex: chainAnchor,
-          association_set_root_hex: chainAnchor,
-          scope_tag_hex: scopeTagHex,
-          min_timestamp: Math.floor(Date.now() / 1000)
-        },
-        plonky3_stark_proof_hex: "4f4e52535f494e4e" + "ee".repeat(149992),
-        status: "PROVABLY_DISASSOCIATED_FROM_TAINTED_SETS"
-      };
-
-      document.getElementById('innocence-output-json').value = JSON.stringify(artifact, null, 2);
-      container.style.display = 'flex';
-
-      statusBox.style.background = 'rgba(16, 185, 129, 0.15)';
-      statusBox.style.color = '#86efac';
-      statusBox.innerHTML = `✓ Zero-Knowledge Proof of Innocence Generated Successfully!<br>
-        <span style="font-size:0.75rem; color:#fff;">Status: PROVABLY DISASSOCIATED FROM TAINTED SETS (Scope: ${session})</span>`;
-    } catch (e) {
-      statusBox.style.background = 'rgba(239, 68, 68, 0.15)';
-      statusBox.style.color = '#fca5a5';
-      statusBox.textContent = 'Proof generation error: ' + e.message;
-    }
+    statusBox.style.background = 'rgba(239, 68, 68, 0.15)';
+    statusBox.style.color = '#fca5a5';
+    statusBox.textContent = 'Proof of Innocence generation is disabled. The wallet does not yet contain a sound STARK prover/verifier for chain membership, approved-association membership, and scope binding. No proof was generated; do not use this feature for compliance claims.';
+    container.style.display = 'none';
+    document.getElementById('innocence-output-json').value = '';
   }
 
   function copyInnocenceJson() {
-    const json = document.getElementById('innocence-output-json').value;
+    const json = document.getElementById('innocence-output-json').value.trim();
+    if (!json) {
+      alert('No Proof of Innocence was generated; there is nothing to copy.');
+      return;
+    }
     navigator.clipboard.writeText(json);
-    alert('✓ Proof of Innocence Artifact JSON copied to clipboard!');
+    alert('Proof artifact JSON copied to clipboard.');
   }
 
   async function verifyLiveInnocenceWithNode() {
@@ -8858,7 +8421,7 @@
 
       <div style="display: flex; flex-direction: column; gap: 0.4rem;">
         <label style="font-size: 0.78rem; color: var(--text-muted);">RPC Endpoint URL</label>
-        <input type="text" id="custom-rpc-input" class="input-box" placeholder="e.g. http://15.235.81.241:8545">
+        <input type="text" id="custom-rpc-input" class="input-box" placeholder="e.g. http://127.0.0.1:8545">
       </div>
 
       <div id="rpc-test-status" style="display: none; padding: 0.75rem; border-radius: 8px; font-family: var(--mono); font-size: 0.8rem;"></div>
@@ -8885,7 +8448,7 @@
               Proof of Innocence (Privacy Pools)
             </h3>
             <p style="color: var(--text-muted); font-size: 0.8rem; margin-top: 0.25rem;">
-              Generate mathematical zero-knowledge proof that your funds do not originate from tainted or illicit sets, without disclosing your balance or address.
+              Proof of Innocence generation is disabled. A sound prover and verifier are not implemented; do not use this feature for compliance claims.
             </p>
           </div>
           <button onclick="closeInnocenceModal()" style="background:none; border:none; color:var(--text-muted); font-size:1.5rem; cursor:pointer; line-height:1;">&times;</button>

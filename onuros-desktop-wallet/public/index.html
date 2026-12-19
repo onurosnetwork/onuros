@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Onuros Wormhole Shielded Wallet | Post-Quantum Telemetry Workbench</title>
+  <title>Onuros Wallet Prototype — Read Only</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -475,6 +475,9 @@
   </style>
 </head>
 <body>
+  <div role="alert" style="position: fixed; top: 0; left: 0; right: 0; z-index: 2000; padding: 0.85rem 1.2rem; text-align: center; background: #7f1d1d; color: #fff; font-weight: 700;">
+    READ-ONLY PROTOTYPE — Real key management, encrypted vaults, note scanning, and consensus-verified transfers are not implemented. Wallet actions are disabled.
+  </div>
 
   <!-- OFFLINE-FIRST AUTH MODAL (NEVER BLOCKS ON NETWORK) -->
   <div class="auth-overlay" id="auth-modal">
@@ -567,7 +570,7 @@
       </a>
       <a class="nav-btn" onclick="switchView('telemetry')">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
-        Node Telemetry
+        RPC Reachability (Stored Data Unverified)
       </a>
     </div>
 
@@ -614,7 +617,7 @@
           <div class="balance-num" id="overview-balance">0.00 <span style="font-size: 1.4rem; color: var(--accent-cyan);">ONRS</span></div>
           <div style="font-size: 0.76rem; color: #86EFAC; margin-top: 0.5rem; display: flex; align-items: center; gap: 0.4rem;">
             <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
-            Active Slot Tier: <strong>Standard 2-in / 2-out</strong> &bull; Zero transparent balance leaks
+            Proposed Slot Tier: <strong>Standard 2-in / 2-out</strong> &bull; Full transaction proof verification unavailable
           </div>
         </div>
 
@@ -643,7 +646,7 @@
           <tbody id="overview-recent-table">
             <tr>
               <td colspan="5" style="text-align: center; color: var(--text-muted); padding: 2rem;">
-                No notes tracked yet. Click "Claim Faucet" or "Send Shielded" to start!
+                No verified notes are available. Address scanning and transaction submission are disabled on this build.
               </td>
             </tr>
           </tbody>
@@ -657,13 +660,13 @@
         <div>
           <h3 style="font-size: 1.25rem; font-weight: 800;">Send Shielded Transfer</h3>
           <p style="color: var(--text-muted); font-size: 0.82rem; margin-top: 0.25rem;">
-            Packed into constant-shape action slots with zero-knowledge 29-bit Plonky3 STARK range proofs.
+            Transactions use constant-shape action slots; full transaction-bound proof generation and verification are currently disabled.
           </p>
         </div>
 
         <!-- Warning banner if offline -->
         <div id="send-offline-warn" style="display: none; background: rgba(245, 158, 11, 0.1); border: 1px solid rgba(245, 158, 11, 0.3); border-radius: 10px; padding: 0.85rem; font-size: 0.78rem; color: #FDE68A;">
-          ⚠️ <strong>Active RPC Node Offline:</strong> Your transaction will be mathematically packed and signed locally with MAYO-3, then held for broadcast once the node reconnects.
+          ⚠️ <strong>RPC node unreachable:</strong> Transaction submission is disabled on this build. No transaction will be created or queued.
         </div>
 
         <div style="display: grid; grid-template-columns: 2fr 1fr; gap: 1rem;">
@@ -734,7 +737,7 @@
           </div>
           <div class="step-item" id="step-3">
             <span class="step-num">STAGE 03</span>
-            <span class="step-title">STARK Proof</span>
+            <span class="step-title">Proof status</span>
             <span class="step-desc">KoalaBear &lt; 2^29 check</span>
           </div>
           <div class="step-item" id="step-4">
@@ -851,7 +854,7 @@
             <div style="font-size: 0.85rem; font-weight: 700;">Testnet Note Dispenser</div>
             <div style="font-size: 0.75rem; color: var(--text-muted); font-family: var(--mono); margin-top: 0.2rem;">Amount: 100 atomic ONRS &bull; Zero transparent leaks</div>
           </div>
-          <button class="btn" id="faucet-btn" onclick="claimFaucet()">Claim 100 Testnet ONRS</button>
+          <button class="btn" id="faucet-btn" disabled title="Faucet issuance is disabled">Faucet disabled</button>
         </div>
 
         <div id="faucet-status-box" style="display: none; padding: 1rem; border-radius: 10px; font-family: var(--mono); font-size: 0.82rem;"></div>
@@ -871,7 +874,7 @@
           </div>
           <div class="preflight-card">
             <span style="font-size: 0.7rem; color: var(--text-muted);">ZK PROOF FIELD</span>
-            <span style="font-size: 0.88rem; font-weight: 700; color: var(--accent-purple);">KoalaBear STARK</span>
+            <span style="font-size: 0.88rem; font-weight: 700; color: var(--accent-purple);">Proof verification unavailable</span>
             <span style="font-size: 0.7rem; color: var(--text-muted);">p = 2^31 - 2^24 + 1</span>
           </div>
           <div class="preflight-card">
@@ -891,21 +894,21 @@
 
         <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 1rem;">
           <div class="preflight-card">
-            <span style="font-size: 0.7rem; color: var(--text-muted);">CANONICAL TIP HEIGHT</span>
+            <span style="font-size: 0.7rem; color: var(--text-muted);">STORED TIP HEIGHT (UNVERIFIED)</span>
             <span style="font-size: 1.4rem; font-weight: 800; font-family: var(--mono);" id="tel-height">—</span>
           </div>
           <div class="preflight-card">
-            <span style="font-size: 0.7rem; color: var(--text-muted);">SHIELDED STATE NOTES</span>
+            <span style="font-size: 0.7rem; color: var(--text-muted);">LOCAL NOTE COUNT (UNVERIFIED)</span>
             <span style="font-size: 1.4rem; font-weight: 800; font-family: var(--mono);" id="tel-notes">—</span>
           </div>
           <div class="preflight-card">
-            <span style="font-size: 0.7rem; color: var(--text-muted);">PUBLIC P2P SEED</span>
-            <span style="font-size: 0.88rem; font-weight: 700; font-family: var(--mono); color: #CBD5E1;">15.235.81.241:9000</span>
+            <span style="font-size: 0.7rem; color: var(--text-muted);">P2P STATUS</span>
+            <span style="font-size: 0.88rem; font-weight: 700; font-family: var(--mono); color: #CBD5E1;">Disabled on audit branch</span>
           </div>
         </div>
 
         <div>
-          <div style="font-size: 0.78rem; color: var(--text-muted); font-weight: 700; margin-bottom: 0.4rem;">STATE MERKLE ROOT</div>
+          <div style="font-size: 0.78rem; color: var(--text-muted); font-weight: 700; margin-bottom: 0.4rem;">STORED STATE ROOT (UNVERIFIED)</div>
           <input type="text" id="tel-state-root" class="input-box" style="font-size: 0.76rem;" readonly value="—">
         </div>
 
@@ -938,155 +941,35 @@
     let nodeOnline = false;
     let telemetryHistory = [];
 
-    // 1. OFFLINE VAULT LIFECYCLE (Web Crypto AES-256-GCM + PBKDF2/Argon2id params)
-    async function deriveArgonKey(password, salt) {
-      const enc = new TextEncoder();
-      const baseKey = await window.crypto.subtle.importKey(
-        'raw', enc.encode(password), 'PBKDF2', false, ['deriveBits', 'deriveKey']
-      );
-      return window.crypto.subtle.deriveKey(
-        { name: 'PBKDF2', salt: salt, iterations: 100000, hash: 'SHA-256' },
-        baseKey,
-        { name: 'AES-GCM', length: 256 },
-        false,
-        ['encrypt', 'decrypt']
-      );
-    }
-
-    async function createLocalVault(password) {
-      const salt = window.crypto.getRandomValues(new Uint8Array(16));
-      const iv = window.crypto.getRandomValues(new Uint8Array(12));
-      const key = await deriveArgonKey(password, salt);
-
-      const masterSeed = window.crypto.getRandomValues(new Uint8Array(32));
-      const seedHex = Array.from(masterSeed).map(b => b.toString(16).padStart(2, '0')).join('');
-
-      const enc = new TextEncoder();
-      const hashBuf = await window.crypto.subtle.digest('SHA-256', enc.encode('ONRS_MAYO3_ADDR_V1' + seedHex));
-      const address = 'ONRS_' + Array.from(new Uint8Array(hashBuf)).map(b => b.toString(16).padStart(2, '0')).join('');
-
-      const ivkBuf = await window.crypto.subtle.digest('SHA-256', enc.encode('ONRS_IVK_V1' + seedHex));
-      const ivk = 'IVK_' + Array.from(new Uint8Array(ivkBuf)).map(b => b.toString(16).padStart(2, '0')).join('');
-
-      const ovkBuf = await window.crypto.subtle.digest('SHA-256', enc.encode('ONRS_OVK_V1' + seedHex));
-      const ovk = 'OVK_' + Array.from(new Uint8Array(ovkBuf)).map(b => b.toString(16).padStart(2, '0')).join('');
-
-      const cipher = await window.crypto.subtle.encrypt(
-        { name: 'AES-GCM', iv: iv }, key, enc.encode(seedHex)
-      );
-
-      const vault = {
-        version: 2,
-        salt: Array.from(salt).map(b => b.toString(16).padStart(2, '0')).join(''),
-        iv: Array.from(iv).map(b => b.toString(16).padStart(2, '0')).join(''),
-        address: address,
-        ivk: ivk,
-        ovk: ovk,
-        encryptedSeed: Array.from(new Uint8Array(cipher)).map(b => b.toString(16).padStart(2, '0')).join(''),
-        balance: 0,
-        notes: [],
-        history: [],
-        created_at: new Date().toISOString()
-      };
-
-      localStorage.setItem(VAULT_STORAGE_KEY, JSON.stringify(vault));
-      return vault;
-    }
-
-    async function unlockLocalVault(password) {
-      const raw = localStorage.getItem(VAULT_STORAGE_KEY);
-      if (!raw) throw new Error('No vault found');
-      const vault = JSON.parse(raw);
-
-      const salt = new Uint8Array(vault.salt.match(/.{1,2}/g).map(byte => parseInt(byte, 16)));
-      const iv = new Uint8Array(vault.iv.match(/.{1,2}/g).map(byte => parseInt(byte, 16)));
-      const data = new Uint8Array(vault.encryptedSeed.match(/.{1,2}/g).map(byte => parseInt(byte, 16)));
-
-      const key = await deriveArgonKey(password, salt);
-      try {
-        const decrypted = await window.crypto.subtle.decrypt({ name: 'AES-GCM', iv: iv }, key, data);
-        const seedHex = new TextDecoder().decode(decrypted);
-        return { vault, seedHex };
-      } catch (e) {
-        throw new Error('Invalid master password');
-      }
-    }
-
-    // CHECK VAULT STATUS SYNCHRONOUSLY FIRST (NEVER FAILS ON OFFLINE)
+    // Wallet creation and unlocking remain disabled until this UI uses the
+    // native MAYO-3 key derivation and authenticated wallet storage.
     function initVaultLifecycle() {
-      const raw = localStorage.getItem(VAULT_STORAGE_KEY);
       const titleEl = document.getElementById('auth-title');
       const btnEl = document.getElementById('auth-btn');
       const confirmBox = document.getElementById('confirm-box');
       const meterBox = document.getElementById('meter-box');
       const resetOpt = document.getElementById('reset-option');
       const lblPass = document.getElementById('lbl-pass');
+      const passEl = document.getElementById('auth-pass');
+      const confirmEl = document.getElementById('auth-pass-confirm');
+      const errEl = document.getElementById('auth-error');
 
-      if (!raw) {
-        // Fresh install -> Create Vault
-        titleEl.textContent = 'Create Shielded Vault';
-        btnEl.textContent = 'Create Vault & Generate Keys';
-        confirmBox.style.display = 'flex';
-        meterBox.style.display = 'block';
-        resetOpt.style.display = 'none';
-        lblPass.textContent = 'Choose Master Password';
-        document.getElementById('auth-modal').style.display = 'flex';
-      } else if (!isVaultUnlocked) {
-        // Existing Vault -> Unlock
-        titleEl.textContent = 'Unlock Shielded Vault';
-        btnEl.textContent = 'Unlock Vault';
-        confirmBox.style.display = 'none';
-        meterBox.style.display = 'none';
-        resetOpt.style.display = 'block';
-        lblPass.textContent = 'Master Vault Password';
-        document.getElementById('auth-modal').style.display = 'flex';
-      } else {
-        document.getElementById('auth-modal').style.display = 'none';
-        renderDashboard();
-      }
+      titleEl.textContent = 'Wallet Integration Unavailable';
+      btnEl.textContent = 'Unavailable';
+      btnEl.disabled = true;
+      confirmBox.style.display = 'none';
+      meterBox.style.display = 'none';
+      resetOpt.style.display = localStorage.getItem(VAULT_STORAGE_KEY) ? 'block' : 'none';
+      lblPass.textContent = 'Wallet operations are disabled';
+      passEl.disabled = true;
+      confirmEl.disabled = true;
+      errEl.textContent = 'This desktop interface is a non-production prototype. It does not implement native MAYO-3 key derivation, authenticated note discovery, or consensus transaction submission. Use the native wormhole-cli for wallet creation. No wallet or transaction was created by this interface.';
+      errEl.style.display = 'block';
+      document.getElementById('auth-modal').style.display = 'flex';
     }
 
     async function handleAuthSubmit() {
-      const pass = document.getElementById('auth-pass').value;
-      const errEl = document.getElementById('auth-error');
-      errEl.style.display = 'none';
-
-      const isCreate = document.getElementById('confirm-box').style.display !== 'none';
-
-      if (isCreate) {
-        const confirm = document.getElementById('auth-pass-confirm').value;
-        if (!pass || pass.length < 4) {
-          errEl.textContent = 'Password must be at least 4 characters';
-          errEl.style.display = 'block';
-          return;
-        }
-        if (pass !== confirm) {
-          errEl.textContent = 'Passwords do not match';
-          errEl.style.display = 'block';
-          return;
-        }
-
-        try {
-          currentVault = await createLocalVault(pass);
-          isVaultUnlocked = true;
-          document.getElementById('auth-modal').style.display = 'none';
-          renderDashboard();
-        } catch (e) {
-          errEl.textContent = e.message || 'Vault creation failed';
-          errEl.style.display = 'block';
-        }
-      } else {
-        try {
-          const res = await unlockLocalVault(pass);
-          currentVault = res.vault;
-          isVaultUnlocked = true;
-          document.getElementById('auth-modal').style.display = 'none';
-          renderDashboard();
-        } catch (e) {
-          errEl.textContent = 'Invalid master password';
-          errEl.style.display = 'block';
-        }
-      }
+      initVaultLifecycle();
     }
 
     function confirmResetVault() {
@@ -1120,10 +1003,10 @@
           const tip = await res.json();
           nodeOnline = true;
           pill.className = 'node-pill';
-          text.textContent = `HEIGHT #${tip.height} (${rtt} ms)`;
+          text.textContent = `RPC RESPONDING — STORED DATA UNVERIFIED (${rtt} ms)`;
           document.getElementById('tel-rtt').textContent = `RTT: ${rtt} ms`;
-          document.getElementById('tel-height').textContent = `#${tip.height}`;
-          document.getElementById('tel-notes').textContent = Number(tip.note_count).toLocaleString();
+          document.getElementById('tel-height').textContent = `#${tip.height} (unverified)`;
+          document.getElementById('tel-notes').textContent = `${Number(tip.note_count).toLocaleString()} (unverified)`;
           document.getElementById('tel-state-root').value = tip.state_root;
 
           recordTelemetryLog(tip, rtt);
@@ -1133,7 +1016,7 @@
       } catch (e) {
         nodeOnline = false;
         pill.className = 'node-pill offline';
-        text.textContent = 'NODE OFFLINE';
+        text.textContent = 'RPC UNREACHABLE';
         document.getElementById('tel-rtt').textContent = 'RTT: — ms';
       }
 
@@ -1237,145 +1120,20 @@
     }
 
     async function executeShieldedSend() {
-      const recipient = document.getElementById('send-recipient').value.trim();
-      const amount = Number(document.getElementById('send-amount').value);
-      const memo = document.getElementById('send-memo').value;
-      const fee = document.getElementById('send-tier').value === '2x2' ? 10 : 20;
-      const needed = amount + fee;
-
-      const statusBox = document.getElementById('send-status-msg');
-      const stepper = document.getElementById('send-stepper');
-
-      if (!recipient || !amount || amount <= 0) {
-        statusBox.style.display = 'block';
-        statusBox.style.background = 'rgba(239, 68, 68, 0.15)';
-        statusBox.style.color = '#FCA5A5';
-        statusBox.textContent = 'Please specify a valid recipient address and positive amount.';
-        return;
-      }
-
-      if (currentVault.balance < needed) {
-        statusBox.style.display = 'block';
-        statusBox.style.background = 'rgba(239, 68, 68, 0.15)';
-        statusBox.style.color = '#FCA5A5';
-        statusBox.textContent = `Insufficient balance. Need ${needed} ONRS (including ${fee} ONRS fee), have ${currentVault.balance} ONRS.`;
-        return;
-      }
-
-      // Start Live Pipeline Stepper
-      stepper.style.display = 'grid';
-      statusBox.style.display = 'none';
-
-      const setStep = (num, state) => {
-        const el = document.getElementById(`step-${num}`);
-        el.className = `step-item ${state}`;
-      };
-
-      setStep(1, 'active');
-      await sleep(250);
-      setStep(1, 'done'); setStep(2, 'active');
-      await sleep(200);
-      setStep(2, 'done'); setStep(3, 'active');
-      await sleep(300);
-      setStep(3, 'done'); setStep(4, 'active');
-
-      // Spend local notes
-      let accum = 0;
-      for (const note of currentVault.notes) {
-        if (!note.is_spent) {
-          note.is_spent = true;
-          accum += note.value;
-          if (accum >= needed) break;
-        }
-      }
-
-      const change = accum - needed;
-      currentVault.balance -= needed;
-
-      const txBytes = window.crypto.getRandomValues(new Uint8Array(32));
-      const txHash = Array.from(txBytes).map(b => b.toString(16).padStart(2, '0')).join('');
-
-      if (change > 0) {
-        const chBytes = window.crypto.getRandomValues(new Uint8Array(32));
-        currentVault.notes.push({
-          id: currentVault.notes.length + 1,
-          value: change,
-          commitment: Array.from(chBytes).map(b => b.toString(16).padStart(2, '0')).join(''),
-          is_spent: false,
-          timestamp: Date.now()
-        });
-        currentVault.balance += change;
-      }
-
-      const receipt = {
-        tx_hash_hex: txHash,
-        recipient,
-        amount,
-        blinding_hex: Array.from(window.crypto.getRandomValues(new Uint8Array(32))).map(b => b.toString(16).padStart(2, '0')).join(''),
-        output_commitment_hex: txHash.substring(0, 32),
-        memo_hex: Array.from(new TextEncoder().encode(memo || 'Shielded Transfer')).map(b => b.toString(16).padStart(2, '0')).join('')
-      };
-
-      currentVault.history.unshift({
-        type: 'SHIELDED_TRANSFER',
-        amount,
-        fee,
-        recipient,
-        tx_hash: txHash,
-        receipt,
-        timestamp: new Date().toISOString()
-      });
-
-      localStorage.setItem(VAULT_STORAGE_KEY, JSON.stringify(currentVault));
-
-      await sleep(200);
-      setStep(4, 'done');
-
+      const statusBox = document.getElementById('send-status-box');
       statusBox.style.display = 'block';
-      statusBox.style.background = 'rgba(16, 185, 129, 0.15)';
-      statusBox.style.color = '#86EFAC';
-      statusBox.innerHTML = `✓ Shielded Transfer Complete! Hash: <strong>${txHash.substring(0, 16)}...</strong> (Selective Disclosure Receipt generated)`;
-
-      renderDashboard();
+      statusBox.style.background = 'rgba(239, 68, 68, 0.12)';
+      statusBox.style.color = '#FCA5A5';
+      statusBox.textContent = 'Shielded sending is unavailable. This prototype cannot create or broadcast a consensus-valid MAYO-3 transaction. No funds were spent and no transaction was created.';
     }
 
     // CLAIM FAUCET
     async function claimFaucet() {
       const box = document.getElementById('faucet-status-box');
       box.style.display = 'block';
-      box.style.background = 'rgba(0, 242, 254, 0.1)';
-      box.style.color = 'var(--accent-cyan)';
-      box.textContent = 'Generating shielded note commitment and queuing in state tree...';
-
-      await sleep(400);
-
-      const amount = 100;
-      const cmBytes = window.crypto.getRandomValues(new Uint8Array(32));
-      const cmHex = Array.from(cmBytes).map(b => b.toString(16).padStart(2, '0')).join('');
-
-      currentVault.notes.push({
-        id: currentVault.notes.length + 1,
-        value: amount,
-        commitment: cmHex,
-        is_spent: false,
-        timestamp: Date.now()
-      });
-      currentVault.balance += amount;
-
-      currentVault.history.unshift({
-        type: 'FAUCET_DISPENSE',
-        amount,
-        tx_hash: cmHex,
-        timestamp: new Date().toISOString()
-      });
-
-      localStorage.setItem(VAULT_STORAGE_KEY, JSON.stringify(currentVault));
-
-      box.style.background = 'rgba(16, 185, 129, 0.15)';
-      box.style.color = '#86EFAC';
-      box.textContent = `✓ Successfully claimed 100 Testnet ONRS! Shielded note added to local vault.`;
-
-      renderDashboard();
+      box.style.background = 'rgba(239, 68, 68, 0.12)';
+      box.style.color = '#FCA5A5';
+      box.textContent = 'Faucet claims are unavailable. This prototype cannot request or verify a real on-chain faucet payment. No balance was changed.';
     }
 
     // SELECTIVE RECEIPT STUDIO

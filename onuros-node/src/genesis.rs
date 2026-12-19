@@ -45,7 +45,13 @@ pub struct GenesisSummaryResponse {
 /// Halves every 25,228,800 blocks (~4 years of 365 days at 5.0s block interval).
 #[inline(always)]
 pub fn calculate_block_reward(height: u64) -> u64 {
-    let halvings = height / HALVING_INTERVAL_BLOCKS;
+    // The canonical chain starts at height 1; height 0 is the empty pre-chain
+    // state and must not count as a mined reward. Each era therefore contains
+    // exactly HALVING_INTERVAL_BLOCKS mined blocks.
+    if height == 0 {
+        return 0;
+    }
+    let halvings = (height - 1) / HALVING_INTERVAL_BLOCKS;
     if halvings >= MAX_HALVINGS {
         return 0;
     }
@@ -78,27 +84,30 @@ mod tests {
         assert_eq!(summary.pow_mined_total_onrs, 25_228_800);
         assert_eq!(summary.pow_mined_percent, 100.0);
 
-        // Verify Era 0 (Blocks 0 to 25,228,799) -> 0.5 ONRS
-        assert_eq!(calculate_block_reward(0), 50_000_000);
-        assert_eq!(calculate_block_reward(25_228_799), 50_000_000);
+        // Height zero is the empty pre-chain state. Era 0 contains exactly
+        // HALVING_INTERVAL_BLOCKS mined blocks, starting at height 1.
+        assert_eq!(calculate_block_reward(0), 0);
+        assert_eq!(calculate_block_reward(1), 50_000_000);
+        assert_eq!(calculate_block_reward(HALVING_INTERVAL_BLOCKS), 50_000_000);
 
-        // Verify Era 1 (Blocks 25,228,800 to 50,457,599) -> 0.25 ONRS
-        assert_eq!(calculate_block_reward(25_228_800), 25_000_000);
-        assert_eq!(calculate_block_reward(50_457_599), 25_000_000);
+        // Era 1 begins on the block immediately after the first full era.
+        assert_eq!(calculate_block_reward(HALVING_INTERVAL_BLOCKS + 1), 25_000_000);
+        assert_eq!(calculate_block_reward(2 * HALVING_INTERVAL_BLOCKS), 25_000_000);
 
-        // Verify Era 2 -> 0.125 ONRS
-        assert_eq!(calculate_block_reward(50_457_600), 12_500_000);
+        // Era 2 begins after two complete eras.
+        assert_eq!(calculate_block_reward(2 * HALVING_INTERVAL_BLOCKS + 1), 12_500_000);
 
-        // Verify Era 25 (Final Era with non-zero atomic reward = 1 atomic unit)
-        assert_eq!(calculate_block_reward(25 * HALVING_INTERVAL_BLOCKS), 1);
+        // Era 25 is the final non-zero era, with one atomic unit per block.
+        assert_eq!(calculate_block_reward(25 * HALVING_INTERVAL_BLOCKS + 1), 1);
+        assert_eq!(calculate_block_reward(26 * HALVING_INTERVAL_BLOCKS), 1);
 
-        // Verify Era 26 (Beyond maximum halvings -> 0 reward, fees only)
-        assert_eq!(calculate_block_reward(26 * HALVING_INTERVAL_BLOCKS), 0);
+        // Era 26 begins after exactly 26 full emission eras.
+        assert_eq!(calculate_block_reward(26 * HALVING_INTERVAL_BLOCKS + 1), 0);
 
         // Mathematical summation over the entire 104-year schedule
         let mut cumulative_atomic: u128 = 0;
         for era in 0..MAX_HALVINGS {
-            let reward = calculate_block_reward(era * HALVING_INTERVAL_BLOCKS);
+            let reward = calculate_block_reward(era * HALVING_INTERVAL_BLOCKS + 1);
             let era_total = (HALVING_INTERVAL_BLOCKS as u128) * (reward as u128);
             cumulative_atomic += era_total;
         }

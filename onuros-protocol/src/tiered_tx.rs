@@ -9,12 +9,13 @@
 
 use crate::merkle::MerkleProof;
 use crate::note::Note;
+use crate::transaction::MINIMUM_TX_FEE;
 use mayo_core::{MayoKeyPair, MayoPublicKey, MayoSignature};
 use rand::{CryptoRng, Rng, RngExt};
 use serde::{Deserialize, Serialize};
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
-pub const TIERED_TX_MAGIC: [u8; 4] = [0x57, 0x4D, 0x49, 0x4F]; // "WMIO" (Wormhole Multi In-Out)
+pub const TIERED_TX_MAGIC: [u8; 4] = [0x57, 0x4D, 0x49, 0x32]; // "WMI2" (versioned tiered statement)
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(u8)]
@@ -62,6 +63,8 @@ pub fn derive_dummy_commitment(tx_nonce: &[u8; 32], slot: usize) -> [u8; 32] {
 pub struct TieredPublicInputs {
     pub tier: TransactionTier,
     pub anchor: [u8; 32],
+    /// Public transaction salt binding all padded dummy slots to this statement.
+    pub tx_nonce: [u8; 32],
     pub nullifiers: Vec<[u8; 32]>,
     pub output_commitments: Vec<[u8; 32]>,
     pub fee: u64,
@@ -75,6 +78,7 @@ impl TieredPublicInputs {
         hasher.update(b"ONRS_TIERED_TX_STATEMENT_V1");
         hasher.update(&[self.tier as u8]);
         hasher.update(&self.anchor);
+        hasher.update(&self.tx_nonce);
         for nf in &self.nullifiers {
             hasher.update(nf);
         }
@@ -92,6 +96,7 @@ impl TieredPublicInputs {
         buf.extend_from_slice(&TIERED_TX_MAGIC);
         buf.push(self.tier as u8);
         buf.extend_from_slice(&self.anchor);
+        buf.extend_from_slice(&self.tx_nonce);
 
         buf.push(self.nullifiers.len() as u8);
         for nf in &self.nullifiers {
@@ -110,10 +115,10 @@ impl TieredPublicInputs {
 
     /// Deserializes tiered public inputs from canonical binary format.
     pub fn decode(bytes: &[u8]) -> Result<Self, &'static str> {
-        if bytes.len() < 4 + 1 + 32 + 1 + 1 + 16 {
+        if bytes.len() < 4 + 1 + 32 + 32 + 1 + 1 + 16 {
             return Err("Buffer too short for tiered public inputs");
         }
-        if &bytes[0..4] != TIERED_TX_MAGIC {
+        if bytes[0..4] != TIERED_TX_MAGIC {
             return Err("Invalid tiered magic header");
         }
 
@@ -125,7 +130,9 @@ impl TieredPublicInputs {
 
         let mut anchor = [0u8; 32];
         anchor.copy_from_slice(&bytes[5..37]);
-        let mut cursor = 37;
+        let mut tx_nonce = [0u8; 32];
+        tx_nonce.copy_from_slice(&bytes[37..69]);
+        let mut cursor = 69;
 
         let nf_count = bytes[cursor] as usize;
         cursor += 1;
@@ -170,10 +177,18 @@ impl TieredPublicInputs {
         let mut flags_b = [0u8; 8];
         flags_b.copy_from_slice(&bytes[cursor..cursor + 8]);
         let flags = u64::from_le_bytes(flags_b);
+        cursor += 8;
+
+        // Reject trailing bytes so each public statement has exactly one
+        // canonical wire encoding. Ignoring suffixes permits malleable payloads.
+        if cursor != bytes.len() {
+            return Err("Trailing bytes in tiered public inputs");
+        }
 
         Ok(Self {
             tier,
             anchor,
+            tx_nonce,
             nullifiers,
             output_commitments,
             fee,
@@ -229,6 +244,16 @@ impl TieredTransaction {
     ) -> Result<Self, &'static str> {
         let max_in = tier.input_slots();
         let max_out = tier.output_slots();
+
+        if fee < MINIMUM_TX_FEE {
+            return Err("Tiered transaction fee below mandatory protocol minimum");
+        }
+        if real_inputs.is_empty() {
+            return Err("Tiered transaction must spend at least one real input note");
+        }
+        if real_outputs.is_empty() {
+            return Err("Tiered transaction must create at least one real output note");
+        }
 
         if real_inputs.len() > max_in {
             return Err("Too many inputs for selected tier");
@@ -306,9 +331,11 @@ impl TieredTransaction {
             });
         }
 
-        // 3. Balance conservation check across all slots
-        let total_in: u64 = input_slots.iter().map(|s| s.note.value).sum();
-        let total_out: u64 = output_slots.iter().map(|s| s.note.value).sum();
+        // 3. Balance conservation check across all slots, with checked arithmetic.
+        let total_in = input_slots.iter().try_fold(0u64, |sum, slot| sum.checked_add(slot.note.value))
+            .ok_or("Input value sum overflow")?;
+        let total_out = output_slots.iter().try_fold(0u64, |sum, slot| sum.checked_add(slot.note.value))
+            .ok_or("Output value sum overflow")?;
         let expected_in = total_out.checked_add(fee).ok_or("Balance overflow")?;
 
         if total_in != expected_in {
@@ -319,6 +346,7 @@ impl TieredTransaction {
         let public_inputs = TieredPublicInputs {
             tier,
             anchor,
+            tx_nonce,
             nullifiers,
             output_commitments: commitments,
             fee,
@@ -342,18 +370,40 @@ impl TieredTransaction {
 
     /// Verifies all semantic rules, balance conservation, and MAYO-3 signature.
     pub fn verify_integrity(&self) -> Result<(), &'static str> {
-        // Rule 1: Slot count matches tier
+        if self.public_inputs.fee < MINIMUM_TX_FEE {
+            return Err("Tiered transaction fee below mandatory protocol minimum");
+        }
+        if !self.input_slots.iter().any(|slot| !slot.is_dummy) {
+            return Err("Tiered transaction must spend at least one real input note");
+        }
+        if !self.output_slots.iter().any(|slot| !slot.is_dummy) {
+            return Err("Tiered transaction must create at least one real output note");
+        }
+
+        // Rule 1: Slot and public-statement vector lengths must match the tier.
         if self.input_slots.len() != self.public_inputs.tier.input_slots() {
             return Err("Input slot count mismatch");
         }
         if self.output_slots.len() != self.public_inputs.tier.output_slots() {
             return Err("Output slot count mismatch");
         }
+        if self.public_inputs.nullifiers.len() != self.public_inputs.tier.input_slots() {
+            return Err("Nullifier count does not match tier slot count");
+        }
+        if self.public_inputs.output_commitments.len() != self.public_inputs.tier.output_slots() {
+            return Err("Output commitment count does not match tier slot count");
+        }
+        if self.public_inputs.flags != 0 {
+            return Err("Unsupported tiered transaction flags");
+        }
 
-        // Rule 2: Balance conservation
-        let total_in: u64 = self.input_slots.iter().map(|s| s.note.value).sum();
-        let total_out: u64 = self.output_slots.iter().map(|s| s.note.value).sum();
+        // Rule 2: Balance conservation with checked arithmetic.
+        let total_in = self.input_slots.iter().try_fold(0u64, |sum, slot| sum.checked_add(slot.note.value))
+            .ok_or("Input value sum overflow")?;
+        let total_out = self.output_slots.iter().try_fold(0u64, |sum, slot| sum.checked_add(slot.note.value))
+            .ok_or("Output value sum overflow")?;
         let expected_in = total_out.checked_add(self.public_inputs.fee).ok_or("Fee overflow")?;
+
         if total_in != expected_in {
             return Err("Multi-slot balance conservation violation");
         }
@@ -384,6 +434,10 @@ impl TieredTransaction {
                 if slot.note.value != 0 {
                     return Err("Dummy input slot must have zero value");
                 }
+                let expected_dummy_nf = derive_dummy_nullifier(&self.public_inputs.tx_nonce, i);
+                if self.public_inputs.nullifiers[i] != expected_dummy_nf {
+                    return Err("Dummy input nullifier does not match transaction nonce and slot");
+                }
             }
         }
 
@@ -397,6 +451,10 @@ impl TieredTransaction {
             } else {
                 if slot.note.value != 0 {
                     return Err("Dummy output slot must have zero value");
+                }
+                let expected_dummy_cm = derive_dummy_commitment(&self.public_inputs.tx_nonce, j);
+                if self.public_inputs.output_commitments[j] != expected_dummy_cm {
+                    return Err("Dummy output commitment does not match transaction nonce and slot");
                 }
             }
         }
@@ -417,6 +475,43 @@ mod tests {
     use crate::merkle::IncrementalMerkleTree;
 
     #[test]
+    fn test_tiered_transaction_rejects_subminimum_fee() {
+        let mut rng = rand::rng();
+        let sender = MayoKeyPair::generate(&mut rng).expect("sender keypair");
+        let recipient = MayoKeyPair::generate(&mut rng).expect("recipient keypair");
+        let mut tree = IncrementalMerkleTree::new();
+        let input = Note::new(sender.public_key.address(), 1_000_000, [0x61; 32]);
+        let leaf = tree.append(input.commitment());
+        let proof = tree.prove(leaf).expect("membership proof");
+        let output = Note::new(recipient.public_key.address(), 999_999, [0x62; 32]);
+
+        assert!(TieredTransaction::create(
+            TransactionTier::Standard2x2,
+            &sender,
+            vec![(input, [0x63; 32], proof)],
+            vec![(output, [0; 64])],
+            tree.root(),
+            1,
+            &mut rng,
+        ).is_err());
+    }
+
+    #[test]
+    fn test_tiered_transaction_rejects_empty_spend_or_output() {
+        let mut rng = rand::rng();
+        let sender = MayoKeyPair::generate(&mut rng).expect("sender keypair");
+        assert!(TieredTransaction::create(
+            TransactionTier::Standard2x2,
+            &sender,
+            Vec::new(),
+            Vec::new(),
+            [0; 32],
+            MINIMUM_TX_FEE,
+            &mut rng,
+        ).is_err());
+    }
+
+    #[test]
     fn test_standard_tier_2x2_lifecycle() {
         let mut rng = rand::rng();
         let mut tree = IncrementalMerkleTree::new();
@@ -424,15 +519,15 @@ mod tests {
         let sender = MayoKeyPair::generate(&mut rng).expect("sender");
         let recip = MayoKeyPair::generate(&mut rng).expect("recip");
 
-        // Input note: 100,000 ONRS
-        let in_note = Note::new(sender.public_key.address(), 100_000, [0x01; 32]);
+        // Input note: 1,000,000 atomic units
+        let in_note = Note::new(sender.public_key.address(), 1_000_000, [0x01; 32]);
         let leaf = tree.append(in_note.commitment());
         let anchor = tree.root();
         let proof = tree.prove(leaf).expect("proof");
 
-        // Outputs: 70,000 to recipient, 20,000 change to sender, 10,000 fee
-        let out_note = Note::new(recip.public_key.address(), 70_000, [0x02; 32]);
-        let change_note = Note::new(sender.public_key.address(), 20_000, [0x03; 32]);
+        // Outputs: 700,000 to recipient, 200,000 change to sender, 100,000 fee
+        let out_note = Note::new(recip.public_key.address(), 700_000, [0x02; 32]);
+        let change_note = Note::new(sender.public_key.address(), 200_000, [0x03; 32]);
 
         // Real inputs: 1 note (1 slot padded with dummy)
         let inputs = vec![(in_note, [0x77; 32], proof)];
@@ -445,7 +540,7 @@ mod tests {
             inputs,
             outputs,
             anchor,
-            10_000,
+            MINIMUM_TX_FEE,
             &mut rng,
         )
         .expect("create tx");
@@ -460,4 +555,100 @@ mod tests {
         let decoded_pi = TieredPublicInputs::decode(&bytes).expect("decode pi");
         assert_eq!(tx.public_inputs, decoded_pi);
     }
+
+    #[test]
+    fn test_decode_rejects_trailing_bytes() {
+        let statement = TieredPublicInputs {
+            tier: TransactionTier::Standard2x2,
+            anchor: [0xA1; 32],
+            tx_nonce: [0xA2; 32],
+            nullifiers: vec![[0xB1; 32]; 2],
+            output_commitments: vec![[0xC1; 32]; 2],
+            fee: MINIMUM_TX_FEE,
+            flags: 0,
+        };
+        let mut encoded = statement.encode();
+        encoded.push(0);
+
+        assert_eq!(
+            TieredPublicInputs::decode(&encoded),
+            Err("Trailing bytes in tiered public inputs")
+        );
+    }
+
+    #[test]
+    fn test_dummy_slot_nullifier_and_commitment_are_nonce_bound() {
+        let mut rng = rand::rng();
+        let mut tree = IncrementalMerkleTree::new();
+        let sender = MayoKeyPair::generate(&mut rng).expect("sender");
+        let recipient = MayoKeyPair::generate(&mut rng).expect("recipient");
+        let input = Note::new(sender.public_key.address(), 1_000_000, [0x71; 32]);
+        let leaf = tree.append(input.commitment());
+        let proof = tree.prove(leaf).expect("proof");
+        let output = Note::new(recipient.public_key.address(), 900_000, [0x72; 32]);
+        let base = TieredTransaction::create(
+            TransactionTier::Standard2x2, &sender,
+            vec![(input, [0x73; 32], proof)], vec![(output, [0u8; 64])],
+            tree.root(), MINIMUM_TX_FEE, &mut rng,
+        ).expect("transaction");
+
+        let mut tampered_nullifier = base.clone();
+        tampered_nullifier.public_inputs.nullifiers[1][0] ^= 1;
+        assert!(tampered_nullifier.verify_integrity().is_err());
+
+        let mut tampered_dummy_commitment = base.clone();
+        tampered_dummy_commitment.public_inputs.output_commitments[1][0] ^= 1;
+        assert!(tampered_dummy_commitment.verify_integrity().is_err());
+
+        let mut tampered_nonce = base;
+        tampered_nonce.public_inputs.tx_nonce[0] ^= 1;
+        assert!(tampered_nonce.verify_integrity().is_err());
+    }
+
+    #[test]
+    fn test_integrity_rejects_malformed_public_statement_lengths_without_panicking() {
+        let mut rng = rand::rng();
+        let mut tree = IncrementalMerkleTree::new();
+        let sender = MayoKeyPair::generate(&mut rng).expect("sender");
+        let recipient = MayoKeyPair::generate(&mut rng).expect("recipient");
+        let input = Note::new(sender.public_key.address(), 1_000_000, [0x61; 32]);
+        let leaf = tree.append(input.commitment());
+        let proof = tree.prove(leaf).expect("proof");
+        let output = Note::new(recipient.public_key.address(), 900_000, [0x62; 32]);
+        let base = TieredTransaction::create(
+            TransactionTier::Standard2x2, &sender,
+            vec![(input, [0x63; 32], proof)], vec![(output, [0u8; 64])],
+            tree.root(), MINIMUM_TX_FEE, &mut rng,
+        ).expect("transaction");
+
+        let mut missing_nullifier = base.clone();
+        missing_nullifier.public_inputs.nullifiers.pop();
+        assert_eq!(
+            missing_nullifier.verify_integrity(),
+            Err("Nullifier count does not match tier slot count")
+        );
+
+        let mut missing_commitment = base.clone();
+        missing_commitment.public_inputs.output_commitments.pop();
+        assert_eq!(
+            missing_commitment.verify_integrity(),
+            Err("Output commitment count does not match tier slot count")
+        );
+
+        let mut overflowing_values = base.clone();
+        overflowing_values.input_slots[0].note.value = u64::MAX;
+        overflowing_values.input_slots[1].note.value = 1;
+        assert_eq!(
+            overflowing_values.verify_integrity(),
+            Err("Input value sum overflow")
+        );
+
+        let mut unsupported_flags = base;
+        unsupported_flags.public_inputs.flags = 1;
+        assert_eq!(
+            unsupported_flags.verify_integrity(),
+            Err("Unsupported tiered transaction flags")
+        );
+    }
+
 }

@@ -63,7 +63,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // 1. Fetch current anchor state root from node
     let tip_res: ChainTipResponse = client
-        .get(&format!("{}/v1/chain/tip", node_url))
+        .get(format!("{}/v1/chain/tip", node_url))
         .send()
         .await?
         .json()

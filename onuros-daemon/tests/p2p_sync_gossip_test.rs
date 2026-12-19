@@ -14,13 +14,13 @@ use onuros_storage::{decode_block, encode_block, WormholeStore};
 #[tokio::test]
 async fn test_two_node_live_tcp_handshake_sync_and_gossip() {
     let dir1 = tempdir().expect("tempdir 1");
-    let store1 = WormholeStore::open(&dir1.path().join("n1.redb")).expect("store1");
+    let store1 = WormholeStore::open(dir1.path().join("n1.redb")).expect("store1");
     let _mempool1 = Arc::new(Mempool::new());
     let (_ws1, _) = broadcast::channel::<WsNotification>(100);
     let net1 = Arc::new(NetworkService::new(50));
 
     let dir2 = tempdir().expect("tempdir 2");
-    let store2 = WormholeStore::open(&dir2.path().join("n2.redb")).expect("store2");
+    let store2 = WormholeStore::open(dir2.path().join("n2.redb")).expect("store2");
     let _mempool2 = Arc::new(Mempool::new());
     let (_ws2, _) = broadcast::channel::<WsNotification>(100);
     let net2 = Arc::new(NetworkService::new(50));
@@ -37,7 +37,7 @@ async fn test_two_node_live_tcp_handshake_sync_and_gossip() {
             fee: 10,
             flags: 0,
         };
-        let b = Block {
+        let mut b = Block {
             header: BlockHeader {
                 previous_hash: prev_hash,
                 height: h,
@@ -45,12 +45,14 @@ async fn test_two_node_live_tcp_handshake_sync_and_gossip() {
                 state_root: [(h as u8); 32],
                 transactions_count: 1,
                 aggregate_proof_hash: [(h as u8); 32],
+                coinbase_commitment: [0; 32],
                 target_bits: INITIAL_TARGET_BITS,
                 nonce: h * 100,
             },
             public_inputs: vec![pi],
             aggregate_proof: vec![0],
         };
+        b.header.state_root = store1.preview_state_root(&b.public_inputs, &b.header.coinbase_commitment).expect("preview post-block state root");
         prev_hash = b.header.hash();
         store1.commit_block(&b).expect("commit on node 1");
     }
@@ -188,7 +190,7 @@ async fn test_two_node_live_tcp_handshake_sync_and_gossip() {
         fee: 10,
         flags: 0,
     };
-    let block4 = Block {
+    let mut block4 = Block {
         header: BlockHeader {
             previous_hash: tip1_final.1,
             height: 4,
@@ -196,12 +198,14 @@ async fn test_two_node_live_tcp_handshake_sync_and_gossip() {
             state_root: [4; 32],
             transactions_count: 1,
             aggregate_proof_hash: [4; 32],
+            coinbase_commitment: [0; 32],
             target_bits: INITIAL_TARGET_BITS,
             nonce: 400,
         },
         public_inputs: vec![pi4],
         aggregate_proof: vec![0],
     };
+        block4.header.state_root = store1.preview_state_root(&block4.public_inputs, &block4.header.coinbase_commitment).expect("preview post-block state root");
 
     store1.commit_block(&block4).expect("commit block 4 on node 1");
     net1.broadcast_block(encode_block(&block4));

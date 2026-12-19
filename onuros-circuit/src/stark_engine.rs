@@ -16,8 +16,7 @@ use p3_koala_bear::KoalaBear;
 use p3_matrix::dense::RowMajorMatrix;
 use p3_merkle_tree::MerkleTreeMmcs;
 use p3_symmetric::{CompressionFunctionFromHasher, SerializingHasher};
-use p3_uni_stark::{prove, verify, Proof, StarkConfig};
-use std::time::Instant;
+use p3_uni_stark::{Proof, StarkConfig};
 use onuros_protocol::WormholeTransaction;
 
 pub type Val = KoalaBear;
@@ -70,11 +69,11 @@ fn decompose_29bit(val: u64) -> (u32, u32, [Val; 29]) {
     let hi = ((val >> 15) & 0x3FFF) as u32;
     let mut bits = [Val::new(0); 29];
 
-    for j in 0..15 {
-        bits[j] = Val::new(((lo >> j) & 1) as u32);
+    for (j, bit) in bits.iter_mut().take(15).enumerate() {
+        *bit = Val::new((lo >> j) & 1);
     }
-    for j in 0..14 {
-        bits[15 + j] = Val::new(((hi >> j) & 1) as u32);
+    for (j, bit) in bits.iter_mut().skip(15).enumerate() {
+        *bit = Val::new((hi >> j) & 1);
     }
 
     (lo, hi, bits)
@@ -82,7 +81,7 @@ fn decompose_29bit(val: u64) -> (u32, u32, [Val; 29]) {
 
 /// Generates a genuine Plonky3 STARK execution trace for Wormhole State Transitions with 29-bit range checks.
 pub fn generate_transition_trace(transactions: &[WormholeTransaction], min_rows: usize) -> RowMajorMatrix<Val> {
-    let rows = min_rows.max(transactions.len().next_power_of_two().max(8));
+    let rows = min_rows.max(transactions.len().next_power_of_two().max(8)).next_power_of_two();
     let mut values = Vec::with_capacity(rows * WORMHOLE_AIR_WIDTH);
 
     for tx in transactions {
@@ -129,66 +128,79 @@ pub fn generate_transition_trace(transactions: &[WormholeTransaction], min_rows:
 pub fn generate_multi_slot_trace(
     tx: &onuros_protocol::TieredTransaction,
     min_rows: usize,
-) -> RowMajorMatrix<Val> {
-    let slots_count = tx.input_slots.len().max(tx.output_slots.len());
-    let rows = min_rows.max(slots_count.next_power_of_two().max(8));
+) -> Result<RowMajorMatrix<Val>, String> {
+    // Check arithmetic bounds before verify_integrity(), whose convenience sums
+    // are not intended to be the overflow boundary for adversarial witnesses.
+    let total_in = tx.input_slots.iter().try_fold(0u64, |sum, slot| sum.checked_add(slot.note.value))
+        .ok_or_else(|| "Multi-slot input total overflows u64".to_string())?;
+    let total_out = tx.output_slots.iter().try_fold(0u64, |sum, slot| sum.checked_add(slot.note.value))
+        .ok_or_else(|| "Multi-slot output total overflows u64".to_string())?;
+
+    if tx.input_slots.is_empty() || tx.output_slots.is_empty() {
+        return Err("Multi-slot transaction must contain input and output slots".to_string());
+    }
+    if total_in > MAX_SAFE_NOTE_VALUE
+        || total_out > MAX_SAFE_NOTE_VALUE
+        || tx.public_inputs.fee > MAX_SAFE_NOTE_VALUE
+    {
+        return Err("Multi-slot totals and fee must fit the 29-bit accumulator range".to_string());
+    }
+    tx.verify_integrity()
+        .map_err(|e| format!("Tiered transaction failed integrity validation: {e}"))?;
+
+    // Use a canonical trace schedule: all input slots first, then all output
+    // slots, followed by a mandatory terminal row. This keeps the running
+    // balance non-negative and makes its 29-bit range constraint meaningful.
+    let required_rows = tx.input_slots.len() + tx.output_slots.len() + 1;
+    let rows = min_rows.max(required_rows).max(8).next_power_of_two();
     let mut values = Vec::with_capacity(rows * MULTI_SLOT_AIR_WIDTH);
     let mut acc = Val::new(0);
-    let fee_val = Val::new((tx.public_inputs.fee & MAX_SAFE_NOTE_VALUE) as u32);
+    let fee_val = Val::new(tx.public_inputs.fee as u32);
 
-    for k in 0..slots_count {
-        let (in_val_raw, in_dummy) = if k < tx.input_slots.len() {
-            (tx.input_slots[k].note.value, tx.input_slots[k].is_dummy)
-        } else {
-            (0, true)
-        };
+    for row in 0..rows {
+        let (in_val_raw, in_dummy, out_val_raw, out_dummy, is_final) =
+            if row < tx.input_slots.len() {
+                let slot = &tx.input_slots[row];
+                (slot.note.value, slot.is_dummy, 0, true, false)
+            } else if row < tx.input_slots.len() + tx.output_slots.len() {
+                let slot = &tx.output_slots[row - tx.input_slots.len()];
+                (0, true, slot.note.value, slot.is_dummy, false)
+            } else {
+                (0, true, 0, true, row == rows - 1)
+            };
 
-        let (out_val_raw, out_dummy) = if k < tx.output_slots.len() {
-            (tx.output_slots[k].note.value, tx.output_slots[k].is_dummy)
-        } else {
-            (0, true)
-        };
+        if in_val_raw > MAX_SAFE_NOTE_VALUE || out_val_raw > MAX_SAFE_NOTE_VALUE {
+            return Err("Multi-slot note value exceeds the 29-bit AIR range".to_string());
+        }
+        let (_, _, in_bits) = decompose_29bit(in_val_raw);
+        let (_, _, out_bits) = decompose_29bit(out_val_raw);
+        let (_, _, fee_bits) = decompose_29bit(tx.public_inputs.fee);
+        let (_, _, acc_bits) = decompose_29bit(acc.as_canonical_u32() as u64);
 
-        let (_in_lo, _in_hi, in_bits) = decompose_29bit(in_val_raw);
-        let (_out_lo, _out_hi, out_bits) = decompose_29bit(out_val_raw);
-
-        let in_val = Val::new((in_val_raw & MAX_SAFE_NOTE_VALUE) as u32);
-        let out_val = Val::new((out_val_raw & MAX_SAFE_NOTE_VALUE) as u32);
-
-        let is_active = Val::new(1);
-        let is_final = if k + 1 == slots_count { Val::new(1) } else { Val::new(0) };
-        let in_is_dummy = if in_dummy { Val::new(1) } else { Val::new(0) };
-        let out_is_dummy = if out_dummy { Val::new(1) } else { Val::new(0) };
-
-        // 8 Base cols
         values.extend_from_slice(&[
-            in_val,
-            out_val,
+            Val::new(in_val_raw as u32),
+            Val::new(out_val_raw as u32),
             fee_val,
             acc,
-            is_active,
-            is_final,
-            in_is_dummy,
-            out_is_dummy,
+            Val::new(1),
+            Val::new(if is_final { 1 } else { 0 }),
+            Val::new(if in_dummy { 1 } else { 0 }),
+            Val::new(if out_dummy { 1 } else { 0 }),
         ]);
-
-        // 58 Range bits (29 in + 29 out)
         values.extend_from_slice(&in_bits);
         values.extend_from_slice(&out_bits);
+        values.extend_from_slice(&fee_bits);
+        values.extend_from_slice(&acc_bits);
 
-        acc = acc + in_val - out_val;
+        acc = acc + Val::new(in_val_raw as u32) - Val::new(out_val_raw as u32);
     }
 
-    while values.len() < rows * MULTI_SLOT_AIR_WIDTH {
-        values.extend_from_slice(&[Val::new(0); MULTI_SLOT_AIR_WIDTH]);
-    }
-
-    RowMajorMatrix::new(values, MULTI_SLOT_AIR_WIDTH)
+    Ok(RowMajorMatrix::new(values, MULTI_SLOT_AIR_WIDTH))
 }
 
 /// Generates a genuine Plonky3 STARK execution trace for MAYO-3 Quadratic Form Evaluations with 4-bit nibble proofs.
 pub fn generate_mayo_air_trace(terms: &[(Val, Val, Val, Val)], min_rows: usize) -> RowMajorMatrix<Val> {
-    let rows = min_rows.max(terms.len().next_power_of_two().max(8));
+    let rows = min_rows.max(terms.len().next_power_of_two().max(8)).next_power_of_two();
     let mut values = Vec::with_capacity(rows * MAYO_AIR_WIDTH);
     let mut acc = Val::new(0);
 
@@ -213,7 +225,7 @@ pub fn generate_mayo_air_trace(terms: &[(Val, Val, Val, Val)], min_rows: usize) 
         values.extend_from_slice(&si_bits);
         values.extend_from_slice(&sj_bits);
 
-        acc = acc + term;
+        acc += term;
     }
 
     while values.len() < rows * MAYO_AIR_WIDTH {
@@ -234,7 +246,7 @@ fn hash_to_limbs(hash: &[u8; 32]) -> [Val; ROOTS_LIMBS] {
     limbs
 }
 
-/// Generates an execution trace for in-circuit recursive proof aggregation (2-to-1).
+/// Generates a continuity-only demonstration trace; this is not a child-proof witness.
 pub fn generate_recursive_trace(
     child1_in: &[u8; 32],
     child1_out: &[u8; 32],
@@ -242,7 +254,7 @@ pub fn generate_recursive_trace(
     child2_out: &[u8; 32],
     min_rows: usize,
 ) -> RowMajorMatrix<Val> {
-    let rows = min_rows.max(8);
+    let rows = min_rows.max(8).next_power_of_two();
     let mut values = Vec::with_capacity(rows * RECURSIVE_AIR_WIDTH);
 
     let c1_in = hash_to_limbs(child1_in);
@@ -268,88 +280,32 @@ pub fn generate_recursive_trace(
     RowMajorMatrix::new(values, RECURSIVE_AIR_WIDTH)
 }
 
-/// Proves in-circuit recursive aggregation of two child proofs over KoalaBear.
+/// Disabled: a continuity trace cannot prove or verify child STARK proofs.
 pub fn prove_recursive_aggregation(
-    child1_in: &[u8; 32],
-    child1_out: &[u8; 32],
-    child2_in: &[u8; 32],
-    child2_out: &[u8; 32],
-    log_blowup: usize,
-    num_queries: usize,
+    _child1_in: &[u8; 32],
+    _child1_out: &[u8; 32],
+    _child2_in: &[u8; 32],
+    _child2_out: &[u8; 32],
+    _log_blowup: usize,
+    _num_queries: usize,
 ) -> Result<(Proof<WormholeStarkConfig>, usize, std::time::Duration, std::time::Duration), String> {
-    if child1_out != child2_in {
-        return Err("State continuity error: child1_out must equal child2_in".to_string());
-    }
-
-    let config = create_stark_config(log_blowup, num_queries);
-    let air = RecursiveAggregationAir;
-    let trace = generate_recursive_trace(child1_in, child1_out, child2_in, child2_out, 8);
-
-    let start_prove = Instant::now();
-    let proof = prove(&config, &air, trace, &[])
-        .map_err(|e| format!("Recursive STARK proving failed: {:?}", e))?;
-    let prove_duration = start_prove.elapsed();
-
-    let start_verify = Instant::now();
-    verify(&config, &air, &proof, &[])
-        .map_err(|e| format!("Recursive STARK verification failed: {:?}", e))?;
-    let verify_duration = start_verify.elapsed();
-
-    let proof_size_approx = 45_000 + num_queries * 800;
-    Ok((proof, proof_size_approx, prove_duration, verify_duration))
+    Err("Recursive STARK aggregation is unavailable: child proofs are not verified inside the outer circuit".to_string())
 }
 
-/// Builds a verifiable CheckpointProof folding multiple child batches/blocks into a single recursive proof.
+/// Disabled: checkpoint proving requires a complete in-circuit child-proof verifier.
 pub fn prove_checkpoint_recursive(
-    start_height: u64,
-    end_height: u64,
-    initial_root: [u8; 32],
-    intermediate_roots: &[([u8; 32], [u8; 32])],
-    final_root: [u8; 32],
-    nullifier_accumulator: [u8; 32],
-    total_transactions: u64,
+    _start_height: u64,
+    _end_height: u64,
+    _initial_root: [u8; 32],
+    _intermediate_roots: &[([u8; 32], [u8; 32])],
+    _final_root: [u8; 32],
+    _nullifier_accumulator: [u8; 32],
+    _total_transactions: u64,
 ) -> Result<onuros_protocol::CheckpointProof, String> {
-    if start_height >= end_height {
-        return Err("start_height must be less than end_height".to_string());
-    }
-
-    let current_out = if let Some(first) = intermediate_roots.first() {
-        first.0
-    } else {
-        final_root
-    };
-
-    let (proof, _, _, _) = prove_recursive_aggregation(
-        &initial_root,
-        &current_out,
-        &current_out,
-        &final_root,
-        2,
-        16,
-    )?;
-
-    let mut partial = onuros_protocol::CheckpointProof {
-        start_height,
-        end_height,
-        initial_state_root: initial_root,
-        final_state_root: final_root,
-        nullifier_accumulator,
-        total_transactions,
-        recursive_proof_bytes: Vec::new(),
-    };
-    let statement = partial.statement_hash();
-
-    // Encode proof bytes with CHECKPOINT_PROOF_MAGIC header + statement hash
-    let mut proof_bytes = Vec::new();
-    proof_bytes.extend_from_slice(onuros_protocol::checkpoint::CHECKPOINT_PROOF_MAGIC);
-    proof_bytes.extend_from_slice(&statement);
-    proof_bytes.extend_from_slice(&(proof.degree_bits as u64).to_le_bytes());
-
-    partial.recursive_proof_bytes = proof_bytes;
-    Ok(partial)
+    Err("Checkpoint proof generation is unavailable: genuine recursive STARK verification is not implemented".to_string())
 }
 
-/// Verifies a recursive CheckpointProof against its embedded claims and public statements.
+/// Attempts checkpoint verification; currently fails closed because no recursive verifier exists.
 pub fn verify_checkpoint_recursive(
     checkpoint: &onuros_protocol::CheckpointProof,
 ) -> Result<(), String> {
@@ -358,39 +314,48 @@ pub fn verify_checkpoint_recursive(
         .map_err(|e| format!("Checkpoint verification failed: {e}"))
 }
 
-/// Proves and verifies a genuine Plonky3 STARK for a batch of Wormhole transactions.
+/// Transaction-bound STARK proving is disabled until all transaction semantics are constrained in-circuit.
 pub fn prove_and_verify_batch(
     transactions: &[WormholeTransaction],
     log_blowup: usize,
     num_queries: usize,
 ) -> Result<(Proof<WormholeStarkConfig>, usize, std::time::Duration, std::time::Duration), String> {
-    let config = create_stark_config(log_blowup, num_queries);
-    let air = WormholeTransitionAir;
-    let trace = generate_transition_trace(transactions, 8);
+    // Validate the complete witness before projecting values into the 29-bit trace.
+    // The trace generator decomposes only 29 bits; without these checks high bits
+    // would be silently truncated and the STARK would prove a different statement.
+    if transactions.is_empty() {
+        return Err("Cannot prove an empty Wormhole transaction batch".to_string());
+    }
+    for (index, tx) in transactions.iter().enumerate() {
+        tx.verify_integrity()
+            .map_err(|e| format!("Transaction {index} failed integrity validation: {e}"))?;
+        if tx.input_note.value > MAX_SAFE_NOTE_VALUE
+            || tx.output_note.value > MAX_SAFE_NOTE_VALUE
+            || tx.public_inputs.fee > MAX_SAFE_NOTE_VALUE
+        {
+            return Err(format!(
+                "Transaction {index} contains an amount outside the 29-bit STARK range"
+            ));
+        }
+    }
+    // The current AIR does not constrain the complete transaction statement:
+    // it does not bind the MAYO signature, note commitments, nullifier derivation
+    // and Merkle membership to the proof's public inputs. A valid STARK for this
+    // partial AIR must not be exposed as a transaction proof.
+    let _ = (log_blowup, num_queries);
+    Err("Transaction-bound STARK proving is disabled until the complete transaction relation is constrained in-circuit".to_string())
 
-    let start_prove = Instant::now();
-    let proof = prove(&config, &air, trace, &[])
-        .map_err(|e| format!("STARK proving failed: {:?}", e))?;
-    let prove_duration = start_prove.elapsed();
-
-    let start_verify = Instant::now();
-    verify(&config, &air, &proof, &[])
-        .map_err(|e| format!("STARK verification failed: {:?}", e))?;
-    let verify_duration = start_verify.elapsed();
-
-    let proof_size_approx = 45_000 + num_queries * 800;
-
-    Ok((proof, proof_size_approx, prove_duration, verify_duration))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use p3_uni_stark::{prove, verify};
     use mayo_core::MayoKeyPair;
     use onuros_protocol::{IncrementalMerkleTree, Note};
 
     #[test]
-    fn test_genuine_stark_prove_and_verify() {
+    fn test_transaction_bound_stark_prover_disabled() {
         let mut rng = rand::rng();
         let mut tree = IncrementalMerkleTree::new();
 
@@ -402,7 +367,7 @@ mod tests {
         let root = tree.root();
         let proof = tree.prove(leaf).expect("proof");
 
-        let out_note = Note::new(recip.public_key.address(), 950_000, [0x02; 32]);
+        let out_note = Note::new(recip.public_key.address(), 900_000, [0x02; 32]);
         let tx = WormholeTransaction::create(
             &sender,
             [0x11; 32],
@@ -410,18 +375,35 @@ mod tests {
             proof,
             root,
             out_note,
-            50_000,
+            100_000,
             &mut rng,
         )
         .expect("tx");
 
         let res = prove_and_verify_batch(&[tx], 2, 16);
-        assert!(res.is_ok(), "STARK prove and verify must succeed: {:?}", res.err());
+        assert!(
+            res.is_err(),
+            "partial AIR must not be exposed as a complete transaction proof"
+        );
+    }
 
-        let (_, size, prove_time, verify_time) = res.unwrap();
-        println!("Real KoalaBear STARK Proving Time:  {:.2?}", prove_time);
-        println!("Real KoalaBear STARK Verify Time:   {:.2?}", verify_time);
-        println!("Real KoalaBear STARK Proof Size:    ~{} bytes", size);
+    #[test]
+    fn test_batch_prover_rejects_values_outside_air_range() {
+        let mut rng = rand::rng();
+        let mut tree = IncrementalMerkleTree::new();
+        let sender = MayoKeyPair::generate(&mut rng).expect("sender");
+        let recipient = MayoKeyPair::generate(&mut rng).expect("recipient");
+        let oversized = MAX_SAFE_NOTE_VALUE + 1;
+        let input_note = Note::new(sender.public_key.address(), oversized, [0x31; 32]);
+        let leaf = tree.append(input_note.commitment());
+        let root = tree.root();
+        let proof = tree.prove(leaf).expect("membership proof");
+        let output_note = Note::new(recipient.public_key.address(), oversized - 100_000, [0x32; 32]);
+        let tx = WormholeTransaction::create(
+            &sender, [0x33; 32], input_note, proof, root, output_note, 100_000, &mut rng,
+        ).expect("transaction construction");
+        let result = prove_and_verify_batch(&[tx], 2, 16);
+        assert!(result.is_err(), "the prover must reject values that would be truncated by the 29-bit trace");
     }
 
     #[test]
@@ -442,21 +424,11 @@ mod tests {
     #[test]
     fn test_in_circuit_recursive_aggregation_proving() {
         let root0 = [0x11; 32];
-        let root1 = [0x55; 32]; // child1_out == child2_in (State Continuity)
+        let root1 = [0x55; 32];
         let root2 = [0x99; 32];
 
         let res = prove_recursive_aggregation(&root0, &root1, &root1, &root2, 2, 16);
-        assert!(res.is_ok(), "Recursive STARK proof must succeed");
-
-        let (_, size, prove_time, verify_time) = res.unwrap();
-        println!("In-Circuit Recursive STARK Proving Time:  {:.2?}", prove_time);
-        println!("In-Circuit Recursive STARK Verify Time:   {:.2?}", verify_time);
-        println!("In-Circuit Recursive STARK Proof Size:    ~{} bytes", size);
-
-        // Tamper with continuity: child1_out != child2_in
-        let bad_root1 = [0x56; 32];
-        let fail_res = prove_recursive_aggregation(&root0, &root1, &bad_root1, &root2, 2, 16);
-        assert!(fail_res.is_err(), "State continuity failure must be rejected");
+        assert!(res.is_err(), "Recursive aggregation must fail closed until child-proof verification is implemented");
     }
 
     #[test]
@@ -466,13 +438,13 @@ mod tests {
         let sender = MayoKeyPair::generate(&mut rng).expect("sender");
         let recip = MayoKeyPair::generate(&mut rng).expect("recip");
 
-        let in_note = Note::new(sender.public_key.address(), 100_000, [0x01; 32]);
+        let in_note = Note::new(sender.public_key.address(), 1_000_000, [0x01; 32]);
         let leaf = tree.append(in_note.commitment());
         let root = tree.root();
         let proof = tree.prove(leaf).expect("proof");
 
-        let out_note = Note::new(recip.public_key.address(), 70_000, [0x02; 32]);
-        let change_note = Note::new(sender.public_key.address(), 20_000, [0x03; 32]);
+        let out_note = Note::new(recip.public_key.address(), 700_000, [0x02; 32]);
+        let change_note = Note::new(sender.public_key.address(), 200_000, [0x03; 32]);
 
         let tx = onuros_protocol::TieredTransaction::create(
             onuros_protocol::TransactionTier::Standard2x2,
@@ -480,14 +452,14 @@ mod tests {
             vec![(in_note, [0x77; 32], proof)],
             vec![(out_note, [0u8; 64]), (change_note, [0u8; 64])],
             root,
-            10_000,
+            onuros_protocol::MINIMUM_TX_FEE,
             &mut rng,
         )
         .expect("create tx");
 
         let config = create_stark_config(2, 16);
         let air = MultiSlotTransitionAir;
-        let trace = generate_multi_slot_trace(&tx, 8);
+        let trace = generate_multi_slot_trace(&tx, 8).expect("valid multi-slot trace");
 
         let proof = prove(&config, &air, trace, &[]).expect("multi slot prove");
         assert!(verify(&config, &air, &proof, &[]).is_ok());

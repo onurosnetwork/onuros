@@ -37,6 +37,9 @@ impl Mempool {
 
     /// Cheap O(1) preflight check executed BEFORE expensive MAYO-3 signature verification.
     pub fn fast_preflight_check(&self, nullifiers: &[[u8; 32]], fee: u64) -> Result<(), &'static str> {
+        if self.max_capacity == 0 {
+            return Err("Mempool capacity is zero");
+        }
         if fee < MIN_FEE_ATOMIC_ONRS {
             return Err("Transaction fee below minimum network threshold");
         }
@@ -81,8 +84,10 @@ impl Mempool {
         let nullifier = tx.public_inputs.nullifier;
         let fee = tx.public_inputs.fee;
         let is_faucet = (tx.public_inputs.flags & onuros_protocol::FLAG_FAUCET_MINT) != 0;
-
-        // 1. Fast pre-check (Faucet mints are exempt; all user transactions must pay >= MIN_FEE_ATOMIC_ONRS)
+        if self.max_capacity == 0 {
+            return Err("Mempool capacity is zero");
+        }
+        // Faucet mints remain fee-exempt; all ordinary transactions pay the minimum fee.
         if !is_faucet {
             self.fast_preflight_check(&[nullifier], fee)?;
         } else {
@@ -90,24 +95,55 @@ impl Mempool {
             if pending_nullifiers.contains(&nullifier) {
                 return Err("Double spend rejected: Nullifier already reserved in mempool");
             }
+            if self.pending.read().len() >= self.max_capacity {
+                return Err("Mempool full: No capacity for fee-exempt transaction");
+            }
         }
 
         // 2. Cryptographic and semantic verification
         tx.verify_integrity()?;
 
+        // Re-check admission while holding the write locks. The earlier
+        // preflight is only an optimization; it cannot reserve a nullifier.
+        // This closes the race where two concurrent submissions both pass
+        // the read-only preflight for the same note.
         let mut nullifiers = self.spent_nullifiers.write();
         let mut pending = self.pending.write();
         let mut by_fee = self.by_fee.write();
 
-        // 3. Evict lowest fee if capacity reached
+        if nullifiers.contains(&nullifier) {
+            return Err("Double spend rejected: Nullifier already reserved in mempool");
+        }
+
+        // Capacity and fee-priority checks must also be repeated under lock:
+        // concurrent admissions may have filled the pool since preflight.
         if pending.len() >= self.max_capacity {
-            if let Some((&_lowest_fee, hashes)) = by_fee.iter_mut().next() {
-                if let Some(evict_hash) = hashes.pop() {
-                    if let Some(evicted_tx) = pending.remove(&evict_hash) {
-                        nullifiers.remove(&evicted_tx.public_inputs.nullifier);
-                    }
-                }
+            if is_faucet {
+                return Err("Mempool full: No capacity for fee-exempt transaction");
             }
+
+            // Remove stale empty fee buckets before selecting the eviction
+            // candidate, otherwise an empty first bucket can block eviction.
+            by_fee.retain(|_, hashes| !hashes.is_empty());
+            let lowest_fee = by_fee.keys().next().copied()
+                .ok_or("Mempool index inconsistent: pending transactions have no fee entries")?;
+            if fee <= lowest_fee {
+                return Err("Mempool full: Fee too low for priority admission");
+            }
+
+            let evict_hash = by_fee
+                .iter_mut()
+                .next()
+                .and_then(|(_, hashes)| hashes.pop())
+                .ok_or("Mempool index inconsistent: missing eviction candidate")?;
+            let Some(evicted_tx) = pending.remove(&evict_hash) else {
+                // Repair both stale indices before rejecting this admission.
+                nullifiers.remove(&evict_hash);
+                by_fee.retain(|_, hashes| !hashes.is_empty());
+                return Err("Mempool index inconsistent: fee entry has no pending transaction");
+            };
+            nullifiers.remove(&evicted_tx.public_inputs.nullifier);
+            by_fee.retain(|_, hashes| !hashes.is_empty());
         }
 
         let tx_hash = tx.public_inputs.nullifier;
@@ -151,18 +187,73 @@ impl Mempool {
     }
 
     /// Re-inserts orphaned transactions during a chain reorganization.
-    pub fn reinsert_orphaned(&self, tx: WormholeTransaction) {
-        let _ = self.submit(tx);
+    pub fn reinsert_orphaned(&self, tx: WormholeTransaction) -> bool {
+        // A transaction already admitted to this mempool must not be lost
+        // merely because unrelated submissions filled the capacity while a
+        // block/template attempt was in progress. Revalidate it, then restore
+        // it under the same global lock order without applying admission caps.
+        if tx.verify_integrity().is_err() {
+            return false;
+        }
+
+        let nullifier = tx.public_inputs.nullifier;
+        let fee = tx.public_inputs.fee;
+        let tx_hash = nullifier;
+
+        let mut nullifiers = self.spent_nullifiers.write();
+        let mut pending = self.pending.write();
+        let mut by_fee = self.by_fee.write();
+
+        if nullifiers.contains(&nullifier) || pending.contains_key(&tx_hash) {
+            return false;
+        }
+
+        nullifiers.insert(nullifier);
+        by_fee.entry(fee).or_default().push(tx_hash);
+        pending.insert(tx_hash, tx);
+        true
+    }
+
+    /// Returns a fee-prioritized snapshot without releasing nullifier reservations.
+    /// Mining templates are speculative: building or replacing a template must not
+    /// remove transactions from the canonical mempool before a block is committed.
+    pub fn select_batch(&self, max_count: usize) -> Vec<WormholeTransaction> {
+        if max_count == 0 {
+            return Vec::new();
+        }
+
+        let pending = self.pending.read();
+        let by_fee = self.by_fee.read();
+        let mut batch = Vec::with_capacity(max_count);
+
+        for hashes in by_fee.values().rev() {
+            for hash in hashes.iter().rev() {
+                if let Some(tx) = pending.get(hash) {
+                    batch.push(tx.clone());
+                    if batch.len() >= max_count {
+                        return batch;
+                    }
+                }
+            }
+        }
+
+        batch
     }
 
     /// Fetches a batch of up to `max_count` transactions ordered by fee priority.
     pub fn drain_batch(&self, max_count: usize) -> Vec<WormholeTransaction> {
-        let mut pending = self.pending.write();
+        if max_count == 0 {
+            return Vec::new();
+        }
+
+        // Keep the global lock order identical to submit/remove_committed:
+        // nullifiers -> pending -> fee index. A different order can deadlock
+        // when block assembly drains while RPC admission is submitting.
         let mut nullifiers = self.spent_nullifiers.write();
+        let mut pending = self.pending.write();
         let mut by_fee = self.by_fee.write();
 
         let mut batch = Vec::with_capacity(max_count);
-        let mut drained_hashes = Vec::new();
 
         // Drain highest fee first
         for (&_fee, hashes) in by_fee.iter_mut().rev() {
@@ -170,7 +261,10 @@ impl Mempool {
                 if let Some(tx) = pending.remove(&hash) {
                     nullifiers.remove(&tx.public_inputs.nullifier);
                     batch.push(tx);
-                    drained_hashes.push(hash);
+                } else {
+                    // Repair a stale fee-index entry so it cannot leave a
+                    // phantom nullifier reservation blocking future spends.
+                    nullifiers.remove(&hash);
                 }
                 if batch.len() >= max_count {
                     break;
@@ -216,6 +310,76 @@ mod tests {
     }
 
     #[test]
+    fn selecting_template_batch_preserves_mempool_and_nullifier_reservations() {
+        let mempool = Mempool::new();
+        let tx = dummy_tx(1_000_000, MIN_FEE_ATOMIC_ONRS);
+        let nullifier = tx.public_inputs.nullifier;
+        mempool.submit(tx.clone()).expect("submit transaction");
+
+        let selected = mempool.select_batch(1);
+        assert_eq!(selected.len(), 1);
+        assert_eq!(selected[0].public_inputs.nullifier, nullifier);
+        assert_eq!(mempool.size(), 1);
+        assert!(mempool.fast_preflight_check(&[nullifier], MIN_FEE_ATOMIC_ONRS).is_err());
+    }
+
+    #[test]
+    fn draining_zero_transactions_does_not_change_mempool() {
+        let mempool = Mempool::new();
+        let tx = dummy_tx(1_000_000, MIN_FEE_ATOMIC_ONRS);
+        mempool.submit(tx).expect("submit transaction");
+
+        assert!(mempool.drain_batch(0).is_empty());
+        assert_eq!(mempool.size(), 1);
+        assert_eq!(mempool.drain_batch(1).len(), 1);
+        assert!(mempool.is_empty());
+    }
+
+    #[test]
+    fn zero_capacity_mempool_rejects_all_submissions() {
+        let mempool = Mempool::new_with_capacity(0);
+        let tx = dummy_tx(1_000_000, MIN_FEE_ATOMIC_ONRS);
+
+        assert!(mempool
+            .fast_preflight_check(&[tx.public_inputs.nullifier], MIN_FEE_ATOMIC_ONRS)
+            .is_err());
+        assert!(mempool.submit(tx).is_err());
+        assert_eq!(mempool.size(), 0);
+    }
+
+    #[test]
+    fn concurrent_duplicate_nullifier_submission_reserves_exactly_once() {
+        use std::sync::{Arc, Barrier};
+        use std::thread;
+
+        let mempool = Arc::new(Mempool::new());
+        let tx = dummy_tx(1_000_000, MIN_FEE_ATOMIC_ONRS);
+        let barrier = Arc::new(Barrier::new(3));
+
+        let handles: Vec<_> = (0..2)
+            .map(|_| {
+                let mempool = mempool.clone();
+                let tx = tx.clone();
+                let barrier = barrier.clone();
+                thread::spawn(move || {
+                    barrier.wait();
+                    mempool.submit(tx)
+                })
+            })
+            .collect();
+
+        barrier.wait();
+        let accepted = handles
+            .into_iter()
+            .map(|handle| handle.join().expect("submission thread"))
+            .filter(|result| result.is_ok())
+            .count();
+
+        assert_eq!(accepted, 1, "only one concurrent spend may reserve a nullifier");
+        assert_eq!(mempool.size(), 1);
+    }
+
+    #[test]
     fn test_mempool_fast_preflight_and_eviction() {
         let mempool = Mempool::new_with_capacity(2);
         let tx1 = dummy_tx(1_000_000, 100_000);
@@ -237,5 +401,43 @@ mod tests {
         assert!(mempool.submit(tx3).is_ok());
         assert_eq!(mempool.size(), 2);
     }
+    #[test]
+    fn orphaned_transaction_is_restored_even_if_new_submissions_fill_capacity() {
+        let mempool = Mempool::new_with_capacity(1);
+        let orphaned = dummy_tx(1_000_000, MIN_FEE_ATOMIC_ONRS);
+        let replacement = dummy_tx(1_000_000, MIN_FEE_ATOMIC_ONRS + 1);
+
+        mempool.submit(orphaned.clone()).expect("initial admission");
+        let drained = mempool.drain_batch(1);
+        assert_eq!(drained.len(), 1);
+
+        mempool.submit(replacement).expect("new transaction uses freed slot");
+        assert!(mempool.reinsert_orphaned(orphaned));
+        assert_eq!(mempool.size(), 2, "restoration must not silently drop an admitted transaction");
+    }
+
+    #[test]
+    fn draining_stale_fee_entry_clears_phantom_nullifier_reservation() {
+        let mempool = Mempool::new();
+        let phantom = [0xE1; 32];
+        mempool.spent_nullifiers.write().insert(phantom);
+        mempool.by_fee.write().entry(MIN_FEE_ATOMIC_ONRS).or_default().push(phantom);
+
+        assert!(mempool.drain_batch(1).is_empty());
+        assert!(!mempool.spent_nullifiers.read().contains(&phantom));
+        assert!(mempool.by_fee.read().is_empty());
+    }
+
+    #[test]
+    fn full_mempool_fails_closed_when_fee_index_is_inconsistent() {
+        let mempool = Mempool::new_with_capacity(1);
+        let existing = dummy_tx(1_000_000, MIN_FEE_ATOMIC_ONRS);
+        let candidate = dummy_tx(1_000_000, MIN_FEE_ATOMIC_ONRS + 1);
+        mempool.pending.write().insert(existing.public_inputs.nullifier, existing);
+        let result = mempool.submit(candidate);
+        assert!(result.is_err());
+        assert_eq!(mempool.size(), 1);
+    }
+
 }
 

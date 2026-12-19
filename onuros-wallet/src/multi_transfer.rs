@@ -2,11 +2,11 @@
 
 use crate::account::WalletAccount;
 use crate::receipt::PaymentReceipt;
-use crate::sync::{TrackedNote, WalletState};
+use crate::sync::{PendingChange, TrackedNote, WalletState};
 use mayo_core::MayoAddress;
 use rand::{CryptoRng, Rng, RngExt};
 use onuros_protocol::{
-    Note, TieredTransaction, TransactionTier,
+    Note, TieredTransaction, TransactionTier, WormholePublicInputs,
 };
 use onuros_storage::WormholeStore;
 
@@ -19,30 +19,45 @@ pub fn select_coins(
 ) -> Result<(Vec<TrackedNote>, u64), &'static str> {
     let needed = target_amount.checked_add(fee).ok_or("Amount + fee overflow")?;
 
-    let mut unspent: Vec<_> = notes.iter().filter(|n| !n.is_spent).cloned().collect();
-    // Sort descending by note value to minimize number of inputs
-    unspent.sort_by(|a, b| b.value.cmp(&a.value));
+    if max_slots == 0 {
+        return Err("Transaction tier does not allow any inputs");
+    }
+
+    let mut unspent: Vec<_> = notes
+        .iter()
+        .filter(|n| n.is_confirmed && !n.is_spent && n.pending_tx_hash_hex.is_empty() && n.value > 0)
+        .cloned()
+        .collect();
+    // Sort descending by note value to minimize number of inputs.
+    unspent.sort_by_key(|note| std::cmp::Reverse(note.value));
 
     let mut selected = Vec::new();
-    let mut accumulated = 0u64;
+    let mut seen_leaf_indices = std::collections::HashSet::new();
+    let mut remaining = needed;
 
     for note in unspent {
-        accumulated += note.value;
-        selected.push(note);
-        if accumulated >= needed {
-            break;
+        if !seen_leaf_indices.insert(note.leaf_index) {
+            return Err("Duplicate tracked note leaf index");
         }
+
+        // Compare against the remaining amount before adding. This avoids a u64
+        // overflow when the mathematical input sum exceeds u64::MAX even though
+        // the requested amount is already fully funded by the current note.
+        if note.value >= remaining {
+            let change = note.value - remaining;
+            selected.push(note);
+            return Ok((selected, change));
+        }
+
+        remaining -= note.value;
+        selected.push(note);
         if selected.len() >= max_slots {
             return Err("Cannot fund transaction: Exceeds maximum input slots for tier");
         }
     }
 
-    if accumulated < needed {
-        return Err("Insufficient spendable balance in wallet");
-    }
+    Err("Insufficient spendable balance in wallet")
 
-    let change = accumulated - needed;
-    Ok((selected, change))
 }
 
 /// Builds, signs, and executes a multi-recipient tiered transaction with automatic change and receipts.
@@ -65,7 +80,7 @@ pub fn build_tiered_transfer<R: CryptoRng + Rng>(
         TransactionTier::Batch4x8 // 4 in / 8 out
     };
 
-    let total_send: u64 = recipients.iter().map(|(_, val, _)| *val).sum();
+    let total_send = recipients.iter().try_fold(0u64, |total, (_, value, _)| total.checked_add(*value).ok_or("Recipient total overflow"))?;
 
     // 2. Coin selection
     let (selected_notes, change) = select_coins(
@@ -85,9 +100,19 @@ pub fn build_tiered_transfer<R: CryptoRng + Rng>(
 
     for tracked in &selected_notes {
         let (note, secret) = tracked.to_note(account.address())?;
+        let nullifier = note.derive_nullifier(&secret);
+        if store.is_nullifier_spent(&nullifier)
+            .map_err(|_| "Failed to check input note spend status")?
+        {
+            return Err("Selected input note is already spent in canonical storage");
+        }
+
         let proof = store
             .get_merkle_proof(tracked.leaf_index)
             .map_err(|_| "Failed to fetch Merkle proof for input note")?;
+        if !proof.verify(&note.commitment(), &anchor) {
+            return Err("Input note Merkle proof does not match the selected note and anchor");
+        }
 
         spent_leaf_indices.push(tracked.leaf_index);
         real_inputs.push((note, secret, proof));
@@ -101,18 +126,19 @@ pub fn build_tiered_transfer<R: CryptoRng + Rng>(
         let mut blinding = [0u8; 32];
         rng.fill(&mut blinding);
         let note = Note::new(*addr, *val, blinding);
-        receipts_data.push((*addr, *val, blinding, *memo));
+        receipts_data.push((*addr, *val, blinding));
         real_outputs.push((note, *memo));
     }
 
-    let mut change_tracked = None;
+    let mut pending_change_data = None;
     if change > 0 {
-        let mut change_blinding = [0u8; 32];
-        rng.fill(&mut change_blinding);
+        // Derive a fresh note key from a random nonce, not the wallet note count.
+        let change_nonce = rng.random::<u64>();
+        let change_blinding = account.derive_blinding(change_nonce);
+        let change_secret = account.derive_spending_secret(change_nonce);
         let change_note = Note::new(account.address(), change, change_blinding);
-        let change_secret = account.derive_spending_secret(wallet_state.notes.len() as u64);
-
-        change_tracked = Some((change, change_blinding, change_secret));
+        pending_change_data = Some((change, change_blinding, change_secret, change_note.commitment()));
+        // Its canonical leaf index is unknown until block inclusion.
         real_outputs.push((change_note, [0u8; 64]));
     }
 
@@ -129,26 +155,61 @@ pub fn build_tiered_transfer<R: CryptoRng + Rng>(
 
     // 6. Preflight integrity verification
     tx.verify_integrity()?;
-
+    // Keep the transaction digest for local pending-input reservation.
     let tx_hash = tx.public_inputs.signing_digest();
 
-    // 7. Generate payment receipts for each recipient
+    // A tiered transaction expands to canonical public action rows in the
+    // block: each row pairs one real nullifier with one real output commitment,
+    // using zero markers for exhausted sides. Receipts must bind to the exact
+    // row digest that the chain stores, not the off-chain tiered statement hash.
+    let real_nullifiers: Vec<[u8; 32]> = tx.input_slots.iter()
+        .enumerate()
+        .filter(|(_, slot)| !slot.is_dummy)
+        .map(|(index, _)| tx.public_inputs.nullifiers[index])
+        .collect();
+    let real_commitments: Vec<[u8; 32]> = tx.output_slots.iter()
+        .enumerate()
+        .filter(|(_, slot)| !slot.is_dummy)
+        .map(|(index, _)| tx.public_inputs.output_commitments[index])
+        .collect();
+
+    // 7. Generate receipts bound to each recipient's canonical public action row.
     let mut receipts = Vec::with_capacity(receipts_data.len());
-    for (addr, val, blinding, memo) in receipts_data {
-        receipts.push(PaymentReceipt::create(tx_hash, addr, val, blinding, memo));
+    for (index, (addr, val, blinding)) in receipts_data.into_iter().enumerate() {
+        let action = WormholePublicInputs {
+            anchor,
+            nullifier: real_nullifiers.get(index).copied().unwrap_or([0u8; 32]),
+            output_commitment: real_commitments.get(index).copied().unwrap_or([0u8; 32]),
+            fee: if index == 0 { fee } else { 0 },
+            flags: 0,
+        };
+        receipts.push(PaymentReceipt::create(
+            action.signing_digest(),
+            addr,
+            val,
+            blinding,
+        ));
     }
 
-    // 8. Update local wallet state: mark selected notes as spent
+    // 8. Reserve inputs locally without treating them as canonically spent.
+    // The reservation prevents duplicate construction while this transaction is pending.
+    let pending_hash = hex::encode(tx_hash);
     for note in &mut wallet_state.notes {
         if spent_leaf_indices.contains(&note.leaf_index) {
-            note.is_spent = true;
+            note.pending_tx_hash_hex = pending_hash.clone();
         }
     }
 
-    // Add change note to tracked notes (leaf_index will be confirmed upon block inclusion)
-    if let Some((ch_val, ch_blind, ch_secret)) = change_tracked {
-        let next_idx = store.get_note_count().unwrap_or(0);
-        wallet_state.add_note(TrackedNote::new(ch_val, ch_blind, ch_secret, next_idx));
+    // Persist exact change note material; sync promotes it only after the same
+    // commitment is found in canonical storage and its real leaf index is known.
+    if let Some((value, blinding, spending_secret, commitment)) = pending_change_data {
+        wallet_state.pending_changes.push(PendingChange {
+            tx_hash_hex: pending_hash,
+            value,
+            blinding_hex: hex::encode(blinding),
+            spending_secret_hex: hex::encode(spending_secret),
+            commitment_hex: hex::encode(commitment),
+        });
     }
 
     Ok((tx, receipts))
@@ -159,7 +220,27 @@ mod tests {
     use super::*;
     use mayo_core::MayoKeyPair;
     use onuros_node::{Block, BlockHeader};
-    use onuros_protocol::WormholePublicInputs;
+    use onuros_protocol::{WormholePublicInputs, MINIMUM_TX_FEE};
+
+    #[test]
+    fn coin_selection_handles_sum_above_u64_when_target_is_funded() {
+        let notes = vec![
+            TrackedNote::new(u64::MAX - 10, [1; 32], [2; 32], 0),
+            TrackedNote::new(20, [3; 32], [4; 32], 1),
+        ];
+        let (selected, change) = select_coins(&notes, u64::MAX, 0, 2).expect("funded selection");
+        assert_eq!(selected.len(), 2);
+        assert_eq!(change, 10);
+    }
+
+    #[test]
+    fn coin_selection_rejects_duplicate_leaf_indices() {
+        let notes = vec![
+            TrackedNote::new(60, [1; 32], [2; 32], 7),
+            TrackedNote::new(60, [3; 32], [4; 32], 7),
+        ];
+        assert_eq!(select_coins(&notes, 100, 0, 2).err().expect("duplicate must be rejected"), "Duplicate tracked note leaf index");
+    }
 
     #[test]
     fn test_multi_transfer_with_coin_selection_and_change() {
@@ -171,11 +252,11 @@ mod tests {
         let recip1 = MayoKeyPair::generate(&mut rng).expect("recip 1");
         let recip2 = MayoKeyPair::generate(&mut rng).expect("recip 2");
 
-        // Seed wallet with two notes: 30,000 and 40,000 (total: 70,000)
-        let note1 = Note::new(my_addr, 30_000, [0x01; 32]);
-        let note2 = Note::new(my_addr, 40_000, [0x02; 32]);
+        // Seed wallet with two notes: 100,000 each (total: 200,000)
+        let note1 = Note::new(my_addr, 100_000, [0x01; 32]);
+        let note2 = Note::new(my_addr, 100_000, [0x02; 32]);
 
-        let block = Block {
+        let mut block = Block {
             header: BlockHeader {
                 previous_hash: [0; 32],
                 height: 1,
@@ -205,13 +286,14 @@ mod tests {
             ],
             aggregate_proof: vec![0],
         };
+        block.header.state_root = store.preview_state_root(&block.public_inputs, &block.header.coinbase_commitment).expect("preview post-block state root");
         store.commit_block(&block).expect("commit block");
 
         let mut wallet_state = WalletState::new();
-        wallet_state.add_note(TrackedNote::new(30_000, [0x01; 32], [0x11; 32], 0));
-        wallet_state.add_note(TrackedNote::new(40_000, [0x02; 32], [0x22; 32], 1));
+        wallet_state.add_note(TrackedNote::new(100_000, [0x01; 32], [0x11; 32], 0));
+        wallet_state.add_note(TrackedNote::new(100_000, [0x02; 32], [0x22; 32], 1));
 
-        // Multi-recipient payout: 25,000 to Recip1, 20,000 to Recip2, 10,000 fee (Total: 55,000 needed from 70,000)
+        // Multi-recipient payout: 25,000 to Recip1, 20,000 to Recip2, 100,000 minimum fee (145,000 total from 200,000)
         let recipients = vec![
             (recip1.public_key.address(), 25_000, [0u8; 64]),
             (recip2.public_key.address(), 20_000, [0u8; 64]),
@@ -222,7 +304,7 @@ mod tests {
             &mut wallet_state,
             &store,
             &recipients,
-            10_000,
+            MINIMUM_TX_FEE,
             &mut rng,
         )
         .expect("build tiered transfer");
@@ -231,8 +313,12 @@ mod tests {
         assert_eq!(receipts.len(), 2);
         assert!(tx.verify_integrity().is_ok());
 
-        // Change should be 70,000 - 55,000 = 15,000
-        assert_eq!(wallet_state.spendable_balance(), 15_000);
+        // Inputs are reserved until canonical confirmation; change is not tracked
+        // with a guessed leaf index before block inclusion.
+        assert_eq!(wallet_state.notes.len(), 2);
+        assert_eq!(wallet_state.pending_changes.len(), 1);
+        assert_eq!(wallet_state.spendable_balance(), 0);
+        assert!(wallet_state.notes.iter().all(|n| n.pending_tx_hash_hex == hex::encode(tx.public_inputs.signing_digest())));
     }
 }
 

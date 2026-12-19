@@ -46,10 +46,11 @@ pub struct Block {
 impl Block {
     /// Computes the exact on-chain serialized size of this block.
     pub fn size_bytes(&self) -> usize {
-        let header_bytes = 128; // Exact 128-byte canonical header
-        let tx_bytes = self.public_inputs.len() * 112;
+        let header_bytes = 160; // Canonical v2 header, including the coinbase commitment
+        let framing_bytes = 8; // Transaction count and aggregate-proof length prefixes
+        let tx_bytes = self.public_inputs.len() * onuros_protocol::WORMHOLE_PUBLIC_INPUT_BYTES;
         let proof_bytes = self.aggregate_proof.len();
-        header_bytes + tx_bytes + proof_bytes
+        header_bytes + framing_bytes + tx_bytes + proof_bytes
     }
 
     pub fn hash(&self) -> [u8; 32] {

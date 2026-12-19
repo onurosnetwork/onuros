@@ -12,5 +12,5 @@ pub use peer::{PeerManager, PeerState};
 pub use service::NetworkService;
 pub use transport::{
     handle_p2p_connection, read_p2p_message, spawn_outbound_peer_worker, start_p2p_listener,
-    write_p2p_message,
+    write_p2p_message, P2pConnectionCallbacks,
 };
