@@ -93,28 +93,52 @@ pub fn decode_header(buf: &[u8]) -> Result<BlockHeader, &'static str> {
     }
 }
 
-/// Encodes a full Block into canonical binary format.
-pub fn encode_block(block: &Block) -> Vec<u8> {
-    let mut out = Vec::with_capacity(block.size_bytes());
+/// Encodes a full Block into canonical binary format, rejecting values that
+/// cannot be represented by the wire format or exceed decoder resource limits.
+pub fn try_encode_block(block: &Block) -> Result<Vec<u8>, &'static str> {
+    if block.public_inputs.len() > 50_000 {
+        return Err("Block transaction count exceeds maximum capacity");
+    }
+    if block.header.transactions_count as usize != block.public_inputs.len() {
+        return Err("Header transaction count does not match block inputs");
+    }
+    if block.aggregate_proof.len() > 10_000_000 {
+        return Err("Aggregate proof exceeds 10 MB sanity limit");
+    }
 
-    // 1. Header (160 bytes)
+    let tx_bytes = block.public_inputs.len()
+        .checked_mul(WORMHOLE_PUBLIC_INPUT_BYTES)
+        .ok_or("Transaction payload length overflow")?;
+    let total_len = HEADER_SERIALIZED_BYTES
+        .checked_add(4)
+        .and_then(|n| n.checked_add(tx_bytes))
+        .and_then(|n| n.checked_add(4))
+        .and_then(|n| n.checked_add(block.aggregate_proof.len()))
+        .ok_or("Block payload length overflow")?;
+
+    let tx_count = u32::try_from(block.public_inputs.len())
+        .map_err(|_| "Transaction count cannot be represented on wire")?;
+    let proof_len = u32::try_from(block.aggregate_proof.len())
+        .map_err(|_| "Proof length cannot be represented on wire")?;
+
+    let mut out = Vec::new();
+    out.try_reserve_exact(total_len)
+        .map_err(|_| "Unable to reserve block encoding buffer")?;
     out.extend_from_slice(&encode_header(&block.header));
-
-    // 2. Transactions count (4 bytes)
-    let tx_count = block.public_inputs.len() as u32;
     out.extend_from_slice(&tx_count.to_le_bytes());
-
-    // 3. 112-byte public inputs
     for pi in &block.public_inputs {
         out.extend_from_slice(&pi.to_bytes());
     }
-
-    // 4. Proof length (4 bytes) and payload
-    let proof_len = block.aggregate_proof.len() as u32;
     out.extend_from_slice(&proof_len.to_le_bytes());
     out.extend_from_slice(&block.aggregate_proof);
+    debug_assert_eq!(out.len(), total_len);
+    Ok(out)
+}
 
-    out
+/// Compatibility wrapper for trusted callers. Untrusted or production paths
+/// should use the fallible encoder and handle its validation error explicitly.
+pub fn encode_block(block: &Block) -> Vec<u8> {
+    try_encode_block(block).expect("block exceeds canonical encoding limits")
 }
 
 /// Decodes a full Block from canonical binary format (supports v2 160-byte and legacy v1 128-byte headers).
@@ -233,6 +257,39 @@ mod tests {
         assert!(decode_header(&unsupported).is_err());
         unsupported.resize(HEADER_SERIALIZED_BYTES + 1, 0);
         assert!(decode_header(&unsupported).is_err());
+    }
+
+    #[test]
+    fn fallible_block_encoder_rejects_noncanonical_or_oversized_blocks() {
+        let header = BlockHeader {
+            previous_hash: [0x11; 32],
+            height: 1,
+            timestamp: 1,
+            state_root: [0x22; 32],
+            transactions_count: 0,
+            aggregate_proof_hash: [0x33; 32],
+            coinbase_commitment: [0x44; 32],
+            target_bits: 0x1f07ffff,
+            nonce: 0,
+        };
+        let mut block = Block {
+            header,
+            public_inputs: Vec::new(),
+            aggregate_proof: Vec::new(),
+        };
+        assert!(try_encode_block(&block).is_ok());
+
+        block.header.transactions_count = 1;
+        assert_eq!(
+            try_encode_block(&block).unwrap_err(),
+            "Header transaction count does not match block inputs"
+        );
+        block.header.transactions_count = 0;
+        block.aggregate_proof = vec![0; 10_000_001];
+        assert_eq!(
+            try_encode_block(&block).unwrap_err(),
+            "Aggregate proof exceeds 10 MB sanity limit"
+        );
     }
 
     #[test]
