@@ -80,10 +80,11 @@ pub extern "C" fn verify_innocence_bytes(_ptr: *const u8, _len: usize) -> u32 {
     0
 }
 
-/// Returns the 128-bit soundness constant of the Plonky3 STARK verifier.
+/// Reports the currently implemented STARK verifier soundness level.
+/// Zero means no sound, transaction-bound verifier is available.
 #[no_mangle]
 pub extern "C" fn stark_soundness_bits() -> u32 {
-    128
+    0
 }
 
 /// Checkpoint creation and verification are unavailable until a sound recursive
@@ -419,6 +420,11 @@ mod fail_closed_verifier_tests {
         artifact.statement.scope_tag_hex = "33".repeat(32);
         let json = serde_json::to_vec(&artifact).expect("serialize fixture");
         assert_eq!(verify_innocence_bytes(json.as_ptr(), json.len()), 0);
+    }
+
+    #[test]
+    fn wasm_reports_no_stark_soundness_claim_without_a_verifier() {
+        assert_eq!(stark_soundness_bits(), 0);
     }
 
     #[test]
