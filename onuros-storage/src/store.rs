@@ -123,14 +123,19 @@ impl WormholeStore {
     /// Other consensus rules (PoW, DAA, timestamps, transaction semantics and proofs,
     /// rewards, network/genesis) must still be validated by the canonical validator.
     pub fn commit_block_validated(&self, block: &Block) -> Result<(), StorageError> {
-        // The header must commit to the exact proof payload being persisted.
-        // This is an integrity check only, not proof verification: the daemon's
-        // canonical admission layer must still run a sound transaction-bound verifier.
-        if blake3::hash(&block.aggregate_proof).as_bytes()
-            != &block.header.aggregate_proof_hash
-        {
+        // Existing protocol semantics define this field as a commitment to
+        // the block height and ordered public inputs, not a raw digest of the
+        // proof byte vector. Keep the storage check byte-for-byte compatible
+        // with the aggregator's ONRS_AGGREGATE_STARK_KOALABEAR_V1 transcript.
+        let mut commitment_hasher = blake3::Hasher::new();
+        commitment_hasher.update(b"ONRS_AGGREGATE_STARK_KOALABEAR_V1");
+        commitment_hasher.update(&block.header.height.to_le_bytes());
+        for public_input in &block.public_inputs {
+            commitment_hasher.update(&public_input.to_bytes());
+        }
+        if commitment_hasher.finalize().as_bytes() != &block.header.aggregate_proof_hash {
             return Err(StorageError::InvalidChainExtension(
-                "aggregate proof bytes do not match the header commitment",
+                "aggregate public-input commitment does not match block contents",
             ));
         }
         self.commit_block_inner(block, true)
@@ -1099,7 +1104,7 @@ mod tests {
                 timestamp: 1_700_000_000,
                 state_root,
                 transactions_count: 0,
-                aggregate_proof_hash: *blake3::hash(&[]).as_bytes(),
+                aggregate_proof_hash: { let mut h = blake3::Hasher::new(); h.update(b"ONRS_AGGREGATE_STARK_KOALABEAR_V1"); h.update(&1u64.to_le_bytes()); *h.finalize().as_bytes() },
                 coinbase_commitment: [0; 32],
                 target_bits: 0x1f07ffff,
                 nonce: 1,
@@ -1127,7 +1132,7 @@ mod tests {
     }
 
     #[test]
-    fn validated_commit_rejects_proof_payload_commitment_mismatch_atomically() {
+    fn validated_commit_rejects_public_input_commitment_mismatch_atomically() {
         let store = WormholeStore::open_ephemeral().expect("open store");
         let prior_root = store.get_state_root().expect("initial root");
         let block = Block {
@@ -1149,7 +1154,7 @@ mod tests {
         assert!(matches!(
             store.commit_block_validated(&block),
             Err(StorageError::InvalidChainExtension(
-                "aggregate proof bytes do not match the header commitment"
+                "aggregate public-input commitment does not match block contents"
             ))
         ));
         assert_eq!(store.get_chain_tip().unwrap(), None);
