@@ -685,7 +685,7 @@ impl WormholeStore {
                 }
 
                 // 2. Remove appended note commitments
-                for leaf_idx in undo.start_leaf_index..(undo.start_leaf_index + undo.note_count_added) {
+                for leaf_idx in undo.start_leaf_index..leaf_range_end {
                     leaves_tab.remove(leaf_idx)?;
                 }
 
