@@ -425,13 +425,51 @@ impl WormholeStore {
                 };
                 let undo = BlockUndo::decode(&undo_bytes).map_err(StorageError::Codec)?;
 
+                // Treat the undo journal as untrusted persisted input. Bind every
+                // rollback delta to the canonical block being reverted before
+                // mutating any index or Merkle state.
+                if undo.height != h
+                    || undo.prior_tip_height.checked_add(1) != Some(h)
+                    || undo.start_leaf_index != undo.prior_note_count
+                {
+                    return Err(StorageError::Rollback("Undo journal height or prior-state metadata mismatch"));
+                }
+                let rollback_block = {
+                    let entry = blocks_tab.get(h)?
+                        .ok_or(StorageError::Rollback("Missing block payload for undo journal"))?;
+                    decode_block(entry.value()).map_err(StorageError::Codec)?
+                };
+                if rollback_block.header.height != h
+                    || rollback_block.header.hash() != undo.block_hash
+                    || rollback_block.header.previous_hash != undo.prior_tip_hash
+                {
+                    return Err(StorageError::Rollback("Undo journal does not match canonical block header"));
+                }
+                let expected_nullifiers: Vec<[u8; 32]> = rollback_block.public_inputs.iter()
+                    .map(|pi| pi.nullifier)
+                    .filter(|nullifier| *nullifier != [0u8; 32])
+                    .collect();
+                if expected_nullifiers != undo.spent_nullifiers {
+                    return Err(StorageError::Rollback("Undo journal nullifiers do not match canonical block"));
+                }
+                let expected_notes = rollback_block.public_inputs.iter()
+                    .filter(|pi| pi.output_commitment != [0u8; 32])
+                    .count()
+                    .checked_add(usize::from(rollback_block.header.coinbase_commitment != [0u8; 32]))
+                    .ok_or(StorageError::Rollback("Undo note count overflow"))?;
+                if u64::try_from(expected_notes).ok() != Some(undo.note_count_added) {
+                    return Err(StorageError::Rollback("Undo journal note count does not match canonical block"));
+                }
+                let leaf_end = undo.start_leaf_index.checked_add(undo.note_count_added)
+                    .ok_or(StorageError::Rollback("Undo leaf range overflow"))?;
+
                 // 1. Remove spent nullifiers from this block
                 for nf in &undo.spent_nullifiers {
                     nullifiers_tab.remove(nf)?;
                 }
 
                 // 2. Remove appended note commitments
-                for leaf_idx in undo.start_leaf_index..(undo.start_leaf_index + undo.note_count_added) {
+                for leaf_idx in undo.start_leaf_index..leaf_end {
                     leaves_tab.remove(leaf_idx)?;
                 }
 
@@ -450,12 +488,9 @@ impl WormholeStore {
                 // 4. Remove coinbase maturity metadata before deleting the
                 // block. Leaving this index behind makes a rolled-back reward
                 // appear to remain immature (or later mature) on the new chain.
-                if let Some(entry) = blocks_tab.get(h)? {
-                    let rolled_back_block = decode_block(entry.value()).map_err(StorageError::Codec)?;
-                    let commitment = rolled_back_block.header.coinbase_commitment;
-                    if commitment != [0u8; 32] {
-                        coinbase_tab.remove(&commitment)?;
-                    }
+                let commitment = rollback_block.header.coinbase_commitment;
+                if commitment != [0u8; 32] {
+                    coinbase_tab.remove(&commitment)?;
                 }
 
                 // 5. Remove block from blocks table and hash index
