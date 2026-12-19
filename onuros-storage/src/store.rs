@@ -1180,7 +1180,13 @@ mod tests {
                 timestamp: 1_700_000_000,
                 state_root: [0; 32],
                 transactions_count: 1,
-                aggregate_proof_hash: *blake3::hash(&[]).as_bytes(),
+                aggregate_proof_hash: {
+                    let mut h = blake3::Hasher::new();
+                    h.update(b"ONRS_AGGREGATE_STARK_KOALABEAR_V1");
+                    h.update(&1u64.to_le_bytes());
+                    h.update(&pi.to_bytes());
+                    *h.finalize().as_bytes()
+                },
                 coinbase_commitment: [0; 32],
                 target_bits: 0x1f07ffff,
                 nonce: 1,
