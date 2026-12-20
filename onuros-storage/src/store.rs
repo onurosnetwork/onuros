@@ -1,6 +1,6 @@
 //! High-Level ACID Persistent Storage Engine for Wormhole Chain
 
-use crate::codec::{decode_block, try_encode_block};
+use crate::codec::{decode_block, decode_block_header, try_encode_block};
 use crate::schema::*;
 use crate::state_tree::PersistentMerkleTree;
 use crate::undo::BlockUndo;
@@ -802,27 +802,42 @@ impl WormholeStore {
 
     /// Fetches the last `count` block headers in ascending order for DAA difficulty computation.
     pub fn get_recent_headers(&self, count: usize) -> Result<Vec<BlockHeader>, StorageError> {
-        let tip = self.get_chain_tip()?;
-        let (current_height, _) = match tip {
-            Some(t) => t,
-            None => return Ok(Vec::new()),
-        };
-
-        if current_height == 0 || count == 0 {
+        if count == 0 {
             return Ok(Vec::new());
         }
         if count > MAX_HEADER_BATCH {
             return Err(StorageError::InvalidRange("header batch exceeds maximum"));
         }
 
+        // Read the tip and requested headers from one database snapshot. Decode
+        // only each fixed-size header: full block decoding would allocate every
+        // transaction input and copy up to 10 MB of proof data per block.
+        let read_tx = self.db.begin_read()?;
+        let meta_tab = read_tx.open_table(METADATA_TABLE)?;
+        let current_height = match meta_tab.get(META_TIP_HEIGHT)? {
+            Some(entry) => {
+                let bytes: [u8; 8] = entry.value().try_into()
+                    .map_err(|_| StorageError::InconsistentState("invalid tip height metadata"))?;
+                u64::from_le_bytes(bytes)
+            }
+            None => return Ok(Vec::new()),
+        };
+        if current_height == 0 {
+            return Ok(Vec::new());
+        }
+
         let count_u64 = u64::try_from(count)
             .map_err(|_| StorageError::InvalidRange("header count does not fit u64"))?;
         let start_height = current_height.saturating_sub(count_u64 - 1).max(1);
-        let mut headers = Vec::with_capacity(count);
+        let blocks_tab = read_tx.open_table(BLOCKS_TABLE)?;
+        let mut headers = Vec::with_capacity(count.min(current_height as usize));
 
-        for h in start_height..=current_height {
-            if let Some(block) = self.get_block_by_height(h)? {
-                headers.push(block.header);
+        for height in start_height..=current_height {
+            if let Some(entry) = blocks_tab.get(height)? {
+                headers.push(
+                    decode_block_header(entry.value())
+                        .map_err(StorageError::Codec)?,
+                );
             }
         }
 
