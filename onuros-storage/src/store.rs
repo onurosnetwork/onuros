@@ -732,7 +732,12 @@ impl WormholeStore {
                         .map(|entry| *entry.value())
                         .ok_or(StorageError::Rollback("Committed note leaf disappeared during rollback"))?;
                     let index_key = encode_commitment_index_key(&commitment, leaf_idx);
-                    commitment_index.remove(&index_key)?;
+                    match commitment_index.remove(&index_key)? {
+                        Some(entry) if entry.value() == leaf_idx => {}
+                        _ => return Err(StorageError::Rollback(
+                            "Note commitment secondary index does not match stored leaf",
+                        )),
+                    }
                     leaves_tab.remove(leaf_idx)?;
                 }
 
@@ -1121,9 +1126,16 @@ impl WormholeStore {
         let start = encode_commitment_index_key(commitment, 0);
         let end = encode_commitment_index_key(commitment, u64::MAX);
         let mut matches = index.range(start..=end)?;
-        match matches.next() {
-            Some(entry) => Ok(Some(entry?.value())),
-            None => Ok(None),
+        let leaf_index = match matches.next() {
+            Some(entry) => entry?.value(),
+            None => return Ok(None),
+        };
+        let leaves = read_tx.open_table(NOTE_LEAVES_TABLE)?;
+        match leaves.get(leaf_index)? {
+            Some(entry) if entry.value() == commitment => Ok(Some(leaf_index)),
+            _ => Err(StorageError::InconsistentState(
+                "note commitment secondary index does not match stored leaf",
+            )),
         }
     }
 
