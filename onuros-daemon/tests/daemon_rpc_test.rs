@@ -271,7 +271,7 @@ async fn test_daemon_rpc_endpoints_and_block_production_disabled() {
                 .method("POST")
                 .uri("/v1/chain/checkpoint/verify")
                 .header("content-type", "application/json")
-                .body(Body::from(serde_json::to_vec(&cp).unwrap()))
+                .body(Body::from("{malformed checkpoint JSON"))
                 .unwrap(),
         )
         .await
