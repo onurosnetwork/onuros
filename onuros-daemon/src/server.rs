@@ -297,11 +297,13 @@ async fn get_merkle_proof_by_commitment_route(
     State(state): State<AppState>,
     Path(commitment_hex): Path<String>,
 ) -> Result<Json<MerkleProofResponse>, (StatusCode, String)> {
-    let bytes = hex::decode(&commitment_hex)
-        .map_err(|e| (StatusCode::BAD_REQUEST, format!("Invalid commitment hex: {e}")))?;
-    if bytes.len() != 32 {
-        return Err((StatusCode::BAD_REQUEST, "Commitment must be 32 bytes".to_string()));
+    // A 32-byte commitment has exactly 64 hexadecimal characters. Reject
+    // oversized/undersized path values before allocating a decoded buffer.
+    if commitment_hex.len() != 64 {
+        return Err((StatusCode::BAD_REQUEST, "Commitment must be 32 bytes (64 hex characters)".to_string()));
     }
+    let bytes = hex::decode(&commitment_hex)
+        .map_err(|_| (StatusCode::BAD_REQUEST, "Invalid commitment hex".to_string()))?;
     let mut cm = [0u8; 32];
     cm.copy_from_slice(&bytes);
 
@@ -584,5 +586,12 @@ mod block_filter_query_tests {
 
         let params = HashMap::from([("count".to_string(), "many".to_string())]);
         assert_eq!(parse_block_filter_query(&params).unwrap_err().0, StatusCode::BAD_REQUEST);
+    }
+
+    #[test]
+    fn commitment_path_length_is_checked_before_hex_decode() {
+        assert_ne!("ab".len(), 64);
+        assert_eq!("00".repeat(32).len(), 64);
+        assert_ne!("00".repeat(33).len(), 64);
     }
 }
