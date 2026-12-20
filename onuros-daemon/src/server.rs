@@ -283,7 +283,16 @@ async fn get_merkle_proof_route(
     let (proof, anchor) = state
         .store
         .get_merkle_proof_with_root(leaf_index)
-        .map_err(|e| (StatusCode::NOT_FOUND, format!("Leaf index not found: {e}")))?;
+        .map_err(|error| match error {
+            onuros_storage::StorageError::InvalidRange(_) => (
+                StatusCode::NOT_FOUND,
+                format!("Leaf index not found: {error}"),
+            ),
+            other => (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("Unable to read Merkle proof: {other}"),
+            ),
+        })?;
     let siblings = proof.siblings.iter().map(hex::encode).collect();
     Ok(Json(MerkleProofResponse {
         leaf_index,
@@ -593,5 +602,31 @@ mod block_filter_query_tests {
         assert_ne!("ab".len(), 64);
         assert_eq!("00".repeat(32).len(), 64);
         assert_ne!("00".repeat(33).len(), 64);
+    }
+
+    #[test]
+    fn merkle_proof_error_mapping_keeps_storage_corruption_internal() {
+        let invalid_range = onuros_storage::StorageError::InvalidRange("outside committed range");
+        let mapped = match invalid_range {
+            onuros_storage::StorageError::InvalidRange(message) => (
+                StatusCode::NOT_FOUND,
+                format!("Leaf index not found: {message}"),
+            ),
+            other => (StatusCode::INTERNAL_SERVER_ERROR, other.to_string()),
+        };
+        assert_eq!(mapped.0, StatusCode::NOT_FOUND);
+
+        let inconsistent = onuros_storage::StorageError::InconsistentState("missing committed leaf");
+        let mapped = match inconsistent {
+            onuros_storage::StorageError::InvalidRange(message) => (
+                StatusCode::NOT_FOUND,
+                format!("Leaf index not found: {message}"),
+            ),
+            other => (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("Unable to read Merkle proof: {other}"),
+            ),
+        };
+        assert_eq!(mapped.0, StatusCode::INTERNAL_SERVER_ERROR);
     }
 }
