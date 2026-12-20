@@ -429,10 +429,35 @@ async fn handle_websocket_connection(
     _permit: OwnedSemaphorePermit,
 ) {
     let mut rx = ws_sender.subscribe();
-    while let Ok(notification) = rx.recv().await {
-        if let Ok(msg_text) = serde_json::to_string(&notification) {
-            if socket.send(Message::Text(msg_text.into())).await.is_err() {
-                break;
+    loop {
+        tokio::select! {
+            incoming = socket.recv() => {
+                match incoming {
+                    Some(Ok(Message::Ping(payload))) => {
+                        if socket.send(Message::Pong(payload)).await.is_err() {
+                            break;
+                        }
+                    }
+                    Some(Ok(Message::Close(_))) | None | Some(Err(_)) => break,
+                    // This endpoint is server-push only. Ignore application data
+                    // and client pong frames while continuing to observe closure.
+                    Some(Ok(Message::Text(_))) | Some(Ok(Message::Binary(_))) | Some(Ok(Message::Pong(_))) => {}
+                }
+            }
+            notification = rx.recv() => {
+                match notification {
+                    Ok(notification) => {
+                        if let Ok(msg_text) = serde_json::to_string(&notification) {
+                            if socket.send(Message::Text(msg_text.into())).await.is_err() {
+                                break;
+                            }
+                        }
+                    }
+                    // A slow consumer may miss broadcast messages. Keep the
+                    // connection alive and resume at the newest available item.
+                    Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                    Err(broadcast::error::RecvError::Closed) => break,
+                }
             }
         }
     }
