@@ -112,6 +112,8 @@ impl core::fmt::Debug for WormholeTransaction {
 
 impl WormholeTransaction {
     /// Builds and signs a new Wormhole transaction.
+    // Retain the established constructor signature; grouping its eight inputs would break callers.
+    #[allow(clippy::too_many_arguments)]
     pub fn create<R: CryptoRng>(
         keypair: &MayoKeyPair,
         spending_secret: [u8; 32],
