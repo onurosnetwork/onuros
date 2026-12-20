@@ -213,6 +213,55 @@ fn decode_block_with_header_size(
     })
 }
 
+/// Decodes only the header from a canonical stored block without allocating
+/// transaction inputs or copying the aggregate proof. Both legacy and v2
+/// layouts are checked against the complete payload length; ambiguous layouts
+/// are rejected exactly as in the full block decoder.
+pub fn decode_block_header(bytes: &[u8]) -> Result<BlockHeader, &'static str> {
+    fn candidate(bytes: &[u8], header_size: usize) -> Result<BlockHeader, &'static str> {
+        if bytes.len() < header_size + 8 {
+            return Err("Block payload too short");
+        }
+        let header = decode_header(&bytes[..header_size])?;
+        let mut cursor = header_size;
+        let tx_count = u32::from_le_bytes(
+            bytes[cursor..cursor + 4].try_into().map_err(|_| "Missing transaction count")?,
+        ) as usize;
+        cursor += 4;
+        if tx_count > 50_000 || header.transactions_count as usize != tx_count {
+            return Err("Invalid block transaction count");
+        }
+        let tx_bytes = tx_count.checked_mul(WORMHOLE_PUBLIC_INPUT_BYTES)
+            .ok_or("Transaction payload length overflow")?;
+        cursor = cursor.checked_add(tx_bytes).ok_or("Transaction payload length overflow")?;
+        let proof_len_end = cursor.checked_add(4).ok_or("Proof length offset overflow")?;
+        if proof_len_end > bytes.len() {
+            return Err("Missing proof length");
+        }
+        let proof_len = u32::from_le_bytes(
+            bytes[cursor..proof_len_end].try_into().map_err(|_| "Missing proof length")?,
+        ) as usize;
+        if proof_len > 10_000_000 {
+            return Err("Aggregate proof exceeds maximum size");
+        }
+        let expected_len = proof_len_end.checked_add(proof_len)
+            .ok_or("Proof payload length overflow")?;
+        if expected_len != bytes.len() {
+            return Err("Block payload has truncated proof or non-canonical trailing bytes");
+        }
+        Ok(header)
+    }
+
+    match (
+        candidate(bytes, HEADER_SERIALIZED_BYTES),
+        candidate(bytes, LEGACY_HEADER_SERIALIZED_BYTES),
+    ) {
+        (Ok(header), Err(_)) | (Err(_), Ok(header)) => Ok(header),
+        (Ok(_), Ok(_)) => Err("Ambiguous block header encoding; explicit format version required"),
+        (Err(_), Err(_)) => Err("Block payload is not a valid canonical v1 or v2 encoding"),
+    }
+}
+
 /// Decodes a full Block from canonical binary format. Legacy and v2 layouts are
 /// attempted independently; ambiguous payloads are rejected rather than guessed.
 pub fn decode_block(bytes: &[u8]) -> Result<Block, &'static str> {
