@@ -2552,5 +2552,46 @@ mod tests {
         ));
     }
 
+    #[test]
+    fn commitment_index_preserves_duplicate_order_and_uses_lowest_leaf() {
+        let store = WormholeStore::open_ephemeral().expect("open store");
+        let commitment = [0xA7; 32];
+        let write_tx = store.db.begin_write().expect("begin index fixture");
+        {
+            let mut index = write_tx.open_table(NOTE_COMMITMENT_INDEX).expect("index table");
+            let later = encode_commitment_index_key(&commitment, 9);
+            let earlier = encode_commitment_index_key(&commitment, 3);
+            index.insert(&later, 9).expect("insert later duplicate");
+            index.insert(&earlier, 3).expect("insert earlier duplicate");
+        }
+        write_tx.commit().expect("commit index fixture");
+        assert_eq!(store.get_leaf_index_by_commitment(&commitment).expect("indexed lookup"), Some(3));
+    }
+
+    #[test]
+    fn commitment_index_tracks_coinbase_append_and_rollback() {
+        let store = WormholeStore::open_ephemeral().expect("open store");
+        let commitment = [0xB8; 32];
+        let block = Block {
+            header: BlockHeader {
+                previous_hash: [0; 32],
+                height: 1,
+                timestamp: 1_700_000_099,
+                state_root: [0; 32],
+                transactions_count: 0,
+                aggregate_proof_hash: [0; 32],
+                coinbase_commitment: commitment,
+                target_bits: 0x1f07ffff,
+                nonce: 99,
+            },
+            public_inputs: vec![],
+            aggregate_proof: vec![],
+        };
+        store.commit_block(&block).expect("commit coinbase");
+        assert_eq!(store.get_leaf_index_by_commitment(&commitment).expect("lookup committed coinbase"), Some(0));
+        assert_eq!(store.rollback_to_height(0).expect("rollback block"), 1);
+        assert_eq!(store.get_leaf_index_by_commitment(&commitment).expect("lookup rolled-back coinbase"), None);
+    }
+
 }
 
