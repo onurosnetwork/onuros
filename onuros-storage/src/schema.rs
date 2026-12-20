@@ -14,6 +14,11 @@ pub const NULLIFIERS_TABLE: TableDefinition<&[u8; 32], u64> = TableDefinition::n
 /// Table storing note commitments: `u64 -> &[u8; 32]` (leaf_index -> commitment)
 pub const NOTE_LEAVES_TABLE: TableDefinition<u64, &[u8; 32]> = TableDefinition::new("note_commitments");
 
+/// Ordered secondary index: commitment bytes followed by big-endian leaf index.
+/// Composite keys preserve duplicate commitments and support bounded prefix lookups.
+pub const NOTE_COMMITMENT_INDEX: TableDefinition<&[u8; 40], u64> =
+    TableDefinition::new("note_commitment_by_value_v1");
+
 /// Table indexing coinbase commitments to their mined block height: `&[u8; 32] -> u64`
 pub const COINBASE_TABLE: TableDefinition<&[u8; 32], u64> = TableDefinition::new("coinbase_commitments");
 
