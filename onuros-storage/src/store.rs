@@ -786,6 +786,32 @@ impl WormholeStore {
         Ok(blocks_reverted)
     }
 
+    /// Fetches a block only when its fixed header declares no more than
+    /// `max_transactions`. The cheap header/framing pass runs before full
+    /// transaction decoding and proof allocation, preventing oversized RPC
+    /// requests from triggering the expensive decode path.
+    pub fn get_block_by_height_bounded(
+        &self,
+        height: u64,
+        max_transactions: u32,
+    ) -> Result<Option<Block>, StorageError> {
+        let read_tx = self.db.begin_read()?;
+        let blocks_tab = read_tx.open_table(BLOCKS_TABLE)?;
+        let result = if let Some(entry) = blocks_tab.get(height)? {
+            let slice: &[u8] = entry.value();
+            let header = decode_block_header(slice).map_err(StorageError::Codec)?;
+            if header.transactions_count > max_transactions {
+                return Err(StorageError::InvalidRange(
+                    "block transaction count exceeds RPC response limit",
+                ));
+            }
+            Some(decode_block(slice).map_err(StorageError::Codec)?)
+        } else {
+            None
+        };
+        Ok(result)
+    }
+
     /// Fetches a block by its canonical height.
     pub fn get_block_by_height(&self, height: u64) -> Result<Option<Block>, StorageError> {
         let read_tx = self.db.begin_read()?;
