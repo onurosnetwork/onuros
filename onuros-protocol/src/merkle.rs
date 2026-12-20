@@ -95,14 +95,14 @@ impl IncrementalMerkleTree {
         }
 
         let mut current_level = self.leaves.clone();
-        for level in 0..MERKLE_DEPTH {
-            let mut next_level = Vec::with_capacity((current_level.len() + 1) / 2);
+        for (level, zero_hash) in self.zero_hashes.iter().take(MERKLE_DEPTH).enumerate() {
+            let mut next_level = Vec::with_capacity(current_level.len().div_ceil(2));
             for chunk in current_level.chunks(2) {
                 let left = chunk[0];
                 let right = if chunk.len() > 1 {
                     chunk[1]
                 } else {
-                    self.zero_hashes[level]
+                    *zero_hash
                 };
                 next_level.push(hash_nodes(&left, &right));
             }
@@ -131,7 +131,7 @@ impl IncrementalMerkleTree {
                 siblings[level] = self.zero_hashes[level];
             }
 
-            let mut next_level = Vec::with_capacity((current_level.len() + 1) / 2);
+            let mut next_level = Vec::with_capacity(current_level.len().div_ceil(2));
             for chunk in current_level.chunks(2) {
                 let left = chunk[0];
                 let right = if chunk.len() > 1 {
