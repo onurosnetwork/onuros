@@ -161,6 +161,12 @@ async fn get_genesis_info(State(_state): State<AppState>) -> Result<Json<serde_j
 }
 
 /// GET /v1/chain/block/:height
+const MAX_BLOCK_RPC_TRANSACTIONS: u32 = 1_000;
+
+fn block_rpc_response_is_bounded(transaction_count: u32) -> bool {
+    transaction_count <= MAX_BLOCK_RPC_TRANSACTIONS
+}
+
 async fn get_block_by_height(
     State(state): State<AppState>,
     Path(height): Path<u64>,
@@ -170,6 +176,13 @@ async fn get_block_by_height(
         .get_block_by_height(height)
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
         .ok_or((StatusCode::NOT_FOUND, format!("Block at height {height} not found")))?;
+
+    if !block_rpc_response_is_bounded(block.header.transactions_count) {
+        return Err((
+            StatusCode::PAYLOAD_TOO_LARGE,
+            format!("Block RPC response is limited to {MAX_BLOCK_RPC_TRANSACTIONS} transactions"),
+        ));
+    }
 
     Ok(Json(BlockResponse::from(&block)))
 }
@@ -519,4 +532,17 @@ async fn verify_compliance_route(
         StatusCode::SERVICE_UNAVAILABLE,
         "Compliance verification is disabled until a sound Proof of Innocence prover and verifier are implemented".to_string(),
     ))
+}
+
+
+#[cfg(test)]
+mod block_rpc_limit_tests {
+    use super::{block_rpc_response_is_bounded, MAX_BLOCK_RPC_TRANSACTIONS};
+
+    #[test]
+    fn block_rpc_response_limit_is_enforced_at_boundary() {
+        assert!(block_rpc_response_is_bounded(0));
+        assert!(block_rpc_response_is_bounded(MAX_BLOCK_RPC_TRANSACTIONS));
+        assert!(!block_rpc_response_is_bounded(MAX_BLOCK_RPC_TRANSACTIONS + 1));
+    }
 }
