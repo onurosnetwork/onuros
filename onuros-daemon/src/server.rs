@@ -18,7 +18,7 @@ use axum::{
 use std::sync::Arc;
 use tokio::sync::{broadcast, OwnedSemaphorePermit, Semaphore};
 use onuros_node::Mempool;
-use onuros_protocol::{CheckpointProof, FuzzyNoteCandidate, FuzzySyncQuery};
+use onuros_protocol::{FuzzyNoteCandidate, FuzzySyncQuery};
 use onuros_storage::WormholeStore;
 use zeroize::Zeroize;
 
@@ -315,19 +315,14 @@ async fn get_merkle_proof_by_commitment_route(
 
 /// POST /v1/chain/checkpoint/verify
 async fn verify_checkpoint_route(
-    Json(payload): Json<CheckpointProof>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
-    payload
-        .verify_checkpoint()
-        .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
-
-    Ok(Json(serde_json::json!({
-        "status": "valid",
-        "start_height": payload.start_height,
-        "end_height": payload.end_height,
-        "final_state_root": hex::encode(payload.final_state_root),
-        "total_transactions": payload.total_transactions,
-    })))
+    // Do not deserialize attacker-controlled proof JSON while verification is
+    // unavailable. The route is deliberately fail-closed until a sound
+    // recursive verifier is implemented and resource-bounded.
+    Err((
+        StatusCode::SERVICE_UNAVAILABLE,
+        "Checkpoint verification is disabled until a sound recursive proof verifier is implemented".to_string(),
+    ))
 }
 
 /// GET /v1/chain/prune/status
