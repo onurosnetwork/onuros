@@ -2571,10 +2571,13 @@ mod tests {
         let write_tx = store.db.begin_write().expect("begin index fixture");
         {
             let mut index = write_tx.open_table(NOTE_COMMITMENT_INDEX).expect("index table");
+            let mut leaves = write_tx.open_table(NOTE_LEAVES_TABLE).expect("leaves table");
             let later = encode_commitment_index_key(&commitment, 9);
             let earlier = encode_commitment_index_key(&commitment, 3);
             index.insert(&later, 9).expect("insert later duplicate");
             index.insert(&earlier, 3).expect("insert earlier duplicate");
+            leaves.insert(9, &commitment).expect("insert later leaf");
+            leaves.insert(3, &commitment).expect("insert earlier leaf");
         }
         write_tx.commit().expect("commit index fixture");
         assert_eq!(store.get_leaf_index_by_commitment(&commitment).expect("indexed lookup"), Some(3));
