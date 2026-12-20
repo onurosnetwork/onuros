@@ -395,7 +395,7 @@ async fn scan_notes_for_address(
 async fn fuzzy_scan_route(
     State(_state): State<AppState>,
     _body: axum::body::Bytes,
-) -> Result<Json<Vec<crate::types::FuzzyNoteCandidate>>, (StatusCode, String)> {
+) -> Result<Json<Vec<onuros_protocol::FuzzyNoteCandidate>>, (StatusCode, String)> {
     // The state tree stores note commitments only. No authenticated
     // address-derived scan tag is committed, so sibling hashes cannot be
     // treated as note commitments or ownership buckets.
