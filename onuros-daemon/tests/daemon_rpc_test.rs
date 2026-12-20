@@ -277,7 +277,8 @@ async fn test_daemon_rpc_endpoints_and_block_production_disabled() {
         .await
         .unwrap();
 
-    assert_eq!(cp_response.status(), StatusCode::BAD_REQUEST);
+    // The disabled endpoint rejects before parsing attacker-controlled JSON.
+    assert_eq!(cp_response.status(), StatusCode::SERVICE_UNAVAILABLE);
 
     // Address-only note discovery must not disclose private note metadata.
     let scan_response = app
