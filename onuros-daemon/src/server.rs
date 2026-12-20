@@ -22,9 +22,9 @@ use onuros_protocol::{CheckpointProof, FuzzyNoteCandidate, FuzzySyncQuery};
 use onuros_storage::WormholeStore;
 use zeroize::Zeroize;
 
-#[derive(Clone)]
 pub const MAX_WEBSOCKET_CONNECTIONS: usize = 128;
 
+#[derive(Clone)]
 pub struct AppState {
     pub store: WormholeStore,
     pub mempool: Arc<Mempool>,
