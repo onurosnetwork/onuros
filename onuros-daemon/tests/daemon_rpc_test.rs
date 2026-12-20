@@ -287,12 +287,29 @@ async fn test_daemon_rpc_endpoints_and_block_production_disabled() {
                 .method("POST")
                 .uri("/v1/wallet/notes/scan")
                 .header("content-type", "application/json")
-                .body(Body::from(r#"{"address":"ONRS_0000000000000000000000000000000000000000000000000000000000000000"}"#))
+                .body(Body::from("{malformed note scan JSON"))
                 .unwrap(),
         )
         .await
         .unwrap();
     assert_eq!(scan_response.status(), StatusCode::SERVICE_UNAVAILABLE);
+
+    // Disabled endpoints must fail closed without parsing attacker-controlled JSON.
+    for uri in ["/v1/faucet/claim", "/v1/wallet/notes/fuzzy-scan"] {
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(uri)
+                    .header("content-type", "application/json")
+                    .body(Body::from("{malformed request JSON"))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE, "{uri}");
+    }
 
     // 9. Test POST /v1/wallet/notes/fuzzy-scan
     let fuzzy_query = onuros_protocol::FuzzySyncQuery {
