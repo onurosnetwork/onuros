@@ -12,6 +12,13 @@ use thiserror::Error;
 use onuros_node::{Block, BlockHeader};
 use onuros_protocol::{hash_nodes, MerkleProof, MERKLE_DEPTH};
 
+fn encode_commitment_index_key(commitment: &[u8; 32], leaf_index: u64) -> [u8; 40] {
+    let mut key = [0u8; 40];
+    key[..32].copy_from_slice(commitment);
+    key[32..].copy_from_slice(&leaf_index.to_be_bytes());
+    key
+}
+
 /// Maximum consensus reorganization depth (100 blocks = ~8.3 minutes).
 /// Blocks older than 100 blocks are considered finalized and cannot be rolled back.
 pub const MAX_REORG_DEPTH: u64 = 100;
@@ -88,7 +95,8 @@ impl WormholeStore {
             let _ = write_tx.open_table(BLOCKS_TABLE)?;
             let _ = write_tx.open_table(BLOCK_HASH_INDEX)?;
             let _ = write_tx.open_table(NULLIFIERS_TABLE)?;
-            let _ = write_tx.open_table(NOTE_LEAVES_TABLE)?;
+            let leaves = write_tx.open_table(NOTE_LEAVES_TABLE)?;
+            let mut commitment_index = write_tx.open_table(NOTE_COMMITMENT_INDEX)?;
             let _ = write_tx.open_table(MERKLE_NODES_TABLE)?;
             let _ = write_tx.open_table(UNDO_TABLE)?;
             let _ = write_tx.open_table(EPOCH_PROOFS_TABLE)?;
@@ -100,6 +108,17 @@ impl WormholeStore {
                 let zero_root = tree.zero_root();
                 meta.insert(META_STATE_ROOT, &zero_root as &[u8])?;
                 meta.insert(META_NOTE_COUNT, &0u64.to_le_bytes() as &[u8])?;
+            }
+
+            // One-time atomic backfill for databases predating the secondary index.
+            let index_version = meta.get(META_NOTE_COMMITMENT_INDEX_VERSION)?.map(|entry| entry.value().to_vec());
+            if index_version.as_deref() != Some(&[1u8]) {
+                for entry in leaves.iter()? {
+                    let (leaf_index, commitment) = entry?;
+                    let key = encode_commitment_index_key(commitment.value(), leaf_index.value());
+                    commitment_index.insert(&key, leaf_index.value())?;
+                }
+                meta.insert(META_NOTE_COMMITMENT_INDEX_VERSION, &[1u8][..])?;
             }
         }
         write_tx.commit()?;
@@ -160,7 +179,8 @@ impl WormholeStore {
             let mut hash_tab = write_tx.open_table(BLOCK_HASH_INDEX)?;
             let mut nullifiers_tab = write_tx.open_table(NULLIFIERS_TABLE)?;
             let mut leaves_tab = write_tx.open_table(NOTE_LEAVES_TABLE)?;
-            let mut coinbase_tab = write_tx.open_table(COINBASE_TABLE)?;
+            let mut commitment_index = write_tx.open_table(NOTE_COMMITMENT_INDEX)?;
+            let mut coinbase_tab = write_tx.open_table(COINBASE_TABLE)?
             let mut filters_tab = write_tx.open_table(COMPACT_FILTERS_TABLE)?;
             let mut nodes_tab = write_tx.open_table(MERKLE_NODES_TABLE)?;
             let mut undo_tab = write_tx.open_table(UNDO_TABLE)?;
@@ -291,13 +311,16 @@ impl WormholeStore {
             let mut new_root = prior_state_root;
 
             for pi in &block.public_inputs {
+                let leaf_index = note_count;
                 new_root = self.state_tree.append_with_deltas(
                     &mut leaves_tab,
                     &mut nodes_tab,
                     &mut node_deltas_map,
-                    note_count,
+                    leaf_index,
                     pi.output_commitment,
                 )?;
+                let index_key = encode_commitment_index_key(&pi.output_commitment, leaf_index);
+                commitment_index.insert(&index_key, leaf_index)?;
                 note_count += 1;
             }
 
@@ -314,13 +337,16 @@ impl WormholeStore {
             // Append coinbase note commitment if non-zero
             if block.header.coinbase_commitment != [0u8; 32] {
                 coinbase_tab.insert(&block.header.coinbase_commitment, block.header.height)?;
+                let leaf_index = note_count;
                 new_root = self.state_tree.append_with_deltas(
                     &mut leaves_tab,
                     &mut nodes_tab,
                     &mut node_deltas_map,
-                    note_count,
+                    leaf_index,
                     block.header.coinbase_commitment,
                 )?;
+                let index_key = encode_commitment_index_key(&block.header.coinbase_commitment, leaf_index);
+                commitment_index.insert(&index_key, leaf_index)?;
                 note_count += 1;
             }
 
@@ -699,8 +725,13 @@ impl WormholeStore {
                     nullifiers_tab.remove(nf)?;
                 }
 
-                // 2. Remove appended note commitments
+                // 2. Remove appended note commitments and exact secondary-index keys.
                 for leaf_idx in undo.start_leaf_index..leaf_range_end {
+                    let commitment = leaves_tab.get(leaf_idx)?
+                        .map(|entry| *entry.value())
+                        .ok_or(StorageError::Rollback("Committed note leaf disappeared during rollback"))?;
+                    let index_key = encode_commitment_index_key(&commitment, leaf_idx);
+                    commitment_index.remove(&index_key)?;
                     leaves_tab.remove(leaf_idx)?;
                 }
 
@@ -1085,14 +1116,14 @@ impl WormholeStore {
     /// Looks up the Merkle leaf index of an existing note commitment.
     pub fn get_leaf_index_by_commitment(&self, commitment: &[u8; 32]) -> Result<Option<u64>, StorageError> {
         let read_tx = self.db.begin_read()?;
-        let leaves_tab = read_tx.open_table(NOTE_LEAVES_TABLE)?;
-        for entry in leaves_tab.iter()? {
-            let (idx, cm) = entry?;
-            if cm.value() == commitment {
-                return Ok(Some(idx.value()));
-            }
+        let index = read_tx.open_table(NOTE_COMMITMENT_INDEX)?;
+        let start = encode_commitment_index_key(commitment, 0);
+        let end = encode_commitment_index_key(commitment, u64::MAX);
+        let mut matches = index.range(start..=end)?;
+        match matches.next() {
+            Some(entry) => Ok(Some(entry?.value())),
+            None => Ok(None),
         }
-        Ok(None)
     }
 
     /// Fetches a batch of 32-byte compact block filters starting at `start_height`.
