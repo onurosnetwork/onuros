@@ -49,6 +49,8 @@ pub const META_STATE_ROOT: &str = "state_root";
 
 /// Metadata key for total note count
 pub const META_NOTE_COUNT: &str = "note_count";
+/// Version marker for the backfilled note-commitment secondary index.
+pub const META_NOTE_COMMITMENT_INDEX_VERSION: &str = "note_commitment_index_version";
 
 /// Metadata key for latest pruned block height
 pub const META_PRUNED_HEIGHT: &str = "pruned_height";
