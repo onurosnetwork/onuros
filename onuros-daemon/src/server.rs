@@ -173,16 +173,15 @@ async fn get_block_by_height(
 ) -> Result<Json<BlockResponse>, (StatusCode, String)> {
     let block = state
         .store
-        .get_block_by_height(height)
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .get_block_by_height_bounded(height, MAX_BLOCK_RPC_TRANSACTIONS)
+        .map_err(|error| match error {
+            onuros_storage::StorageError::InvalidRange(_) => (
+                StatusCode::PAYLOAD_TOO_LARGE,
+                format!("Block RPC response is limited to {MAX_BLOCK_RPC_TRANSACTIONS} transactions"),
+            ),
+            other => (StatusCode::INTERNAL_SERVER_ERROR, other.to_string()),
+        })?
         .ok_or((StatusCode::NOT_FOUND, format!("Block at height {height} not found")))?;
-
-    if !block_rpc_response_is_bounded(block.header.transactions_count) {
-        return Err((
-            StatusCode::PAYLOAD_TOO_LARGE,
-            format!("Block RPC response is limited to {MAX_BLOCK_RPC_TRANSACTIONS} transactions"),
-        ));
-    }
 
     Ok(Json(BlockResponse::from(&block)))
 }
