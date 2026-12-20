@@ -355,19 +355,31 @@ async fn get_prune_status(
 }
 
 /// GET /v1/chain/filters?start={h}&count={N}
+fn parse_block_filter_query(
+    params: &std::collections::HashMap<String, String>,
+) -> Result<(u64, u64), (StatusCode, String)> {
+    let start_height = match params.get("start") {
+        Some(value) => value.parse::<u64>().map_err(|_| (
+            StatusCode::BAD_REQUEST,
+            "Query parameter 'start' must be an unsigned 64-bit integer".to_string(),
+        ))?,
+        None => 1,
+    };
+    let count = match params.get("count") {
+        Some(value) => value.parse::<u64>().map_err(|_| (
+            StatusCode::BAD_REQUEST,
+            "Query parameter 'count' must be an unsigned 64-bit integer".to_string(),
+        ))?,
+        None => 100,
+    }.clamp(1, 1000);
+    Ok((start_height, count))
+}
+
 async fn get_block_filters_route(
     State(state): State<AppState>,
     axum::extract::Query(params): axum::extract::Query<std::collections::HashMap<String, String>>,
 ) -> Result<Json<BlockFiltersResponse>, (StatusCode, String)> {
-    let start_height = params
-        .get("start")
-        .and_then(|s| s.parse::<u64>().ok())
-        .unwrap_or(1);
-    let count = params
-        .get("count")
-        .and_then(|s| s.parse::<u64>().ok())
-        .unwrap_or(100)
-        .clamp(1, 1000);
+    let (start_height, count) = parse_block_filter_query(&params)?;
 
     let raw_filters = state
         .store
@@ -543,5 +555,34 @@ mod block_rpc_limit_tests {
         assert!(block_rpc_response_is_bounded(0));
         assert!(block_rpc_response_is_bounded(MAX_BLOCK_RPC_TRANSACTIONS));
         assert!(!block_rpc_response_is_bounded(MAX_BLOCK_RPC_TRANSACTIONS + 1));
+    }
+}
+
+
+#[cfg(test)]
+mod block_filter_query_tests {
+    use super::parse_block_filter_query;
+    use axum::http::StatusCode;
+    use std::collections::HashMap;
+
+    #[test]
+    fn block_filter_query_uses_defaults_and_bounds_count() {
+        let params = HashMap::new();
+        assert_eq!(parse_block_filter_query(&params).unwrap(), (1, 100));
+
+        let params = HashMap::from([
+            ("start".to_string(), "42".to_string()),
+            ("count".to_string(), "5000".to_string()),
+        ]);
+        assert_eq!(parse_block_filter_query(&params).unwrap(), (42, 1000));
+    }
+
+    #[test]
+    fn block_filter_query_rejects_malformed_numbers() {
+        let params = HashMap::from([("start".to_string(), "-1".to_string())]);
+        assert_eq!(parse_block_filter_query(&params).unwrap_err().0, StatusCode::BAD_REQUEST);
+
+        let params = HashMap::from([("count".to_string(), "many".to_string())]);
+        assert_eq!(parse_block_filter_query(&params).unwrap_err().0, StatusCode::BAD_REQUEST);
     }
 }
