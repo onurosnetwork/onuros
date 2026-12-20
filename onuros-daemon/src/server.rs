@@ -18,7 +18,6 @@ use axum::{
 use std::sync::Arc;
 use tokio::sync::{broadcast, OwnedSemaphorePermit, Semaphore};
 use onuros_node::Mempool;
-use onuros_protocol::{FuzzyNoteCandidate, FuzzySyncQuery};
 use onuros_storage::WormholeStore;
 use zeroize::Zeroize;
 
@@ -121,7 +120,7 @@ async fn submit_tiered_transaction(
 /// POST /v1/faucet/claim
 async fn claim_faucet(
     State(_state): State<AppState>,
-    Json(_payload): Json<FaucetClaimRequest>,
+    _body: axum::body::Bytes,
 ) -> Result<Json<FaucetClaimResponse>, (StatusCode, String)> {
     Err((
         StatusCode::SERVICE_UNAVAILABLE,
@@ -381,7 +380,7 @@ async fn get_block_filters_route(
 /// POST /v1/wallet/notes/scan
 async fn scan_notes_for_address(
     State(_state): State<AppState>,
-    Json(_payload): Json<NoteScanRequest>,
+    _body: axum::body::Bytes,
 ) -> Result<Json<NoteScanResponse>, (StatusCode, String)> {
     // Address-only lookup would disclose private note metadata and blinding
     // material to anyone who knows an address. Ownership challenge/response
@@ -395,8 +394,8 @@ async fn scan_notes_for_address(
 /// POST /v1/wallet/notes/fuzzy-scan
 async fn fuzzy_scan_route(
     State(_state): State<AppState>,
-    Json(_payload): Json<FuzzySyncQuery>,
-) -> Result<Json<Vec<FuzzyNoteCandidate>>, (StatusCode, String)> {
+    _body: axum::body::Bytes,
+) -> Result<Json<Vec<crate::types::FuzzyNoteCandidate>>, (StatusCode, String)> {
     // The state tree stores note commitments only. No authenticated
     // address-derived scan tag is committed, so sibling hashes cannot be
     // treated as note commitments or ownership buckets.
