@@ -371,6 +371,16 @@ mod tests {
 
         let encoded = encode_block(&original_block);
         let decoded = decode_block(&encoded).expect("decode failed");
+        assert_eq!(decode_block_header(&encoded).unwrap(), original_block.header);
+
+        // Header-only decoding must still validate the complete framing and
+        // reject malformed lengths without allocating transaction/proof data.
+        let mut truncated = encoded.clone();
+        truncated.pop();
+        assert!(decode_block_header(&truncated).is_err());
+        let mut trailing = encoded.clone();
+        trailing.push(0);
+        assert!(decode_block_header(&trailing).is_err());
 
         assert_eq!(original_block.header, decoded.header);
         assert_eq!(original_block.public_inputs, decoded.public_inputs);
