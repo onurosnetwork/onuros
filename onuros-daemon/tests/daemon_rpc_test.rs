@@ -263,7 +263,6 @@ async fn test_daemon_rpc_endpoints_and_block_production_disabled() {
     assert!(stats_json["client_verification_time_ms"].is_null());
 
     // 8. Test POST /v1/chain/checkpoint/verify
-    let cp = onuros_protocol::CheckpointProof::create(0, 10, [0; 32], [1; 32], [2; 32], 50);
     let cp_response = app
         .clone()
         .oneshot(
