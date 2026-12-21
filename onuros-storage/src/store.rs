@@ -1129,7 +1129,7 @@ impl WormholeStore {
         let leaf_index = match matches.next() {
             Some(entry) => {
                 let (_key, value) = entry?;
-                *value.value()
+                value.value()
             }
             None => return Ok(None),
         };
