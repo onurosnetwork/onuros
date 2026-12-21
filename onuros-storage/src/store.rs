@@ -136,11 +136,13 @@ impl WormholeStore {
         self.commit_block_inner(block, false)
     }
 
-    /// Commits a block only if its claimed post-state root matches the root computed
-    /// from the current persisted state and this block's outputs, in the same atomic
-    /// database transaction as the write. This closes the validation/commit race.
-    /// Other consensus rules (PoW, DAA, timestamps, transaction semantics and proofs,
-    /// rewards, network/genesis) must still be validated by the canonical validator.
+    /// Performs storage-level checks and atomically commits a block only if its
+    /// claimed post-state root matches the root computed from the current persisted
+    /// state and this block's outputs. This closes the state-root validation/commit
+    /// race only; it is NOT a canonical consensus-admission function. It does not
+    /// validate PoW, DAA, timestamps, transaction semantics/proofs, rewards, or
+    /// network/genesis identity. Keep all production import paths disabled until a
+    /// complete fail-closed consensus validator exists.
     pub fn commit_block_validated(&self, block: &Block) -> Result<(), StorageError> {
         // Existing protocol semantics define this field as a commitment to
         // the block height and ordered public inputs, not a raw digest of the
