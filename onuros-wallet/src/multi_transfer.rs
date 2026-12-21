@@ -112,6 +112,13 @@ pub fn build_tiered_transfer<R: CryptoRng + Rng>(
 
     for tracked in &selected_notes {
         let (note, secret) = tracked.to_note(account.address())?;
+        let nullifier = note.derive_nullifier(&secret);
+        if store
+            .is_nullifier_spent(&nullifier)
+            .map_err(|_| "Failed to check input note spend status")?
+        {
+            return Err("Selected input note is already spent");
+        }
         let proof = store
             .get_merkle_proof(tracked.leaf_index)
             .map_err(|_| "Failed to fetch Merkle proof for input note")?;
