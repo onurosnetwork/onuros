@@ -22,7 +22,14 @@ pub fn select_coins(
         return Err("Maximum input slots must be greater than zero");
     }
 
-    let mut unspent: Vec<_> = notes.iter().filter(|n| !n.is_spent).cloned().collect();
+    let mut seen_leaf_indices = std::collections::HashSet::new();
+    let mut unspent: Vec<_> = Vec::new();
+    for note in notes.iter().filter(|n| !n.is_spent) {
+        if !seen_leaf_indices.insert(note.leaf_index) {
+            return Err("Duplicate wallet input leaf index");
+        }
+        unspent.push(note.clone());
+    }
     // Sort descending by note value to minimize number of inputs
     unspent.sort_by(|a, b| b.value.cmp(&a.value));
 
@@ -72,7 +79,22 @@ pub fn build_tiered_transfer<R: CryptoRng + Rng>(
         sum.checked_add(*value).ok_or("Recipient total overflow")
     })?;
 
-    // 2. Coin selection
+    // 2. Validate the wallet's cryptographic note identities before
+    // selection. This catches duplicate commitments even if corrupt entries
+    // claim different Merkle leaf indices.
+    let mut seen_commitments = std::collections::HashSet::with_capacity(wallet_state.notes.len());
+    let mut seen_nullifiers = std::collections::HashSet::with_capacity(wallet_state.notes.len());
+    for tracked in wallet_state.notes.iter().filter(|note| !note.is_spent) {
+        let (note, secret) = tracked.to_note(account.address())?;
+        if !seen_commitments.insert(note.commitment()) {
+            return Err("Duplicate wallet note commitment");
+        }
+        if !seen_nullifiers.insert(note.derive_nullifier(&secret)) {
+            return Err("Duplicate wallet note nullifier");
+        }
+    }
+
+    // Coin selection
     let (selected_notes, change) = select_coins(
         &wallet_state.notes,
         total_send,
