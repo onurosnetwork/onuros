@@ -152,3 +152,55 @@ mod balance_overflow_tests {
         assert_eq!(state.spendable_balance(), u64::MAX);
     }
 }
+
+
+#[cfg(test)]
+mod duplicate_note_tests {
+    use super::*;
+    use crate::{account::WalletAccount, vault::MasterSeed};
+
+    #[test]
+    fn sync_rejects_duplicate_commitments_without_partially_mutating_state() {
+        let account = WalletAccount::from_seed(MasterSeed::from_bytes([0x71; 32]))
+            .expect("account");
+        let store = WormholeStore::open_ephemeral().expect("store");
+        let mut first = TrackedNote::new(500, [0x31; 32], [0x41; 32], 7);
+        first.is_spent = true;
+        let duplicate = TrackedNote::new(500, [0x31; 32], [0x42; 32], 8);
+        let mut state = WalletState {
+            notes: vec![first, duplicate],
+        };
+
+        let result = state.sync_with_store(&store, account.address());
+
+        assert!(matches!(
+            result,
+            Err(StorageError::InconsistentState(
+                "Duplicate wallet note commitment"
+            ))
+        ));
+        assert!(state.notes[0].is_spent);
+        assert!(!state.notes[1].is_spent);
+    }
+
+    #[test]
+    fn sync_rejects_duplicate_nullifiers() {
+        let account = WalletAccount::from_seed(MasterSeed::from_bytes([0x72; 32]))
+            .expect("account");
+        let store = WormholeStore::open_ephemeral().expect("store");
+        let note = TrackedNote::new(500, [0x51; 32], [0x61; 32], 9);
+        let duplicate = TrackedNote::new(500, [0x52; 32], [0x61; 32], 10);
+        let mut state = WalletState {
+            notes: vec![note, duplicate],
+        };
+
+        let result = state.sync_with_store(&store, account.address());
+
+        assert!(matches!(
+            result,
+            Err(StorageError::InconsistentState(
+                "Duplicate wallet note nullifier"
+            ))
+        ));
+    }
+}
