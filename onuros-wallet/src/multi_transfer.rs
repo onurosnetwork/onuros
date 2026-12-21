@@ -103,10 +103,7 @@ pub fn build_tiered_transfer<R: CryptoRng + Rng>(
     )?;
 
     // 3. Fetch anchor and Merkle proofs for selected notes
-    let anchor = store
-        .get_state_root()
-        .map_err(|_| "Failed to query state root")?;
-
+    let mut anchor: Option<[u8; 32]> = None;
     let mut real_inputs = Vec::with_capacity(selected_notes.len());
     let mut spent_leaf_indices = Vec::new();
 
@@ -119,13 +116,27 @@ pub fn build_tiered_transfer<R: CryptoRng + Rng>(
         {
             return Err("Selected input note is already spent");
         }
-        let proof = store
-            .get_merkle_proof(tracked.leaf_index)
-            .map_err(|_| "Failed to fetch Merkle proof for input note")?;
+        let (proof, proof_anchor) = store
+            .get_merkle_proof_with_root(tracked.leaf_index)
+            .map_err(|_| "Failed to fetch Merkle proof and anchor for input note")?;
+        if proof.leaf_index != tracked.leaf_index
+            || !proof.verify(&note.commitment(), &proof_anchor)
+        {
+            return Err("Stored Merkle proof does not match selected input note");
+        }
+        if let Some(expected_anchor) = anchor {
+            if proof_anchor != expected_anchor {
+                return Err("Merkle proofs were read from different state snapshots");
+            }
+        } else {
+            anchor = Some(proof_anchor);
+        }
 
         spent_leaf_indices.push(tracked.leaf_index);
         real_inputs.push((note, secret, proof));
     }
+
+    let anchor = anchor.ok_or("No Merkle anchor available for selected inputs")?;
 
     // 4. Form outputs: recipients + automatic change note back to sender
     let mut real_outputs = Vec::new();
