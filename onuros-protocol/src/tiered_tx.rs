@@ -496,6 +496,14 @@ impl TieredTransaction {
         Ok(())
     }
 
+    /// Performs tiered semantic/signature validation and all input MTP checks.
+    /// Consensus callers should use this combined entry point rather than
+    /// accidentally omitting the separate timelock check.
+    pub fn verify_integrity_at_mtp(&self, median_time_past: u64) -> Result<(), &'static str> {
+        self.verify_integrity()?;
+        self.check_timelocks(median_time_past)
+    }
+
     /// Checks every real input note's consensus timelock against Median-Time-Past.
     /// Dummy slots are canonical zero notes and are not spendable inputs.
     pub fn check_timelocks(&self, median_time_past: u64) -> Result<(), &'static str> {
@@ -580,6 +588,11 @@ mod tests {
         assert_eq!(tx.output_slots.len(), 2);
         assert!(tx.input_slots[1].is_dummy, "Unused input slot 1 must be padded with dummy");
         assert!(tx.verify_integrity().is_ok());
+
+        let mut locked_integrity_tx = tx.clone();
+        locked_integrity_tx.input_slots[0].note.unlock_timestamp = 100;
+        assert!(locked_integrity_tx.verify_integrity_at_mtp(99).is_err());
+        assert!(locked_integrity_tx.verify_integrity_at_mtp(100).is_ok());
 
         let mut locked_input = tx.clone();
         locked_input.input_slots[0].note.unlock_timestamp = 100;
