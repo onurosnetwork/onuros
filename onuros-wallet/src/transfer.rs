@@ -193,3 +193,84 @@ mod gasless_amount_tests {
         assert!(matches!(result, Err("Amount + fee overflow")));
     }
 }
+
+
+#[cfg(test)]
+mod stale_spent_note_tests {
+    use super::*;
+    use crate::{sync::TrackedNote, vault::MasterSeed};
+    use mayo_core::MayoKeyPair;
+    use onuros_node::{Block, BlockHeader};
+    use onuros_protocol::{WormholePublicInputs, MINIMUM_TX_FEE};
+    use onuros_storage::WormholeStore;
+
+    fn store_with_spent_note(note: &Note, spending_secret: &[u8; 32]) -> WormholeStore {
+        let store = WormholeStore::open_ephemeral().expect("store");
+        let block = Block {
+            header: BlockHeader {
+                previous_hash: [0; 32],
+                height: 1,
+                timestamp: 1_700_000_000,
+                state_root: [0; 32],
+                transactions_count: 1,
+                aggregate_proof_hash: [0; 32],
+                coinbase_commitment: [0; 32],
+                target_bits: 0x1f07ffff,
+                nonce: 0,
+            },
+            public_inputs: vec![WormholePublicInputs {
+                anchor: [0; 32],
+                nullifier: note.derive_nullifier(spending_secret),
+                output_commitment: note.commitment(),
+                fee: 0,
+                flags: 0,
+            }],
+            aggregate_proof: vec![0],
+        };
+        store.commit_block(&block).expect("commit spent note fixture");
+        store
+    }
+
+    #[test]
+    fn create_transfer_rejects_note_already_spent_in_storage() {
+        let mut rng = rand::rng();
+        let account = WalletAccount::from_seed(MasterSeed::from_bytes([0x81; 32]))
+            .expect("account");
+        let recipient = MayoKeyPair::generate(&mut rng).expect("recipient");
+        let amount = 400_000;
+        let fee = MINIMUM_TX_FEE;
+        let secret = [0x82; 32];
+        let note = Note::new(account.address(), amount + fee, [0x83; 32]);
+        let store = store_with_spent_note(&note, &secret);
+        let mut state = WalletState::new();
+        state.add_note(TrackedNote::new(amount + fee, [0x83; 32], secret, 0));
+
+        let result = create_transfer(
+            &account, &state, &store, recipient.public_key.address(), amount, fee, &mut rng,
+        );
+        assert!(matches!(result, Err("Selected input note is already spent")));
+    }
+
+    #[test]
+    fn create_gasless_transfer_rejects_note_already_spent_in_storage() {
+        let mut rng = rand::rng();
+        let account = WalletAccount::from_seed(MasterSeed::from_bytes([0x84; 32]))
+            .expect("account");
+        let recipient = MayoKeyPair::generate(&mut rng).expect("recipient");
+        let amount = 400_000;
+        let secret = [0x85; 32];
+        let note = Note::new(
+            account.address(), amount + MINIMUM_TX_FEE, [0x86; 32],
+        );
+        let store = store_with_spent_note(&note, &secret);
+        let mut state = WalletState::new();
+        state.add_note(TrackedNote::new(
+            amount + MINIMUM_TX_FEE, [0x86; 32], secret, 0,
+        ));
+
+        let result = create_gasless_transfer(
+            &account, &state, &store, recipient.public_key.address(), amount, &mut rng,
+        );
+        assert!(matches!(result, Err("Selected input note is already spent")));
+    }
+}
