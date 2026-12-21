@@ -32,6 +32,11 @@ impl PersistentMerkleTree {
         self.zero_hashes[MERKLE_DEPTH]
     }
 
+    /// Returns the canonical empty-subtree hash at a tree level.
+    pub fn zero_hash(&self, level: usize) -> Option<[u8; 32]> {
+        self.zero_hashes.get(level).copied()
+    }
+
     /// Appends a new note commitment to disk and updates the 32 ancestor nodes.
     /// Returns the new Merkle root.
     pub fn append(

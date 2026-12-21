@@ -62,6 +62,14 @@ impl PeerManager {
         Ok(())
     }
 
+    /// Removes a disconnected peer while preserving permanent bans.
+    pub fn remove_peer(&self, peer_id: &str) {
+        let mut peers = self.peers.write();
+        if !peers.get(peer_id).map(|peer| peer.is_banned).unwrap_or(false) {
+            peers.remove(peer_id);
+        }
+    }
+
     /// Penalizes a peer for malicious or invalid protocol messages.
     /// If score falls to or below BAN_THRESHOLD_SCORE, peer is permanently banned.
     pub fn penalize_peer(&self, peer_id: &str, penalty: i32) {
@@ -93,5 +101,30 @@ impl PeerManager {
 
     pub fn active_peers_count(&self) -> usize {
         self.peers.read().values().filter(|p| !p.is_banned).count()
+    }
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn disconnected_peer_releases_capacity() {
+        let peers = PeerManager::new(1);
+        peers.update_peer("peer-a", 1, [1; 32]).unwrap();
+        peers.remove_peer("peer-a");
+        assert_eq!(peers.active_peers_count(), 0);
+        assert!(peers.update_peer("peer-b", 2, [2; 32]).is_ok());
+    }
+
+    #[test]
+    fn removing_peer_preserves_permanent_ban() {
+        let peers = PeerManager::new(2);
+        peers.update_peer("peer-a", 1, [1; 32]).unwrap();
+        peers.penalize_peer("peer-a", DEFAULT_STARTING_SCORE);
+        peers.remove_peer("peer-a");
+        assert!(peers.is_banned("peer-a"));
+        assert_eq!(peers.update_peer("peer-a", 2, [2; 32]), Err("Peer is banned"));
     }
 }

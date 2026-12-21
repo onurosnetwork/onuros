@@ -3,11 +3,10 @@ use std::sync::Arc;
 use std::time::Duration;
 use tempfile::tempdir;
 use tokio::net::TcpListener;
-use tokio::sync::broadcast;
-use onuros_daemon::{create_router, AppState, WsNotification};
+use onuros_daemon::{create_router, AppState};
 use onuros_node::block::{Block, BlockHeader};
 use onuros_node::fork_choice::ForkChoiceSelector;
-use onuros_node::mining::INITIAL_TARGET_BITS;
+use onuros_node::mining::{check_pow, INITIAL_TARGET_BITS};
 use onuros_node::mining_pool::TemplateManager;
 use onuros_node::Mempool;
 use onuros_protocol::WormholePublicInputs;
@@ -22,19 +21,22 @@ struct TestNodeInstance {
     pub shutdown_tx: tokio::sync::oneshot::Sender<()>,
 }
 
+fn mine_test_header(mut header: BlockHeader) -> BlockHeader {
+    for _ in 0..1_000_000 {
+        if check_pow(&header) {
+            return header;
+        }
+        header.nonce = header.nonce.wrapping_add(1);
+    }
+    panic!("test header did not meet its proof-of-work target");
+}
+
 async fn spawn_test_node(port: u16) -> TestNodeInstance {
     let dir = tempdir().expect("tempdir");
     let db_path = dir.path().join("node.redb");
     let store = WormholeStore::open(&db_path).expect("open store");
     let mempool = Arc::new(Mempool::new());
-    let (ws_sender, _) = broadcast::channel::<WsNotification>(100);
-
-    let state = AppState {
-        store: store.clone(),
-        mempool: mempool.clone(),
-        ws_sender,
-        address_notes: Arc::new(parking_lot::RwLock::new(std::collections::HashMap::new())),
-    };
+    let state = AppState::new_test(store.clone(), mempool.clone());
 
     let app = create_router(state);
     let addr = SocketAddr::from(([127, 0, 0, 1], port));
@@ -95,16 +97,17 @@ async fn test_four_node_live_tcp_testbed_and_deep_nested_reorg() {
         flags: 0,
     };
     let block_1a = Block {
-        header: BlockHeader {
+        header: mine_test_header(BlockHeader {
             previous_hash: prev_a,
             height: 1,
             timestamp: 1000,
             state_root: [1; 32],
             transactions_count: 1,
             aggregate_proof_hash: [1; 32],
+            coinbase_commitment: [0; 32],
             target_bits: INITIAL_TARGET_BITS,
             nonce: 10,
-        },
+        }),
         public_inputs: vec![pi_a1],
         aggregate_proof: vec![0x1A; 50],
     };
@@ -114,16 +117,17 @@ async fn test_four_node_live_tcp_testbed_and_deep_nested_reorg() {
 
     for h in 2..=3 {
         let b = Block {
-            header: BlockHeader {
+            header: mine_test_header(BlockHeader {
                 previous_hash: prev_a,
                 height: h,
                 timestamp: 1000 + h * 10,
                 state_root: [(h as u8); 32],
                 transactions_count: 0,
                 aggregate_proof_hash: [(h as u8); 32],
+            coinbase_commitment: [0; 32],
                 target_bits: INITIAL_TARGET_BITS,
                 nonce: h * 10,
-            },
+            }),
             public_inputs: Vec::new(),
             aggregate_proof: vec![0x2A; 50],
         };
@@ -139,16 +143,17 @@ async fn test_four_node_live_tcp_testbed_and_deep_nested_reorg() {
     let mut branch_b_blocks = Vec::new();
     for h in 1..=5 {
         let b = Block {
-            header: BlockHeader {
+            header: mine_test_header(BlockHeader {
                 previous_hash: prev_b,
                 height: h,
                 timestamp: 1000 + h * 10,
                 state_root: [(h as u8 + 50); 32],
                 transactions_count: 0,
                 aggregate_proof_hash: [(h as u8 + 50); 32],
+            coinbase_commitment: [0; 32],
                 target_bits: INITIAL_TARGET_BITS,
                 nonce: h * 100,
-            },
+            }),
             public_inputs: Vec::new(),
             aggregate_proof: vec![0x2B; 50],
         };
@@ -203,14 +208,19 @@ async fn test_four_node_live_tcp_testbed_and_deep_nested_reorg() {
         target_bits: 0x207fffff,
         state_root: [0; 32],
         public_inputs: Vec::new(),
-        aggregate_proof: vec![0],
-        aggregate_proof_hash: [0; 32],
+        aggregate_proof: Vec::new(),
+        aggregate_proof_hash: [
+            0xaf, 0x13, 0x49, 0xb9, 0xf5, 0xf9, 0xa1, 0xa6,
+            0xa0, 0x40, 0x4d, 0xea, 0x36, 0xdc, 0xc9, 0x49,
+            0x9b, 0xcb, 0x25, 0xc9, 0xad, 0xc1, 0x12, 0xb7,
+            0xcc, 0x9a, 0x93, 0xca, 0xe4, 0x1f, 0x32, 0x62,
+        ], // BLAKE3 hash of the empty aggregate-proof payload
         coinbase_reward: 50,
         shielded_coinbase_note: onuros_protocol::Note::new(mayo_core::MayoAddress([0; 32]), 50, [0; 32]),
     };
     template_mgr.update_template(t1.clone());
     let (v1, work1) = template_mgr.get_active_work().unwrap();
-    let mined = work1.mine_solution(0, 10_000).unwrap();
+    let mined = work1.mine_solution([0; 32], 0, 10_000).unwrap();
 
     // New block arrives rapidly -> template version increments to 2
     let mut t2 = t1;
@@ -219,7 +229,11 @@ async fn test_four_node_live_tcp_testbed_and_deep_nested_reorg() {
     template_mgr.update_template(t2);
 
     // Miner submitting solution for obsolete version 1 must be rejected
-    let stale_res = template_mgr.submit_solution(v1, mined.header.nonce);
+    let stale_res = template_mgr.submit_solution(
+        v1,
+        mined.header.nonce,
+        onuros_protocol::Note::new(mayo_core::MayoAddress([0; 32]), 50, [0; 32]),
+    );
     assert!(stale_res.is_err(), "Stale template solution must be rejected under rapid block turnover");
 
     // Clean shutdown of all 4 node tasks

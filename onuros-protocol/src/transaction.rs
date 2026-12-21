@@ -46,42 +46,24 @@ pub fn bits_to_target_threshold(bits: u32) -> [u8; 32] {
     target
 }
 
-/// Verifies whether a transaction's micro-PoW gas_nonce satisfies the Hash-for-Gas difficulty threshold.
-pub fn verify_hash_for_gas(public_inputs: &WormholePublicInputs) -> bool {
-    if (public_inputs.flags & FLAG_HASH_FOR_GAS) == 0 {
-        return false;
-    }
-    let mut hasher = blake3::Hasher::new();
-    hasher.update(b"ONRS_HASH_FOR_GAS_V1");
-    hasher.update(&public_inputs.anchor);
-    hasher.update(&public_inputs.nullifier);
-    hasher.update(&public_inputs.output_commitment);
-    hasher.update(&public_inputs.fee.to_le_bytes());
-    let hash = hasher.finalize();
-    let target = bits_to_target_threshold(HASH_FOR_GAS_TARGET_BITS);
-    hash.as_bytes() <= &target
+/// Hash-for-Gas verification is disabled until the canonical transaction
+/// statement carries a dedicated nonce that is included in both the solver's
+/// and verifier's hash preimage. The legacy public inputs have no such field;
+/// interpreting the fee as a nonce would create a consensus ambiguity.
+pub fn verify_hash_for_gas(_public_inputs: &WormholePublicInputs) -> bool {
+    false
 }
 
-/// Solves the micro-PoW gas_nonce for a zero-token Hash-for-Gas transaction.
+/// Hash-for-Gas solving is disabled until the canonical transaction statement
+/// includes a dedicated nonce that is bound into the transaction proof.
+/// Returning an error prevents callers from spending unbounded CPU on a nonce
+/// that the consensus verifier cannot currently accept.
 pub fn solve_hash_for_gas(
-    anchor: &[u8; 32],
-    nullifier: &[u8; 32],
-    output_commitment: &[u8; 32],
-) -> u64 {
-    let target = bits_to_target_threshold(HASH_FOR_GAS_TARGET_BITS);
-    let mut nonce = 0u64;
-    loop {
-        let mut hasher = blake3::Hasher::new();
-        hasher.update(b"ONRS_HASH_FOR_GAS_V1");
-        hasher.update(anchor);
-        hasher.update(nullifier);
-        hasher.update(output_commitment);
-        hasher.update(&nonce.to_le_bytes());
-        if hasher.finalize().as_bytes() <= &target {
-            return nonce;
-        }
-        nonce += 1;
-    }
+    _anchor: &[u8; 32],
+    _nullifier: &[u8; 32],
+    _output_commitment: &[u8; 32],
+) -> Result<u64, &'static str> {
+    Err("Hash-for-Gas is disabled until a dedicated nonce is added to canonical transaction public inputs")
 }
 
 /// Full off-chain private transaction witness for a Wormhole transfer.
@@ -112,6 +94,8 @@ impl core::fmt::Debug for WormholeTransaction {
 
 impl WormholeTransaction {
     /// Builds and signs a new Wormhole transaction.
+    // Retain the established constructor signature; grouping its eight inputs would break callers.
+    #[allow(clippy::too_many_arguments)]
     pub fn create<R: CryptoRng>(
         keypair: &MayoKeyPair,
         spending_secret: [u8; 32],
@@ -122,9 +106,17 @@ impl WormholeTransaction {
         fee: u64,
         rng: &mut R,
     ) -> Result<Self, &'static str> {
-        // 1. Balance check
-        if input_note.value < output_note.value.checked_add(fee).ok_or("Overflow in balance check")? {
-            return Err("Input note value insufficient to cover output plus fee");
+        // 1. Enforce the same fee and exact-conservation rules at construction
+        // that verify_integrity applies at admission. Do not return a signed
+        // transaction object that is guaranteed to fail protocol validation.
+        if fee < MINIMUM_TX_FEE {
+            return Err("Transaction fee below mandatory protocol minimum");
+        }
+        let expected_input = output_note.value
+            .checked_add(fee)
+            .ok_or("Overflow in balance check")?;
+        if input_note.value != expected_input {
+            return Err("Input value must equal output value plus fee");
         }
 
         // 2. Ownership check
@@ -175,82 +167,28 @@ impl WormholeTransaction {
         Err("Faucet minting is disabled: no secure issuance authority is configured")
     }
 
-    /// Constructs a Zero-Token Hash-for-Gas transaction where network admission is paid
-    /// via micro-PoW instead of token fees. Deducts 0 ONRS from the sender's balance (input == output).
+    /// Hash-for-Gas transaction admission is disabled. The current public
+    /// statement has no dedicated nonce field and the mempool interprets
+    /// `fee` as an actual fee, so encoding the nonce there is not consensus-safe.
     pub fn create_hash_for_gas<R: CryptoRng>(
-        keypair: &MayoKeyPair,
-        spending_secret: [u8; 32],
-        input_note: Note,
-        merkle_proof: MerkleProof,
-        anchor: [u8; 32],
-        output_note: Note,
-        rng: &mut R,
+        _keypair: &MayoKeyPair,
+        _spending_secret: [u8; 32],
+        _input_note: Note,
+        _merkle_proof: MerkleProof,
+        _anchor: [u8; 32],
+        _output_note: Note,
+        _rng: &mut R,
     ) -> Result<Self, &'static str> {
-        if input_note.value != output_note.value {
-            return Err("Hash-for-Gas requires input note value to equal output note value (0 token fee)");
-        }
-        if input_note.owner != keypair.public_key.address() {
-            return Err("Signer does not own the input note");
-        }
-
-        let nullifier = input_note.derive_nullifier(&spending_secret);
-        let output_commitment = output_note.commitment();
-
-        // Solve micro-PoW gas nonce over public inputs (takes ~15ms)
-        let gas_nonce = solve_hash_for_gas(&anchor, &nullifier, &output_commitment);
-
-        let public_inputs = WormholePublicInputs {
-            anchor,
-            nullifier,
-            output_commitment,
-            fee: gas_nonce,
-            flags: FLAG_HASH_FOR_GAS,
-        };
-
-        let signing_digest = public_inputs.signing_digest();
-        let signature = keypair
-            .secret_key
-            .sign_with_rng(rng, &signing_digest)
-            .map_err(|_| "Failed to sign Hash-for-Gas transaction")?;
-
-        Ok(Self {
-            public_inputs,
-            input_note,
-            spending_secret,
-            merkle_proof,
-            output_note,
-            sender_public_key: keypair.public_key.clone(),
-            signature,
-        })
+        Err("Hash-for-Gas admission is disabled: the wire format lacks a dedicated nonce and mempool fee accounting cannot distinguish it from a fee")
     }
 
     /// Verifies all semantic rules and the MAYO-3 signature of this transaction.
     pub fn verify_integrity(&self) -> Result<(), &'static str> {
+        if self.public_inputs.flags & !FLAG_FAUCET_MINT != 0 {
+            return Err("Transaction contains unsupported flag bits");
+        }
         if (self.public_inputs.flags & FLAG_FAUCET_MINT) != 0 {
-            // Rule F1: Must be signed by canonical Faucet Treasury Authority
-            let expected_kp = MayoKeyPair::from_seed(&FAUCET_TREASURY_SEED)?;
-            if self.sender_public_key.address() != expected_kp.public_key.address() {
-                return Err("Unauthorized faucet mint sender address");
-            }
-
-            // Rule F2: Value bounded by testnet rules (1..1000 ONRS)
-            let max_claim = 1_000 * 100_000_000;
-            if self.output_note.value == 0 || self.output_note.value > max_claim {
-                return Err("Faucet claim value exceeds maximum testnet allowance");
-            }
-
-            // Rule F3: Output commitment integrity
-            if self.public_inputs.output_commitment != self.output_note.commitment() {
-                return Err("Public output commitment does not match output note");
-            }
-
-            // Rule F4: Cryptographic MAYO-3 Signature verification
-            let digest = self.public_inputs.signing_digest();
-            if !self.sender_public_key.verify(&digest, &self.signature) {
-                return Err("Invalid MAYO-3 signature for faucet mint");
-            }
-
-            return Ok(());
+            return Err("Faucet minting is disabled: no secure issuance authority is configured");
         }
 
         // Rule 1: Ownership of input note
@@ -299,11 +237,19 @@ impl WormholeTransaction {
         Ok(())
     }
 
+    /// Performs semantic/signature validation and the consensus MTP timelock check.
+    /// Consensus callers should use this combined entry point rather than
+    /// accidentally omitting the separate timelock check.
+    pub fn verify_integrity_at_mtp(&self, median_time_past: u64) -> Result<(), &'static str> {
+        self.verify_integrity()?;
+        self.check_timelock(median_time_past)
+    }
+
     /// Verifies that the input note's consensus timelock has elapsed against the current Median-Time-Past (MTP).
     pub fn check_timelock(&self, median_time_past: u64) -> Result<(), &'static str> {
-        if (self.public_inputs.flags & FLAG_FAUCET_MINT) != 0 {
-            return Ok(());
-        }
+        // Do not let an issuance flag bypass an input-note timelock. Faucet
+        // transactions are disabled, and this helper must remain safe even
+        // when called before the full transaction verifier.
         if self.input_note.unlock_timestamp > 0 && median_time_past < self.input_note.unlock_timestamp {
             return Err("Consensus timelock violation: Input note cannot be spent before unlock_timestamp (MTP < unlock_timestamp)");
         }
@@ -314,7 +260,45 @@ impl WormholeTransaction {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hash_for_gas_verification_fails_closed_without_nonce_field() {
+        let public_inputs = WormholePublicInputs {
+            anchor: [0x11; 32],
+            nullifier: [0x22; 32],
+            output_commitment: [0x33; 32],
+            fee: MINIMUM_TX_FEE,
+            flags: FLAG_HASH_FOR_GAS,
+        };
+        assert!(!verify_hash_for_gas(&public_inputs));
+    }
+
+    #[test]
+    fn hash_for_gas_solver_fails_immediately_while_verification_is_disabled() {
+        assert!(solve_hash_for_gas(&[1; 32], &[2; 32], &[3; 32]).is_err());
+    }
     use crate::merkle::IncrementalMerkleTree;
+
+    #[test]
+    fn test_hash_for_gas_creation_fails_closed_without_nonce_field() {
+        let mut rng = rand::rng();
+        let sender = MayoKeyPair::generate(&mut rng).expect("sender");
+        let mut tree = IncrementalMerkleTree::new();
+        let note = Note::new(sender.public_key.address(), 500_000, [0x31; 32]);
+        let leaf = tree.append(note.commitment());
+        let proof = tree.prove(leaf).expect("proof");
+
+        let result = WormholeTransaction::create_hash_for_gas(
+            &sender,
+            [0x42; 32],
+            note.clone(),
+            proof,
+            tree.root(),
+            note,
+            &mut rng,
+        );
+        assert!(result.is_err());
+    }
 
     #[test]
     fn test_wormhole_tx_lifecycle() {
@@ -357,6 +341,48 @@ mod tests {
         // 5. Verify integrity
         assert!(tx.verify_integrity().is_ok());
 
+        let mut locked_tree = IncrementalMerkleTree::new();
+        let mut locked_note = Note::new(sender_addr, 1_000_000, [0x12; 32]);
+        locked_note.unlock_timestamp = 100;
+        let locked_leaf = locked_tree.append(locked_note.commitment());
+        let locked_anchor = locked_tree.root();
+        let locked_proof = locked_tree.prove(locked_leaf).expect("locked proof");
+        let locked_output = Note::new(recipient_addr, 900_000, [0x24; 32]);
+        let locked_tx = WormholeTransaction::create(
+            &sender_kp,
+            spending_secret,
+            locked_note,
+            locked_proof,
+            locked_anchor,
+            locked_output,
+            fee,
+            &mut rng,
+        ).expect("locked transaction creation");
+        assert!(locked_tx.verify_integrity_at_mtp(99).is_err());
+        assert!(locked_tx.verify_integrity_at_mtp(100).is_ok());
+
+        // The disabled faucet flag must never bypass a note timelock,
+        // even if this helper is invoked before full transaction validation.
+        let mut flagged_timelock_tx = tx.clone();
+        flagged_timelock_tx.input_note.unlock_timestamp = 100;
+        flagged_timelock_tx.public_inputs.flags = FLAG_FAUCET_MINT;
+        assert!(flagged_timelock_tx.check_timelock(99).is_err());
+        assert!(flagged_timelock_tx.check_timelock(100).is_ok());
+
+        // Construction must reject both underpayment and excess input value;
+        // change must be represented by an explicit output note.
+        let excess_output = Note::new(recipient_addr, 899_999, [0x23; 32]);
+        assert!(WormholeTransaction::create(
+            &sender_kp,
+            spending_secret,
+            input_note.clone(),
+            tree.prove(leaf_idx).expect("merkle proof"),
+            anchor,
+            excess_output,
+            fee,
+            &mut rng,
+        ).is_err());
+
         // 6. Hostile check: Tamper with output amount
         let mut hostile_tx = tx.clone();
         hostile_tx.output_note.value = 950_000; // balance cheat
@@ -383,23 +409,19 @@ mod tests {
         let anchor = tree.root();
         let proof = tree.prove(leaf_idx).expect("merkle proof");
 
-        // Hostile spam transaction attempting 0 fee
+        // Hostile spam transaction attempting 0 fee must be rejected by
+        // the constructor, not returned as an invalid signed transaction.
         let output_note = Note::new(recipient_kp.public_key.address(), 500_000, [0x44; 32]);
-
-        let zero_fee_tx = WormholeTransaction::create(
+        assert!(WormholeTransaction::create(
             &sender_kp,
             spending_secret,
             input_note.clone(),
             proof.clone(),
             anchor,
             output_note.clone(),
-            0, // 0 fee!
+            0,
             &mut rng,
-        )
-        .expect("tx creation");
-
-        // Must be rejected by consensus rules
-        assert!(zero_fee_tx.verify_integrity().is_err());
+        ).is_err());
 
         // Compliant transaction paying 0.001 ONRS minimum fee
         let compliant_out = Note::new(recipient_kp.public_key.address(), 400_000, [0x44; 32]);

@@ -327,7 +327,7 @@ mod tests {
             state_root: [1; 32],
             public_inputs: Vec::new(),
             aggregate_proof: vec![0xFF],
-            aggregate_proof_hash: [2; 32],
+            aggregate_proof_hash: *blake3::hash(&[0xFF]).as_bytes(),
             coinbase_reward: 50_000_000_000,
             shielded_coinbase_note: note.clone(),
         };
@@ -337,7 +337,7 @@ mod tests {
         assert_eq!(ver1, 1);
 
         // Solve template 1
-        let solved_block = active_t1.mine_solution(0, 10_000).expect("mine 1");
+        let solved_block = active_t1.mine_solution([1; 32], 0, 10_000).expect("mine 1");
         let submitted = mgr.submit_solution(ver1, solved_block.header.nonce, note.clone());
         assert!(submitted.is_ok());
 

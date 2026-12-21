@@ -200,7 +200,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let mut workers = vec![];
         for t_idx in 0..active_workers {
             let mut header = header_blob.clone();
-            let target = target.clone();
             let hashes = hashes_computed.clone();
             let active = job_active.clone();
             let found = found_nonce.clone();

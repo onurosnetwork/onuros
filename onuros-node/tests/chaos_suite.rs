@@ -1,9 +1,19 @@
 use tempfile::tempdir;
 use onuros_node::block::{Block, BlockHeader};
 use onuros_node::fork_choice::ForkChoiceSelector;
-use onuros_node::mining::INITIAL_TARGET_BITS;
+use onuros_node::mining::{check_pow, INITIAL_TARGET_BITS};
 use onuros_protocol::{CheckpointProof, WormholePublicInputs, WORMHOLE_PUBLIC_INPUT_BYTES};
 use onuros_storage::{decode_block, decode_header, encode_header, WormholeStore, HEADER_SERIALIZED_BYTES};
+
+fn mine_test_header(mut header: BlockHeader) -> BlockHeader {
+    for _ in 0..2_000_000 {
+        if check_pow(&header) {
+            return header;
+        }
+        header.nonce = header.nonce.checked_add(1).expect("test nonce range");
+    }
+    panic!("test header did not meet proof-of-work target");
+}
 
 #[test]
 fn test_wire_parser_fuzz_and_boundary_guards() {
@@ -75,8 +85,7 @@ fn test_network_partition_reorg_and_mempool_nullifier_resurrection() {
         fee: 100,
         flags: 0,
     };
-    let block_1a = Block {
-        header: BlockHeader {
+    let header_1a = mine_test_header(BlockHeader {
             previous_hash: [0; 32],
             height: 1,
             timestamp: 1000,
@@ -85,8 +94,10 @@ fn test_network_partition_reorg_and_mempool_nullifier_resurrection() {
             aggregate_proof_hash: [1; 32],
             coinbase_commitment: [0u8; 32],
             target_bits: INITIAL_TARGET_BITS,
-            nonce: 10,
-        },
+            nonce: 0,
+        });
+    let block_1a = Block {
+        header: header_1a,
         public_inputs: vec![pi_a],
         aggregate_proof: vec![0x1A; 50],
     };
@@ -97,8 +108,7 @@ fn test_network_partition_reorg_and_mempool_nullifier_resurrection() {
     let mut branch_b_blocks = Vec::new();
     let mut prev_hash = [0u8; 32];
     for h in 1..=3 {
-        let b = Block {
-            header: BlockHeader {
+        let mined_header = mine_test_header(BlockHeader {
                 previous_hash: prev_hash,
                 height: h,
                 timestamp: 1000 + h * 10,
@@ -107,8 +117,10 @@ fn test_network_partition_reorg_and_mempool_nullifier_resurrection() {
                 aggregate_proof_hash: [(h as u8); 32],
             coinbase_commitment: [0u8; 32],
                 target_bits: INITIAL_TARGET_BITS,
-                nonce: h + 100,
-            },
+                nonce: 0,
+            });
+        let b = Block {
+            header: mined_header,
             public_inputs: Vec::new(),
             aggregate_proof: vec![0x2B; 50],
         };

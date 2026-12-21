@@ -1219,14 +1219,12 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "blake3",
- "futures",
  "hex",
  "mayo-core",
  "onuros-circuit",
  "onuros-node",
  "onuros-protocol",
  "onuros-storage",
- "onuros-wallet",
  "p3-field",
  "p3-koala-bear",
  "parking_lot",
@@ -1238,6 +1236,7 @@ dependencies = [
  "tower",
  "tracing",
  "tracing-subscriber",
+ "zeroize",
 ]
 
 [[package]]

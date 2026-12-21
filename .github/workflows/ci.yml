@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Workspace tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out Onuros
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          path: onuros
+
+      - name: Check out MAYO dependency
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          repository: onurosnetwork/onuros-mayo
+          # Pin the audited MAYO wrapper revision; a moving branch makes builds non-reproducible.
+          ref: 84761ac4bef9baea04493c9760a0d499cbd4e851
+          path: onuros-mayo
+
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # stable 1.100.1
+        with:
+          toolchain: stable
+          components: rustfmt, clippy
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: onuros -> target
+
+      - name: Run workspace tests
+        working-directory: onuros
+        run: |
+          cargo metadata --format-version 1 > /dev/null
+          git diff -- Cargo.lock
+          cargo test --workspace --locked
+
+      - name: Run Clippy
+        working-directory: onuros
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings

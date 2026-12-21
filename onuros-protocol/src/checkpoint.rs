@@ -35,31 +35,14 @@ impl CheckpointProof {
 
     /// Verifies the recursive checkpoint proof.
     pub fn verify_checkpoint(&self) -> Result<(), &'static str> {
-        if self.start_height >= self.end_height {
-            return Err("Checkpoint range invalid: start_height must be less than end_height");
-        }
-
-        let magic_len = CHECKPOINT_PROOF_MAGIC.len();
-        if self.recursive_proof_bytes.len() < magic_len + 32 {
-            return Err("Recursive checkpoint proof payload too short");
-        }
-
-        if &self.recursive_proof_bytes[0..magic_len] != CHECKPOINT_PROOF_MAGIC {
-            return Err("Invalid recursive checkpoint proof magic header");
-        }
-
-        let statement = self.statement_hash();
-        let mut expected_commitment = [0u8; 32];
-        expected_commitment.copy_from_slice(&self.recursive_proof_bytes[magic_len..magic_len + 32]);
-
-        if statement != expected_commitment {
-            return Err("Recursive proof commitment does not match checkpoint statement");
-        }
-
-        Ok(())
+        // A magic header and a hash of attacker-controlled statement fields are
+        // not a proof of valid state transitions. Keep checkpoint trust disabled
+        // until the canonical recursive STARK verifier is implemented.
+        Err("Recursive checkpoint verification is unavailable: no sound proof verifier is implemented")
     }
 
-    /// Creates a verified checkpoint proof for a block range.
+    /// Creates a synthetic checkpoint fixture for tests and serialization only.
+    /// The generated placeholder bytes are not a STARK proof and are never verifiable.
     pub fn create(
         start_height: u64,
         end_height: u64,
@@ -94,12 +77,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_checkpoint_proof_verification() {
+    fn synthetic_checkpoint_fixture_never_verifies_as_consensus_proof() {
         let cp = CheckpointProof::create(0, 10_000, [0x11; 32], [0x99; 32], [0xAA; 32], 500_000);
-        assert!(cp.verify_checkpoint().is_ok());
+        assert!(cp.verify_checkpoint().is_err());
 
-        // Tamper with final state root
-        let mut tampered = cp.clone();
+        // Changing any statement field cannot turn placeholder bytes into a proof.
+        let mut tampered = cp;
         tampered.final_state_root[0] ^= 0xFF;
         assert!(tampered.verify_checkpoint().is_err());
     }

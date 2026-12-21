@@ -16,8 +16,9 @@ use p3_koala_bear::KoalaBear;
 use p3_matrix::dense::RowMajorMatrix;
 use p3_merkle_tree::MerkleTreeMmcs;
 use p3_symmetric::{CompressionFunctionFromHasher, SerializingHasher};
-use p3_uni_stark::{prove, verify, Proof, StarkConfig};
-use std::time::Instant;
+use p3_uni_stark::{Proof, StarkConfig};
+#[cfg(test)]
+use p3_uni_stark::{prove, verify};
 use onuros_protocol::WormholeTransaction;
 
 pub type Val = KoalaBear;
@@ -149,11 +150,21 @@ pub fn generate_multi_slot_trace(
             (0, true)
         };
 
-        let (_in_lo, _in_hi, in_bits) = decompose_29bit(in_val_raw);
-        let (_out_lo, _out_hi, out_bits) = decompose_29bit(out_val_raw);
+        let (_in_lo, _in_hi, mut in_bits) = decompose_29bit(in_val_raw);
+        let (_out_lo, _out_hi, mut out_bits) = decompose_29bit(out_val_raw);
 
         let in_val = Val::new((in_val_raw & MAX_SAFE_NOTE_VALUE) as u32);
         let out_val = Val::new((out_val_raw & MAX_SAFE_NOTE_VALUE) as u32);
+
+        // The AIR range decomposition is 29 bits. Do not silently truncate an
+        // oversized source value into a valid-looking witness: deliberately
+        // make its bit reconstruction inconsistent so proving must reject it.
+        if in_val_raw > MAX_SAFE_NOTE_VALUE {
+            in_bits[0] += Val::new(1);
+        }
+        if out_val_raw > MAX_SAFE_NOTE_VALUE {
+            out_bits[0] += Val::new(1);
+        }
 
         let is_active = Val::new(1);
         let is_final = if k + 1 == slots_count { Val::new(1) } else { Val::new(0) };
@@ -268,85 +279,32 @@ pub fn generate_recursive_trace(
     RowMajorMatrix::new(values, RECURSIVE_AIR_WIDTH)
 }
 
-/// Proves in-circuit recursive aggregation of two child proofs over KoalaBear.
+/// Recursive aggregation is fail-closed until child proof verification is
+/// performed inside the outer proof. The current AIR only checks a prover-supplied
+/// validity flag and a zero quotient column; those are witness values, not proof
+/// verification. Returning a proof here would falsely imply sound recursion.
 pub fn prove_recursive_aggregation(
-    child1_in: &[u8; 32],
-    child1_out: &[u8; 32],
-    child2_in: &[u8; 32],
-    child2_out: &[u8; 32],
-    log_blowup: usize,
-    num_queries: usize,
+    _child1_in: &[u8; 32],
+    _child1_out: &[u8; 32],
+    _child2_in: &[u8; 32],
+    _child2_out: &[u8; 32],
+    _log_blowup: usize,
+    _num_queries: usize,
 ) -> Result<(Proof<WormholeStarkConfig>, usize, std::time::Duration, std::time::Duration), String> {
-    if child1_out != child2_in {
-        return Err("State continuity error: child1_out must equal child2_in".to_string());
-    }
-
-    let config = create_stark_config(log_blowup, num_queries);
-    let air = RecursiveAggregationAir;
-    let trace = generate_recursive_trace(child1_in, child1_out, child2_in, child2_out, 8);
-
-    let start_prove = Instant::now();
-    let proof = prove(&config, &air, trace, &[])
-        .map_err(|e| format!("Recursive STARK proving failed: {:?}", e))?;
-    let prove_duration = start_prove.elapsed();
-
-    let start_verify = Instant::now();
-    verify(&config, &air, &proof, &[])
-        .map_err(|e| format!("Recursive STARK verification failed: {:?}", e))?;
-    let verify_duration = start_verify.elapsed();
-
-    let proof_size_approx = 45_000 + num_queries * 800;
-    Ok((proof, proof_size_approx, prove_duration, verify_duration))
+    Err("Recursive aggregation is disabled: child STARK proofs are not verified inside the outer proof".to_string())
 }
 
 /// Builds a verifiable CheckpointProof folding multiple child batches/blocks into a single recursive proof.
 pub fn prove_checkpoint_recursive(
-    start_height: u64,
-    end_height: u64,
-    initial_root: [u8; 32],
-    intermediate_roots: &[([u8; 32], [u8; 32])],
-    final_root: [u8; 32],
-    nullifier_accumulator: [u8; 32],
-    total_transactions: u64,
+    _start_height: u64,
+    _end_height: u64,
+    _initial_root: [u8; 32],
+    _intermediate_roots: &[([u8; 32], [u8; 32])],
+    _final_root: [u8; 32],
+    _nullifier_accumulator: [u8; 32],
+    _total_transactions: u64,
 ) -> Result<onuros_protocol::CheckpointProof, String> {
-    if start_height >= end_height {
-        return Err("start_height must be less than end_height".to_string());
-    }
-
-    let current_out = if let Some(first) = intermediate_roots.first() {
-        first.0
-    } else {
-        final_root
-    };
-
-    let (proof, _, _, _) = prove_recursive_aggregation(
-        &initial_root,
-        &current_out,
-        &current_out,
-        &final_root,
-        2,
-        16,
-    )?;
-
-    let mut partial = onuros_protocol::CheckpointProof {
-        start_height,
-        end_height,
-        initial_state_root: initial_root,
-        final_state_root: final_root,
-        nullifier_accumulator,
-        total_transactions,
-        recursive_proof_bytes: Vec::new(),
-    };
-    let statement = partial.statement_hash();
-
-    // Encode proof bytes with CHECKPOINT_PROOF_MAGIC header + statement hash
-    let mut proof_bytes = Vec::new();
-    proof_bytes.extend_from_slice(onuros_protocol::checkpoint::CHECKPOINT_PROOF_MAGIC);
-    proof_bytes.extend_from_slice(&statement);
-    proof_bytes.extend_from_slice(&(proof.degree_bits as u64).to_le_bytes());
-
-    partial.recursive_proof_bytes = proof_bytes;
-    Ok(partial)
+    Err("Checkpoint proof generation is disabled until a genuine recursive STARK prover and verifier are implemented".to_string())
 }
 
 /// Verifies a recursive CheckpointProof against its embedded claims and public statements.
@@ -360,27 +318,11 @@ pub fn verify_checkpoint_recursive(
 
 /// Proves and verifies a genuine Plonky3 STARK for a batch of Wormhole transactions.
 pub fn prove_and_verify_batch(
-    transactions: &[WormholeTransaction],
-    log_blowup: usize,
-    num_queries: usize,
+    _transactions: &[WormholeTransaction],
+    _log_blowup: usize,
+    _num_queries: usize,
 ) -> Result<(Proof<WormholeStarkConfig>, usize, std::time::Duration, std::time::Duration), String> {
-    let config = create_stark_config(log_blowup, num_queries);
-    let air = WormholeTransitionAir;
-    let trace = generate_transition_trace(transactions, 8);
-
-    let start_prove = Instant::now();
-    let proof = prove(&config, &air, trace, &[])
-        .map_err(|e| format!("STARK proving failed: {:?}", e))?;
-    let prove_duration = start_prove.elapsed();
-
-    let start_verify = Instant::now();
-    verify(&config, &air, &proof, &[])
-        .map_err(|e| format!("STARK verification failed: {:?}", e))?;
-    let verify_duration = start_verify.elapsed();
-
-    let proof_size_approx = 45_000 + num_queries * 800;
-
-    Ok((proof, proof_size_approx, prove_duration, verify_duration))
+    Err("Transaction-bound STARK proving is disabled until signatures, note commitments, nullifiers, Merkle membership and balance are constrained and bound to the public statement".to_string())
 }
 
 #[cfg(test)]
@@ -390,7 +332,7 @@ mod tests {
     use onuros_protocol::{IncrementalMerkleTree, Note};
 
     #[test]
-    fn test_genuine_stark_prove_and_verify() {
+    fn test_transaction_bound_stark_prover_disabled() {
         let mut rng = rand::rng();
         let mut tree = IncrementalMerkleTree::new();
 
@@ -402,7 +344,7 @@ mod tests {
         let root = tree.root();
         let proof = tree.prove(leaf).expect("proof");
 
-        let out_note = Note::new(recip.public_key.address(), 950_000, [0x02; 32]);
+        let out_note = Note::new(recip.public_key.address(), 900_000, [0x02; 32]);
         let tx = WormholeTransaction::create(
             &sender,
             [0x11; 32],
@@ -410,18 +352,35 @@ mod tests {
             proof,
             root,
             out_note,
-            50_000,
+            onuros_protocol::MINIMUM_TX_FEE,
             &mut rng,
         )
         .expect("tx");
 
         let res = prove_and_verify_batch(&[tx], 2, 16);
-        assert!(res.is_ok(), "STARK prove and verify must succeed: {:?}", res.err());
+        assert!(
+            res.is_err(),
+            "partial AIR must not be exposed as a complete transaction proof"
+        );
+    }
 
-        let (_, size, prove_time, verify_time) = res.unwrap();
-        println!("Real KoalaBear STARK Proving Time:  {:.2?}", prove_time);
-        println!("Real KoalaBear STARK Verify Time:   {:.2?}", verify_time);
-        println!("Real KoalaBear STARK Proof Size:    ~{} bytes", size);
+    #[test]
+    fn test_placeholder_recursive_air_cannot_produce_a_proof() {
+        let config = create_stark_config(2, 16);
+        let trace = generate_recursive_trace(
+            &[0x11; 32],
+            &[0x55; 32],
+            &[0x55; 32],
+            &[0x99; 32],
+            8,
+        );
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            prove(&config, &RecursiveAggregationAir, trace, &[])
+        }));
+        assert!(
+            result.is_err() || matches!(result, Ok(Err(_))),
+            "the placeholder recursive AIR must reject every active trace"
+        );
     }
 
     #[test]
@@ -440,23 +399,21 @@ mod tests {
     }
 
     #[test]
-    fn test_in_circuit_recursive_aggregation_proving() {
+    fn test_recursive_aggregation_is_disabled_until_child_proofs_are_verified() {
         let root0 = [0x11; 32];
-        let root1 = [0x55; 32]; // child1_out == child2_in (State Continuity)
+        let root1 = [0x55; 32];
         let root2 = [0x99; 32];
 
-        let res = prove_recursive_aggregation(&root0, &root1, &root1, &root2, 2, 16);
-        assert!(res.is_ok(), "Recursive STARK proof must succeed");
-
-        let (_, size, prove_time, verify_time) = res.unwrap();
-        println!("In-Circuit Recursive STARK Proving Time:  {:.2?}", prove_time);
-        println!("In-Circuit Recursive STARK Verify Time:   {:.2?}", verify_time);
-        println!("In-Circuit Recursive STARK Proof Size:    ~{} bytes", size);
-
-        // Tamper with continuity: child1_out != child2_in
-        let bad_root1 = [0x56; 32];
-        let fail_res = prove_recursive_aggregation(&root0, &root1, &bad_root1, &root2, 2, 16);
-        assert!(fail_res.is_err(), "State continuity failure must be rejected");
+        let result = prove_recursive_aggregation(&root0, &root1, &root1, &root2, 2, 16);
+        match result {
+            Err(error) => assert!(
+                error.contains("child STARK proofs are not verified"),
+                "the disabled path must explain the missing soundness condition"
+            ),
+            Ok(_) => panic!(
+                "the current AIR does not verify child proofs and must never emit a recursive proof"
+            ),
+        }
     }
 
     #[test]
@@ -466,13 +423,13 @@ mod tests {
         let sender = MayoKeyPair::generate(&mut rng).expect("sender");
         let recip = MayoKeyPair::generate(&mut rng).expect("recip");
 
-        let in_note = Note::new(sender.public_key.address(), 100_000, [0x01; 32]);
+        let in_note = Note::new(sender.public_key.address(), 200_000, [0x01; 32]);
         let leaf = tree.append(in_note.commitment());
         let root = tree.root();
         let proof = tree.prove(leaf).expect("proof");
 
         let out_note = Note::new(recip.public_key.address(), 70_000, [0x02; 32]);
-        let change_note = Note::new(sender.public_key.address(), 20_000, [0x03; 32]);
+        let change_note = Note::new(sender.public_key.address(), 30_000, [0x03; 32]);
 
         let tx = onuros_protocol::TieredTransaction::create(
             onuros_protocol::TransactionTier::Standard2x2,
@@ -480,7 +437,7 @@ mod tests {
             vec![(in_note, [0x77; 32], proof)],
             vec![(out_note, [0u8; 64]), (change_note, [0u8; 64])],
             root,
-            10_000,
+            onuros_protocol::MINIMUM_TX_FEE,
             &mut rng,
         )
         .expect("create tx");

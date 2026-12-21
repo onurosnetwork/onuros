@@ -59,14 +59,9 @@ async fn test_wan_high_concurrency_stress_and_soundness() {
     let db_path = dir.path().join("wan_node.redb");
     let store = WormholeStore::open(&db_path).expect("open store");
     let mempool = Arc::new(Mempool::new());
-    let (ws_sender, _) = broadcast::channel::<WsNotification>(100);
+    let (_ws_sender, _) = broadcast::channel::<WsNotification>(100);
 
-    let state = AppState {
-        store: store.clone(),
-        mempool,
-        ws_sender,
-        address_notes: Arc::new(parking_lot::RwLock::new(std::collections::HashMap::new())),
-    };
+    let state = AppState::new_test(store.clone(), mempool);
 
     let app = create_router(state);
     let wan = SimulatedWanChannel::new(5, 10, 5); // 5ms latency + 10ms jitter, 5% drop
@@ -82,15 +77,15 @@ async fn test_wan_high_concurrency_stress_and_soundness() {
         target_bits: 0x207fffff,
         state_root: [0; 32],
         public_inputs: Vec::new(),
-        aggregate_proof: vec![0],
-        aggregate_proof_hash: [0; 32],
+        aggregate_proof: Vec::new(),
+        aggregate_proof_hash: *blake3::hash(&[]).as_bytes(),
         coinbase_reward: 50,
         shielded_coinbase_note: Note::new(mayo_core::MayoAddress([0; 32]), 50, [0; 32]),
     };
     template_mgr.update_template(t0.clone());
 
     let (v0, work0) = template_mgr.get_active_work().unwrap();
-    let solved_old = work0.mine_solution(0, 10_000).unwrap();
+    let solved_old = work0.mine_solution([0; 32], 0, 10_000).unwrap();
 
     // Spawn 8 concurrent miner tasks
     let mut handles = Vec::new();
@@ -102,7 +97,7 @@ async fn test_wan_high_concurrency_stress_and_soundness() {
             t.height = 2 + i;
             mgr.update_template(t);
             let (v, work) = mgr.get_active_work().unwrap();
-            let _ = work.mine_solution(0, 1_000);
+            let _ = work.mine_solution([0; 32], 0, 1_000);
             v
         }));
     }
@@ -111,7 +106,7 @@ async fn test_wan_high_concurrency_stress_and_soundness() {
     }
 
     // Attempt submitting solution for superseded version 0: MUST be rejected
-    let stale_res = template_mgr.submit_solution(v0, solved_old.header.nonce);
+    let stale_res = template_mgr.submit_solution(v0, solved_old.header.nonce, Note::new(mayo_core::MayoAddress([0; 32]), 50, [0; 32]));
     assert!(stale_res.is_err(), "Superseded template solution must be rejected under rapid turnover");
 
     // =========================================================================
@@ -167,9 +162,15 @@ async fn test_wan_high_concurrency_stress_and_soundness() {
     }
 
     for h in scan_handles {
-        if let Ok(Some(status)) = h.await {
-            assert_eq!(status, StatusCode::OK);
-        }
+        let status = h
+            .await
+            .expect("fuzzy scan request task must not panic")
+            .expect("fuzzy scan request must produce an HTTP response");
+        assert_eq!(
+            status,
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Fuzzy note scanning must fail closed until authenticated scan tags are committed by consensus"
+        );
     }
 
     // =========================================================================
@@ -191,6 +192,7 @@ async fn test_wan_high_concurrency_stress_and_soundness() {
             state_root: [1; 32],
             transactions_count: 1,
             aggregate_proof_hash: [1; 32],
+            coinbase_commitment: [0; 32],
             target_bits: INITIAL_TARGET_BITS,
             nonce: 10,
         },
@@ -235,6 +237,7 @@ async fn test_wan_high_concurrency_stress_and_soundness() {
                     state_root: [(h as u8); 32],
                     transactions_count: 0,
                     aggregate_proof_hash: [(h as u8); 32],
+                    coinbase_commitment: [0; 32],
                     target_bits: INITIAL_TARGET_BITS,
                     nonce: h * 10,
                 },

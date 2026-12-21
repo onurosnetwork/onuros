@@ -83,11 +83,16 @@ pub async fn handle_p2p_connection(
         }
     };
 
-    let _ = network.peer_manager.update_peer(&peer_addr, peer_height, peer_hash);
+    network
+        .peer_manager
+        .update_peer(&peer_addr, peer_height, peer_hash)
+        .map_err(|error| std::io::Error::new(std::io::ErrorKind::PermissionDenied, error))?;
 
     // 3. Register Outbound Channel
     let (outbound_tx, mut outbound_rx) = mpsc::unbounded_channel::<P2pMessage>();
-    let _ = network.register_peer(&peer_addr, outbound_tx.clone());
+    network
+        .register_peer(&peer_addr, outbound_tx.clone())
+        .map_err(|error| std::io::Error::new(std::io::ErrorKind::PermissionDenied, error))?;
 
     // 4. Initial Block Sync: If peer is ahead, request missing blocks
     if peer_height > local_tip.0 {
@@ -114,7 +119,10 @@ pub async fn handle_p2p_connection(
                 start_height,
                 max_count,
             } => {
-                let blocks = on_get_blocks(start_height, max_count);
+                // A remote peer cannot force an unbounded storage query or response.
+                let bounded_count = max_count.min(500);
+                let mut blocks = on_get_blocks(start_height, bounded_count);
+                blocks.truncate(bounded_count as usize);
                 let resp = P2pMessage::BlocksResponse {
                     blocks_payload: blocks,
                 };
@@ -143,6 +151,7 @@ pub async fn handle_p2p_connection(
     }
 
     writer_handle.abort();
+    network.unregister_peer(&peer_addr);
     Ok(())
 }
 
