@@ -54,26 +54,16 @@ pub fn verify_hash_for_gas(_public_inputs: &WormholePublicInputs) -> bool {
     false
 }
 
-/// Solves the micro-PoW gas_nonce for a zero-token Hash-for-Gas transaction.
+/// Hash-for-Gas solving is disabled until the canonical transaction statement
+/// includes a dedicated nonce that is bound into the transaction proof.
+/// Returning an error prevents callers from spending unbounded CPU on a nonce
+/// that the consensus verifier cannot currently accept.
 pub fn solve_hash_for_gas(
-    anchor: &[u8; 32],
-    nullifier: &[u8; 32],
-    output_commitment: &[u8; 32],
-) -> u64 {
-    let target = bits_to_target_threshold(HASH_FOR_GAS_TARGET_BITS);
-    let mut nonce = 0u64;
-    loop {
-        let mut hasher = blake3::Hasher::new();
-        hasher.update(b"ONRS_HASH_FOR_GAS_V1");
-        hasher.update(anchor);
-        hasher.update(nullifier);
-        hasher.update(output_commitment);
-        hasher.update(&nonce.to_le_bytes());
-        if hasher.finalize().as_bytes() <= &target {
-            return nonce;
-        }
-        nonce += 1;
-    }
+    _anchor: &[u8; 32],
+    _nullifier: &[u8; 32],
+    _output_commitment: &[u8; 32],
+) -> Result<u64, &'static str> {
+    Err("Hash-for-Gas is disabled until a dedicated nonce is added to canonical transaction public inputs")
 }
 
 /// Full off-chain private transaction witness for a Wormhole transfer.
@@ -273,6 +263,11 @@ mod tests {
             flags: FLAG_HASH_FOR_GAS,
         };
         assert!(!verify_hash_for_gas(&public_inputs));
+    }
+
+    #[test]
+    fn hash_for_gas_solver_fails_immediately_while_verification_is_disabled() {
+        assert!(solve_hash_for_gas(&[1; 32], &[2; 32], &[3; 32]).is_err());
     }
     use crate::merkle::IncrementalMerkleTree;
 
