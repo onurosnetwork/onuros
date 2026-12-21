@@ -180,7 +180,7 @@ impl WormholeStore {
             let mut nullifiers_tab = write_tx.open_table(NULLIFIERS_TABLE)?;
             let mut leaves_tab = write_tx.open_table(NOTE_LEAVES_TABLE)?;
             let mut commitment_index = write_tx.open_table(NOTE_COMMITMENT_INDEX)?;
-            let mut coinbase_tab = write_tx.open_table(COINBASE_TABLE)?
+            let mut coinbase_tab = write_tx.open_table(COINBASE_TABLE)?;
             let mut filters_tab = write_tx.open_table(COMPACT_FILTERS_TABLE)?;
             let mut nodes_tab = write_tx.open_table(MERKLE_NODES_TABLE)?;
             let mut undo_tab = write_tx.open_table(UNDO_TABLE)?;
@@ -1125,9 +1125,12 @@ impl WormholeStore {
         let index = read_tx.open_table(NOTE_COMMITMENT_INDEX)?;
         let start = encode_commitment_index_key(commitment, 0);
         let end = encode_commitment_index_key(commitment, u64::MAX);
-        let mut matches = index.range(start..=end)?;
+        let mut matches = index.range(&start..=&end)?;
         let leaf_index = match matches.next() {
-            Some(entry) => entry?.value(),
+            Some(entry) => {
+                let (_key, value) = entry?;
+                *value.value()
+            }
             None => return Ok(None),
         };
         let leaves = read_tx.open_table(NOTE_LEAVES_TABLE)?;
