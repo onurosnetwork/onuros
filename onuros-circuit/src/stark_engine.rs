@@ -16,7 +16,9 @@ use p3_koala_bear::KoalaBear;
 use p3_matrix::dense::RowMajorMatrix;
 use p3_merkle_tree::MerkleTreeMmcs;
 use p3_symmetric::{CompressionFunctionFromHasher, SerializingHasher};
-use p3_uni_stark::{prove, verify, Proof, StarkConfig};
+use p3_uni_stark::{Proof, StarkConfig};
+#[cfg(test)]
+use p3_uni_stark::{prove, verify};
 use onuros_protocol::WormholeTransaction;
 
 pub type Val = KoalaBear;
