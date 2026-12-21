@@ -182,6 +182,39 @@ mod tests {
     use onuros_protocol::WormholePublicInputs;
 
     #[test]
+    fn coin_selection_rejects_duplicate_leaf_indices() {
+        let first = TrackedNote::new(100, [0x01; 32], [0x02; 32], 5);
+        let duplicate = TrackedNote::new(200, [0x03; 32], [0x04; 32], 5);
+        assert!(matches!(
+            select_coins(&[first, duplicate], 1, 0, 2),
+            Err("Duplicate wallet input leaf index")
+        ));
+    }
+
+    #[test]
+    fn multi_transfer_rejects_duplicate_commitments_with_different_leaf_indices() {
+        let mut rng = rand::rng();
+        let account = WalletAccount::from_seed(crate::vault::MasterSeed::from_bytes([0x73; 32]))
+            .expect("account");
+        let recipient = MayoKeyPair::generate(&mut rng).expect("recipient");
+        let store = WormholeStore::open_ephemeral().expect("store");
+        let mut wallet_state = WalletState::new();
+        wallet_state.add_note(TrackedNote::new(500, [0x15; 32], [0x25; 32], 1));
+        wallet_state.add_note(TrackedNote::new(500, [0x15; 32], [0x26; 32], 2));
+
+        let result = build_tiered_transfer(
+            &account,
+            &mut wallet_state,
+            &store,
+            &[(recipient.public_key.address(), 100, [0u8; 64])],
+            MINIMUM_TX_FEE,
+            &mut rng,
+        );
+
+        assert!(matches!(result, Err("Duplicate wallet note commitment")));
+    }
+
+    #[test]
     fn coin_selection_rejects_zero_input_capacity() {
         let note = TrackedNote::new(100, [0x01; 32], [0x02; 32], 0);
         assert!(matches!(
