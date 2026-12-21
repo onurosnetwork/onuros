@@ -239,9 +239,9 @@ impl WormholeTransaction {
 
     /// Verifies that the input note's consensus timelock has elapsed against the current Median-Time-Past (MTP).
     pub fn check_timelock(&self, median_time_past: u64) -> Result<(), &'static str> {
-        if (self.public_inputs.flags & FLAG_FAUCET_MINT) != 0 {
-            return Ok(());
-        }
+        // Do not let an issuance flag bypass an input-note timelock. Faucet
+        // transactions are disabled, and this helper must remain safe even
+        // when called before the full transaction verifier.
         if self.input_note.unlock_timestamp > 0 && median_time_past < self.input_note.unlock_timestamp {
             return Err("Consensus timelock violation: Input note cannot be spent before unlock_timestamp (MTP < unlock_timestamp)");
         }
@@ -332,6 +332,14 @@ mod tests {
 
         // 5. Verify integrity
         assert!(tx.verify_integrity().is_ok());
+
+        // The disabled faucet flag must never bypass a note timelock,
+        // even if this helper is invoked before full transaction validation.
+        let mut flagged_timelock_tx = tx.clone();
+        flagged_timelock_tx.input_note.unlock_timestamp = 100;
+        flagged_timelock_tx.public_inputs.flags = FLAG_FAUCET_MINT;
+        assert!(flagged_timelock_tx.check_timelock(99).is_err());
+        assert!(flagged_timelock_tx.check_timelock(100).is_ok());
 
         // Construction must reject both underpayment and excess input value;
         // change must be represented by an explicit output note.
