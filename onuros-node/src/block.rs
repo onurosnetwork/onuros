@@ -36,9 +36,10 @@ impl BlockHeader {
 
 /// Block payload data model: a header, public inputs, and proof bytes.
 ///
-/// This structure alone does not establish consensus validity. Callers must use
-/// the daemon's full consensus-admission boundary before persisting or relaying it;
-/// placeholder or unverified proof bytes are not evidence of a valid block.
+/// This structure alone does not establish consensus validity. No complete
+/// canonical consensus-admission boundary is implemented on this branch, and
+/// production block import/relay remains disabled. Placeholder or unverified
+/// proof bytes are not evidence of a valid block.
 #[derive(Clone, Debug)]
 pub struct Block {
     pub header: BlockHeader,
