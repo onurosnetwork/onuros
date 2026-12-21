@@ -46,20 +46,12 @@ pub fn bits_to_target_threshold(bits: u32) -> [u8; 32] {
     target
 }
 
-/// Verifies whether a transaction's micro-PoW gas_nonce satisfies the Hash-for-Gas difficulty threshold.
-pub fn verify_hash_for_gas(public_inputs: &WormholePublicInputs) -> bool {
-    if (public_inputs.flags & FLAG_HASH_FOR_GAS) == 0 {
-        return false;
-    }
-    let mut hasher = blake3::Hasher::new();
-    hasher.update(b"ONRS_HASH_FOR_GAS_V1");
-    hasher.update(&public_inputs.anchor);
-    hasher.update(&public_inputs.nullifier);
-    hasher.update(&public_inputs.output_commitment);
-    hasher.update(&public_inputs.fee.to_le_bytes());
-    let hash = hasher.finalize();
-    let target = bits_to_target_threshold(HASH_FOR_GAS_TARGET_BITS);
-    hash.as_bytes() <= &target
+/// Hash-for-Gas verification is disabled until the canonical transaction
+/// statement carries a dedicated nonce that is included in both the solver's
+/// and verifier's hash preimage. The legacy public inputs have no such field;
+/// interpreting the fee as a nonce would create a consensus ambiguity.
+pub fn verify_hash_for_gas(_public_inputs: &WormholePublicInputs) -> bool {
+    false
 }
 
 /// Solves the micro-PoW gas_nonce for a zero-token Hash-for-Gas transaction.
@@ -270,6 +262,18 @@ impl WormholeTransaction {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hash_for_gas_verification_fails_closed_without_nonce_field() {
+        let public_inputs = WormholePublicInputs {
+            anchor: [0x11; 32],
+            nullifier: [0x22; 32],
+            output_commitment: [0x33; 32],
+            fee: MINIMUM_TX_FEE,
+            flags: FLAG_HASH_FOR_GAS,
+        };
+        assert!(!verify_hash_for_gas(&public_inputs));
+    }
     use crate::merkle::IncrementalMerkleTree;
 
     #[test]
