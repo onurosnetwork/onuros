@@ -20,14 +20,23 @@ pub fn create_transfer<R: CryptoRng + Rng>(
     // 1. Total cost check
     let required = amount.checked_add(fee).ok_or("Amount + fee overflow")?;
 
-    // 2. Select funding note
+    // 2. This transaction format has one output and no change output.
+    // Select an exact-value input so the requested amount and fee conserve
+    // value without relying on a later constructor error.
     let tracked = wallet_state
         .notes
         .iter()
-        .find(|n| !n.is_spent && n.value >= required)
-        .ok_or("No unspent note with sufficient balance found")?;
+        .find(|n| !n.is_spent && n.value == required)
+        .ok_or("No unspent note exactly matching amount plus fee")?;
 
     let (input_note, spending_secret) = tracked.to_note(account.address())?;
+    let nullifier = input_note.derive_nullifier(&spending_secret);
+    if store
+        .is_nullifier_spent(&nullifier)
+        .map_err(|_| "Failed to check input note spend status")?
+    {
+        return Err("Selected input note is already spent");
+    }
 
     // 3. Fetch state anchor and Merkle membership proof from persistent storage
     let anchor = store
@@ -82,7 +91,14 @@ pub fn create_gasless_transfer<R: CryptoRng + Rng>(
         .find(|n| !n.is_spent && n.value == required_input)
         .ok_or("No unspent note exactly matching amount plus minimum fee")?;
 
-    let (input_note, spending_secret) = tracked.to_note(account.address())?;
+    let (input_note, spending_secret) = tracked.to_note(account.address())?
+    let nullifier = input_note.derive_nullifier(&spending_secret);
+    if store
+        .is_nullifier_spent(&nullifier)
+        .map_err(|_| "Failed to check input note spend status")?
+    {
+        return Err("Selected input note is already spent");
+    };
 
     // 2. Fetch state anchor and Merkle membership proof from persistent storage
     let anchor = store
