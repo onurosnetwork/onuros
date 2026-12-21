@@ -70,13 +70,17 @@ pub fn create_gasless_transfer<R: CryptoRng + Rng>(
     amount: u64,
     rng: &mut R,
 ) -> Result<WormholeTransaction, &'static str> {
-    // 1. Select funding note
+    // 1. Select an exact-value funding note. This transaction format has
+    // one output and no change output, so accepting a larger note would silently
+    // transfer the entire remainder rather than the requested amount.
+    let required_input = amount
+        .checked_add(onuros_protocol::MINIMUM_TX_FEE)
+        .ok_or("Amount + fee overflow")?;
     let tracked = wallet_state
         .notes
         .iter()
-        .find(|n| !n.is_spent && n.value == amount)
-        .or_else(|| wallet_state.notes.iter().find(|n| !n.is_spent && n.value >= amount))
-        .ok_or("No unspent note with sufficient balance found")?;
+        .find(|n| !n.is_spent && n.value == required_input)
+        .ok_or("No unspent note exactly matching amount plus minimum fee")?;
 
     let (input_note, spending_secret) = tracked.to_note(account.address())?;
 
