@@ -39,12 +39,14 @@ pub fn create_transfer<R: CryptoRng + Rng>(
     }
 
     // 3. Fetch state anchor and Merkle membership proof from persistent storage
-    let anchor = store
-        .get_state_root()
-        .map_err(|_| "Failed to query state root from storage")?;
-    let merkle_proof = store
-        .get_merkle_proof(tracked.leaf_index)
-        .map_err(|_| "Failed to fetch Merkle proof from storage")?;
+    let (merkle_proof, anchor) = store
+        .get_merkle_proof_with_root(tracked.leaf_index)
+        .map_err(|_| "Failed to fetch Merkle proof and anchor from storage")?;
+    if merkle_proof.leaf_index != tracked.leaf_index
+        || !merkle_proof.verify(&input_note.commitment(), &anchor)
+    {
+        return Err("Stored Merkle proof does not match selected input note");
+    }
 
     // 4. Form output note for recipient
     let mut out_blinding = [0u8; 32];
