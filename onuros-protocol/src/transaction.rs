@@ -341,8 +341,23 @@ mod tests {
         // 5. Verify integrity
         assert!(tx.verify_integrity().is_ok());
 
-        let mut locked_tx = tx.clone();
-        locked_tx.input_note.unlock_timestamp = 100;
+        let mut locked_tree = IncrementalMerkleTree::new();
+        let mut locked_note = Note::new(sender_addr, 1_000_000, [0x12; 32]);
+        locked_note.unlock_timestamp = 100;
+        let locked_leaf = locked_tree.append(locked_note.commitment());
+        let locked_anchor = locked_tree.root();
+        let locked_proof = locked_tree.prove(locked_leaf).expect("locked proof");
+        let locked_output = Note::new(recipient_addr, 900_000, [0x24; 32]);
+        let locked_tx = WormholeTransaction::create(
+            &sender_kp,
+            spending_secret,
+            locked_note,
+            locked_proof,
+            locked_anchor,
+            locked_output,
+            fee,
+            &mut rng,
+        ).expect("locked transaction creation");
         assert!(locked_tx.verify_integrity_at_mtp(99).is_err());
         assert!(locked_tx.verify_integrity_at_mtp(100).is_ok());
 
