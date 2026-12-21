@@ -120,3 +120,60 @@ pub fn create_gasless_transfer<R: CryptoRng + Rng>(
     Ok(tx)
 }
 
+
+
+#[cfg(test)]
+mod gasless_amount_tests {
+    use super::*;
+    use crate::{sync::TrackedNote, vault::MasterSeed};
+    use mayo_core::MayoKeyPair;
+    use onuros_storage::WormholeStore;
+
+    #[test]
+    fn gasless_transfer_rejects_larger_note_instead_of_sending_extra_value() {
+        let mut rng = rand::rng();
+        let account = WalletAccount::from_seed(MasterSeed::from_bytes([0x61; 32]))
+            .expect("account");
+        let recipient = MayoKeyPair::generate(&mut rng).expect("recipient");
+        let mut state = WalletState::new();
+        let amount = 400_000;
+        let required = amount + onuros_protocol::MINIMUM_TX_FEE;
+        state.add_note(TrackedNote::new(required + 1, [0x11; 32], [0x22; 32], 0));
+        let store = WormholeStore::open_ephemeral().expect("store");
+
+        let result = create_gasless_transfer(
+            &account,
+            &state,
+            &store,
+            recipient.public_key.address(),
+            amount,
+            &mut rng,
+        );
+
+        assert!(matches!(
+            result,
+            Err("No unspent note exactly matching amount plus minimum fee")
+        ));
+    }
+
+    #[test]
+    fn gasless_transfer_rejects_amount_and_fee_overflow() {
+        let mut rng = rand::rng();
+        let account = WalletAccount::from_seed(MasterSeed::from_bytes([0x62; 32]))
+            .expect("account");
+        let recipient = MayoKeyPair::generate(&mut rng).expect("recipient");
+        let state = WalletState::new();
+        let store = WormholeStore::open_ephemeral().expect("store");
+
+        let result = create_gasless_transfer(
+            &account,
+            &state,
+            &store,
+            recipient.public_key.address(),
+            u64::MAX,
+            &mut rng,
+        );
+
+        assert!(matches!(result, Err("Amount + fee overflow")));
+    }
+}
