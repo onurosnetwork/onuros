@@ -113,3 +113,18 @@ impl WalletState {
     }
 }
 
+
+
+#[cfg(test)]
+mod balance_overflow_tests {
+    use super::*;
+
+    #[test]
+    fn cached_spendable_balance_saturates_instead_of_wrapping() {
+        let mut state = WalletState::new();
+        state.add_note(TrackedNote::new(u64::MAX, [1; 32], [2; 32], 0));
+        state.add_note(TrackedNote::new(1, [3; 32], [4; 32], 1));
+
+        assert_eq!(state.spendable_balance(), u64::MAX);
+    }
+}
