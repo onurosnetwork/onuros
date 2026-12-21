@@ -98,11 +98,13 @@ impl WalletState {
 
     /// Computes spendable balance without a database query.
     pub fn spendable_balance(&self) -> u64 {
+        // Keep this infallible compatibility accessor from wrapping in release
+        // builds. The authoritative sync_with_store path uses checked_add and
+        // returns an explicit error on overflow.
         self.notes
             .iter()
             .filter(|n| !n.is_spent)
-            .map(|n| n.value)
-            .sum()
+            .fold(0u64, |total, note| total.saturating_add(note.value))
     }
 
     /// Selects an unspent note capable of funding `amount + fee`.
