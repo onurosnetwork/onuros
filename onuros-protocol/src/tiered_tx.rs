@@ -495,6 +495,20 @@ impl TieredTransaction {
 
         Ok(())
     }
+
+    /// Checks every real input note's consensus timelock against Median-Time-Past.
+    /// Dummy slots are canonical zero notes and are not spendable inputs.
+    pub fn check_timelocks(&self, median_time_past: u64) -> Result<(), &'static str> {
+        for slot in &self.input_slots {
+            if !slot.is_dummy
+                && slot.note.unlock_timestamp > 0
+                && median_time_past < slot.note.unlock_timestamp
+            {
+                return Err("Consensus timelock violation: tiered input note cannot be spent before unlock_timestamp");
+            }
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -566,6 +580,11 @@ mod tests {
         assert_eq!(tx.output_slots.len(), 2);
         assert!(tx.input_slots[1].is_dummy, "Unused input slot 1 must be padded with dummy");
         assert!(tx.verify_integrity().is_ok());
+
+        let mut locked_input = tx.clone();
+        locked_input.input_slots[0].note.unlock_timestamp = 100;
+        assert!(locked_input.check_timelocks(99).is_err());
+        assert!(locked_input.check_timelocks(100).is_ok());
 
         let mut underfunded = tx.clone();
         underfunded.public_inputs.fee = crate::transaction::MINIMUM_TX_FEE - 1;
