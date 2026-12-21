@@ -70,9 +70,15 @@ impl WalletState {
         store: &WormholeStore,
         owner: mayo_core::MayoAddress,
     ) -> Result<u64, StorageError> {
+        // Stage the complete scan before mutating wallet state. Duplicate
+        // commitments or nullifiers would count one spendable note more than
+        // once and could feed duplicate inputs to transaction construction.
+        let mut seen_commitments = std::collections::HashSet::with_capacity(self.notes.len());
+        let mut seen_nullifiers = std::collections::HashSet::with_capacity(self.notes.len());
+        let mut staged_spent = Vec::with_capacity(self.notes.len());
         let mut total_spendable = 0u64;
 
-        for tracked in &mut self.notes {
+        for tracked in &self.notes {
             // Recompute from canonical storage on every sync. A previously spent
             // note may become spendable again after a chain reorganisation.
             // Malformed wallet note material must fail the sync rather than be
@@ -80,10 +86,21 @@ impl WalletState {
             let (note, secret) = tracked
                 .to_note(owner)
                 .map_err(StorageError::Codec)?;
+            let commitment = note.commitment();
             let nullifier = note.derive_nullifier(&secret);
-            let is_spent = store.is_nullifier_spent(&nullifier)?;
-            tracked.is_spent = is_spent;
 
+            if !seen_commitments.insert(commitment) {
+                return Err(StorageError::InconsistentState(
+                    "Duplicate wallet note commitment",
+                ));
+            }
+            if !seen_nullifiers.insert(nullifier) {
+                return Err(StorageError::InconsistentState(
+                    "Duplicate wallet note nullifier",
+                ));
+            }
+
+            let is_spent = store.is_nullifier_spent(&nullifier)?;
             if !is_spent {
                 total_spendable = total_spendable
                     .checked_add(tracked.value)
@@ -91,6 +108,13 @@ impl WalletState {
                         "Wallet spendable balance overflow",
                     ))?;
             }
+            staged_spent.push(is_spent);
+        }
+
+        // Apply flags only after all note validation, storage lookups, and
+        // checked balance arithmetic succeed. Errors leave prior state intact.
+        for (tracked, is_spent) in self.notes.iter_mut().zip(staged_spent) {
+            tracked.is_spent = is_spent;
         }
 
         Ok(total_spendable)
