@@ -237,6 +237,14 @@ impl WormholeTransaction {
         Ok(())
     }
 
+    /// Performs semantic/signature validation and the consensus MTP timelock check.
+    /// Consensus callers should use this combined entry point rather than
+    /// accidentally omitting the separate timelock check.
+    pub fn verify_integrity_at_mtp(&self, median_time_past: u64) -> Result<(), &'static str> {
+        self.verify_integrity()?;
+        self.check_timelock(median_time_past)
+    }
+
     /// Verifies that the input note's consensus timelock has elapsed against the current Median-Time-Past (MTP).
     pub fn check_timelock(&self, median_time_past: u64) -> Result<(), &'static str> {
         // Do not let an issuance flag bypass an input-note timelock. Faucet
@@ -332,6 +340,11 @@ mod tests {
 
         // 5. Verify integrity
         assert!(tx.verify_integrity().is_ok());
+
+        let mut locked_tx = tx.clone();
+        locked_tx.input_note.unlock_timestamp = 100;
+        assert!(locked_tx.verify_integrity_at_mtp(99).is_err());
+        assert!(locked_tx.verify_integrity_at_mtp(100).is_ok());
 
         // The disabled faucet flag must never bypass a note timelock,
         // even if this helper is invoked before full transaction validation.
