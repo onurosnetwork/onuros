@@ -105,7 +105,6 @@ pub fn build_tiered_transfer<R: CryptoRng + Rng>(
     // 3. Fetch anchor and Merkle proofs for selected notes
     let mut anchor: Option<[u8; 32]> = None;
     let mut real_inputs = Vec::with_capacity(selected_notes.len());
-    let mut spent_leaf_indices = Vec::new();
 
     for tracked in &selected_notes {
         let (note, secret) = tracked.to_note(account.address())?;
@@ -132,7 +131,6 @@ pub fn build_tiered_transfer<R: CryptoRng + Rng>(
             anchor = Some(proof_anchor);
         }
 
-        spent_leaf_indices.push(tracked.leaf_index);
         real_inputs.push((note, secret, proof));
     }
 
