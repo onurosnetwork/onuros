@@ -93,7 +93,7 @@ pub fn create_gasless_transfer<R: CryptoRng + Rng>(
         .find(|n| !n.is_spent && n.value == required_input)
         .ok_or("No unspent note exactly matching amount plus minimum fee")?;
 
-    let (input_note, spending_secret) = tracked.to_note(account.address())?
+    let (input_note, spending_secret) = tracked.to_note(account.address())?;
     let nullifier = input_note.derive_nullifier(&spending_secret);
     if store
         .is_nullifier_spent(&nullifier)
