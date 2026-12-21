@@ -445,8 +445,15 @@ impl TieredTransaction {
                     return Err("Invalid Merkle membership proof for input note");
                 }
             } else {
-                if slot.note.value != 0 {
-                    return Err("Dummy input slot must have zero value");
+                if slot.note.owner != self.sender_public_key.address()
+                    || slot.note.value != 0
+                    || slot.note.blinding != [0u8; 32]
+                    || slot.note.unlock_timestamp != 0
+                    || slot.spending_secret != [0u8; 32]
+                    || slot.merkle_proof.leaf_index != 0
+                    || slot.merkle_proof.siblings.iter().any(|sibling| *sibling != [0u8; 32])
+                {
+                    return Err("Dummy input witness is not in canonical zero form");
                 }
                 if self.public_inputs.nullifiers[i]
                     != derive_dummy_nullifier(&self.public_inputs.padding_nonce, i)
@@ -464,8 +471,13 @@ impl TieredTransaction {
                     return Err("Output commitment mismatch");
                 }
             } else {
-                if slot.note.value != 0 {
-                    return Err("Dummy output slot must have zero value");
+                if slot.note.owner != mayo_core::MayoAddress([0u8; 32])
+                    || slot.note.value != 0
+                    || slot.note.blinding != [0u8; 32]
+                    || slot.note.unlock_timestamp != 0
+                    || slot.encrypted_memo != [0u8; 64]
+                {
+                    return Err("Dummy output witness is not in canonical zero form");
                 }
                 if self.public_inputs.output_commitments[j]
                     != derive_dummy_commitment(&self.public_inputs.padding_nonce, j)
@@ -574,6 +586,27 @@ mod tests {
         assert_eq!(
             bad_dummy_nullifier.verify_integrity(),
             Err("Dummy input nullifier mismatch")
+        );
+
+        let mut noncanonical_dummy_input = tx.clone();
+        noncanonical_dummy_input.input_slots[1].note.blinding[0] = 1;
+        assert_eq!(
+            noncanonical_dummy_input.verify_integrity(),
+            Err("Dummy input witness is not in canonical zero form")
+        );
+
+        let mut nonzero_dummy_input_secret = tx.clone();
+        nonzero_dummy_input_secret.input_slots[1].spending_secret[0] = 1;
+        assert_eq!(
+            nonzero_dummy_input_secret.verify_integrity(),
+            Err("Dummy input witness is not in canonical zero form")
+        );
+
+        let mut noncanonical_dummy_output = tx.clone();
+        noncanonical_dummy_output.output_slots[1].encrypted_memo[0] = 1;
+        assert_eq!(
+            noncanonical_dummy_output.verify_integrity(),
+            Err("Dummy output witness is not in canonical zero form")
         );
 
         let mut bad_dummy_commitment = tx.clone();
