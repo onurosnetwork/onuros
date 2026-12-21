@@ -589,8 +589,25 @@ mod tests {
         assert!(tx.input_slots[1].is_dummy, "Unused input slot 1 must be padded with dummy");
         assert!(tx.verify_integrity().is_ok());
 
-        let mut locked_integrity_tx = tx.clone();
-        locked_integrity_tx.input_slots[0].note.unlock_timestamp = 100;
+        let mut locked_tree = IncrementalMerkleTree::new();
+        let mut locked_note = Note::new(sender.public_key.address(), 200_000, [0x04; 32]);
+        locked_note.unlock_timestamp = 100;
+        let locked_leaf = locked_tree.append(locked_note.commitment());
+        let locked_anchor = locked_tree.root();
+        let locked_proof = locked_tree.prove(locked_leaf).expect("locked proof");
+        let locked_outputs = vec![
+            (Note::new(recip.public_key.address(), 70_000, [0x05; 32]), [0u8; 64]),
+            (Note::new(sender.public_key.address(), 30_000, [0x06; 32]), [0u8; 64]),
+        ];
+        let locked_integrity_tx = TieredTransaction::create(
+            TransactionTier::Standard2x2,
+            &sender,
+            vec![(locked_note, [0x77; 32], locked_proof)],
+            locked_outputs,
+            locked_anchor,
+            crate::transaction::MINIMUM_TX_FEE,
+            &mut rng,
+        ).expect("locked tiered transaction creation");
         assert!(locked_integrity_tx.verify_integrity_at_mtp(99).is_err());
         assert!(locked_integrity_tx.verify_integrity_at_mtp(100).is_ok());
 
